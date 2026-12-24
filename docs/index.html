@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PROP DUEL — ロビー & マッチング</title>
+  <title>BATTLE STATION : WING - Lobby</title>
   <link rel="stylesheet" href="./css/style.css">
 </head>
 <body class="launcher-body">
   <div class="launcher-wrap">
     <header class="launcher-header">
       <div>
-        <h1>PROP DUEL — <span id="header-server-name">WW2 Dogfight Lobby</span></h1>
+        <h1>BATTLE STATION : WING - <span id="header-server-name">Lobby</span></h1>
         <p class="subtitle">全9機種フライトシム対戦 — クライアントモード / サーバモード / 画面分割 / LAN自動探索</p>
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
@@ -97,7 +97,7 @@
         <div class="quick-rules-panel">
           <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px;">
             <span class="mode-label" style="min-width:auto;">マッチルール:</span>
-            <button type="button" class="btn btn-sm" id="q-preset-mobile">スマホ混合</button>
+            <button type="button" class="btn btn-sm" id="q-preset-mobile">スマホ</button>
             <button type="button" class="btn btn-sm btn-p1" id="q-preset-casual">カジュアル</button>
             <button type="button" class="btn btn-sm" id="q-preset-standard">スタンダード</button>
             <button type="button" class="btn btn-sm" id="q-preset-sim">シミュレータ</button>
@@ -129,7 +129,7 @@
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;">
               <input id="q-large-hitbox" type="checkbox" checked>
-              <span>当たり判定拡大（1.45倍）</span>
+              <span>機銃判定拡大（1.45倍）</span>
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;">
               <input id="q-bullet-magnet" type="checkbox" checked>
@@ -153,7 +153,7 @@
                 <option value="balloon_low">風船割り（低空）</option>
                 <option value="king_hunt">キング狩り（王冠争奪）</option>
                 <option value="boss_b29">B-29 迎撃戦（Co-opボス）</option>
-                <option value="landing_challenge">離着陸チャレンジ（採点）</option>
+                <option value="landing_challenge">離着陸チャレンジ（ソロ）</option>
               </select>
             </label>
             <label class="config-field">
@@ -203,8 +203,8 @@
           <button type="button" class="btn btn-accent" id="q-launch-1p">出撃</button>
           <button type="button" class="btn btn-p1" id="q-launch-2p">2分割（2人対戦）</button>
           <button type="button" class="btn btn-p2" id="q-launch-4p">4分割（4人対戦）</button>
-          <button type="button" class="btn" id="q-launch-touch">スマホで出撃</button>
-          <span class="muted" style="margin-left:auto;">※4機選択時に2分割を選ぶと P1・P2 のみを表示します</span>
+          <span class="muted" style="line-height:1.35;">※4機選択時に2分割を選ぶと<br>&nbsp;P1・P2 のみを表示します</span>
+          <button type="button" class="btn btn-touch" id="q-launch-touch" style="margin-left:auto;">スマホで出撃</button>
         </div>
         <div class="mode-row lan-only-section" style="margin-top:12px;padding-top:10px;border-top:1px solid #1e2c3a;">
           <button type="button" class="btn btn-sm" id="btn-restart-client">サーバ再起動</button>
@@ -260,8 +260,11 @@
         </div>
 
         <div id="match-started-banner" class="match-banner hidden-view">
-          <span>マッチが開始されました！ゲーム画面で出撃してください。</span>
-          <button type="button" class="btn btn-sm btn-accent" id="btn-banner-enter">今すぐ出撃</button>
+          <span id="match-banner-text">マッチが開始されました！自動で開かない場合や再入室は下から出撃してください。</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-p1" id="btn-banner-enter">ゲーム画面へ出撃</button>
+            <button type="button" class="btn btn-sm btn-touch" id="btn-banner-enter-touch">スマホで出撃</button>
+          </div>
         </div>
 
         <div class="rule-badges" id="match-rules-summary"></div>
@@ -283,7 +286,7 @@
 
         <div class="quick-launch-bar">
           <button type="button" class="btn btn-accent" id="btn-toggle-ready">参加して準備完了にする</button>
-          <button type="button" class="btn btn-p1" id="btn-enter-matched-game" disabled>ゲーム画面へ出撃</button>
+          <button type="button" class="btn btn-touch" id="btn-enter-matched-touch">スマホで参戦する</button>
           <button type="button" class="btn btn-sm" id="btn-leave-lobby" style="display:none;">待機枠を離脱</button>
           <span class="muted" id="my-slot-status">このサーバのマッチングに未参加</span>
         </div>
@@ -354,20 +357,6 @@
             <input id="cfg-server-name" type="text" maxlength="40" placeholder="My Hangar">
           </label>
           <label class="config-field">
-            <span>標準機体（ソロ練習・初期値）</span>
-            <select id="cfg-aircraft">
-              <option value="p38">P-38L Lightning（690km/h / 20mm×1+12.7mm×4 / WEP有）</option>
-              <option value="zero">A6M Zero（535km/h / 20mm×2+7.7mm×2 / WEP無）</option>
-              <option value="spitfire">Spitfire Mk.IX（650km/h / 20mm×2+7.7mm×4 / WEP有）</option>
-              <option value="fw190">Fw 190A-8（680km/h / 20mm×4 / WEP有）</option>
-              <option value="mustang">P-51D Mustang（700km/h / 12.7mm×6 / WEP有）</option>
-              <option value="me263">Me 263 V1（1000km/h / 30mm×2 / WEP有）</option>
-              <option value="shinden">J7W1 震電（765km/h / 30mm×4 / WEP有）</option>
-              <option value="savoia">Savoia S.21（330km/h / 7.92mm×2 / WEP無）</option>
-              <option value="curtiss">Curtiss R3C-0（348km/h / 7.7mm×2 / WEP無）</option>
-            </select>
-          </label>
-          <label class="config-field">
             <span>ゲームモード</span>
             <select id="cfg-game-mode">
               <option value="dogfight">ドッグファイト（チーム戦）</option>
@@ -375,7 +364,6 @@
               <option value="balloon_low">風船割り（低空）</option>
               <option value="king_hunt">キング狩り（王冠争奪）</option>
               <option value="boss_b29">B-29 迎撃戦（Co-opボス）</option>
-              <option value="landing_challenge">離着陸チャレンジ（採点）</option>
             </select>
           </label>
           <label class="config-field">
@@ -413,7 +401,7 @@
         <div style="margin-top:14px;padding-top:12px;border-top:1px solid #1e2c3a;">
           <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px;">
             <span class="mode-label" style="min-width:auto;">マッチルール（全クライアント強制）</span>
-            <button type="button" class="btn btn-sm" id="rule-preset-mobile">スマホ混合</button>
+            <button type="button" class="btn btn-sm" id="rule-preset-mobile">スマホ</button>
             <button type="button" class="btn btn-sm btn-p1" id="rule-preset-casual">カジュアル</button>
             <button type="button" class="btn btn-sm" id="rule-preset-standard">スタンダード</button>
             <button type="button" class="btn btn-sm" id="rule-preset-sim">シミュレータ</button>
@@ -445,7 +433,7 @@
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;">
               <input id="cfg-large-hitbox" type="checkbox" checked>
-              <span>当たり判定拡大（1.45倍）</span>
+              <span>機銃判定拡大（1.45倍）</span>
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;">
               <input id="cfg-bullet-magnet" type="checkbox">
@@ -610,7 +598,7 @@
       balloon_low: '風船割り（低空）',
       king_hunt: 'キング狩り',
       boss_b29: 'B-29 迎撃戦',
-      landing_challenge: '離着陸チャレンジ',
+      landing_challenge: '離着陸チャレンジ（ソロ）',
     };
     const EXPECTED_MAP_VERSION = 2;
     const urlParams = new URLSearchParams(location.search);
@@ -664,7 +652,8 @@
     const matchBlueList = document.getElementById('match-blue-list');
     const matchRedList = document.getElementById('match-red-list');
     const btnToggleReady = document.getElementById('btn-toggle-ready');
-    const btnEnterMatchedGame = document.getElementById('btn-enter-matched-game');
+    const matchBannerText = document.getElementById('match-banner-text');
+    const btnEnterMatchedTouch = document.getElementById('btn-enter-matched-touch');
     const btnLeaveLobby = document.getElementById('btn-leave-lobby');
     const mySlotStatus = document.getElementById('my-slot-status');
 
@@ -685,7 +674,6 @@
     const btnStartMode = document.getElementById('btn-start-mode');
     const btnDemo = document.getElementById('btn-demo');
     const cfgServerName = document.getElementById('cfg-server-name');
-    const cfgAircraft = document.getElementById('cfg-aircraft');
     const cfgStartMode = document.getElementById('cfg-start-mode');
     const cfgPreset = document.getElementById('cfg-preset');
     const cfgPort = document.getElementById('cfg-port');
@@ -747,20 +735,59 @@
       sel.value = defaultVal;
     }
 
+    const syncQuickSlotFns = [];
     for (let i = 0; i < 4; i++) {
       fillSelectOptions(qSkillEls[i], AI_SKILL_OPTIONS, 'normal');
       fillSelectOptions(qTacticEls[i], AI_TACTIC_OPTIONS, 'auto');
+      const labelEl = qRowEls[i].querySelector('.quick-slot-label');
+      const baseLabel = labelEl ? labelEl.textContent : `${i + 1}機目`;
       const syncDisabled = () => {
+        const isSoloLanding = qGameMode.value === 'landing_challenge';
+        if (isSoloLanding) {
+          if (i === 0) {
+            qCtrlEls[0].value = 'human';
+            qCtrlEls[0].disabled = true;
+            qAcEls[0].disabled = false;
+            qRowEls[0].classList.remove('disabled');
+            qAiBoxes[0].classList.add('hidden');
+            if (labelEl) labelEl.textContent = baseLabel;
+          } else {
+            qAcEls[i].disabled = true;
+            qCtrlEls[i].disabled = true;
+            qSkillEls[i].disabled = true;
+            qTacticEls[i].disabled = true;
+            qRowEls[i].classList.add('disabled');
+            qAiBoxes[i].classList.add('hidden');
+            if (labelEl) labelEl.textContent = `${baseLabel}（ソロのためオフ）`;
+          }
+          return;
+        }
+        qAcEls[i].disabled = false;
+        qSkillEls[i].disabled = false;
+        qTacticEls[i].disabled = false;
+        if (labelEl) labelEl.textContent = baseLabel;
         const isNone = qAcEls[i].value === 'none';
         const isAi = !isNone && qCtrlEls[i].value === 'ai';
         qCtrlEls[i].disabled = isNone;
         qRowEls[i].classList.toggle('disabled', isNone);
         qAiBoxes[i].classList.toggle('hidden', !isAi);
       };
+      syncQuickSlotFns.push(syncDisabled);
       qAcEls[i].addEventListener('change', syncDisabled);
       qCtrlEls[i].addEventListener('change', syncDisabled);
       syncDisabled();
     }
+
+    const qLaunch2pBtn = document.getElementById('q-launch-2p');
+    const qLaunch4pBtn = document.getElementById('q-launch-4p');
+    function syncQuickGameModeSlots() {
+      const isSoloLanding = qGameMode.value === 'landing_challenge';
+      for (const fn of syncQuickSlotFns) fn();
+      if (qLaunch2pBtn) qLaunch2pBtn.disabled = isSoloLanding;
+      if (qLaunch4pBtn) qLaunch4pBtn.disabled = isSoloLanding;
+    }
+    qGameMode.addEventListener('change', syncQuickGameModeSlots);
+    syncQuickGameModeSlots();
 
     if (urlParams.get('name')) {
       lanPilotNameInput.value = urlParams.get('name').slice(0, 16);
@@ -779,6 +806,7 @@
     let discoveredServers = [];
     let myLobbySlotId = null;
     let myLobbyReady = false;
+    let myLobbyMobile = false;
     let latestRules = {
       allowAssist: true,
       allowLeadMarker: true,
@@ -832,7 +860,7 @@
     function openGameTab(query) {
       const name = lanPilotNameInput.value.trim();
       const extra = name ? `&name=${encodeURIComponent(name)}` : '';
-      window.open(`./game.html?${query}${extra}`, '_blank');
+      return window.open(`./game.html?${query}${extra}`, '_blank');
     }
 
     function downedModeLabel(mode) {
@@ -873,7 +901,7 @@
         { text: (rules.killLimit || 0) > 0 ? `目標: ${rules.killLimit}撃墜` : '目標: 無制限', cls: 'accent' },
         { text: `ダメージ: ${damageModeLabel(rules)}`, cls: (rules.damageMode || (rules.enablePartDamage === false ? 'smoke' : 'part')) === 'smoke' ? 'off' : 'on' },
         { text: `HP0: ${downedModeLabel(rules.downedMode)}`, cls: 'accent' },
-        { text: rules.enableLargeHitbox !== false ? '判定拡大: ON' : '判定拡大: OFF', cls: rules.enableLargeHitbox !== false ? 'on' : 'off' },
+        { text: rules.enableLargeHitbox !== false ? '機銃判定拡大: ON' : '機銃判定拡大: OFF', cls: rules.enableLargeHitbox !== false ? 'on' : 'off' },
         { text: rules.enableStickyAim ? 'エイム吸着: ON' : 'エイム吸着: OFF', cls: rules.enableStickyAim ? 'on' : 'off' },
         { text: rules.enableBulletMagnetism ? '射線誘導: ON' : '射線誘導: OFF', cls: rules.enableBulletMagnetism ? 'on' : 'off' },
         { text: rules.enableInfiniteAmmo ? '機銃弾: 無制限' : '機銃弾: 有限', cls: rules.enableInfiniteAmmo ? 'accent' : 'off' },
@@ -933,19 +961,29 @@
     });
 
     function collectQuickSetup() {
+      const isSoloLanding = qGameMode.value === 'landing_challenge';
       const slots = [];
-      for (let i = 0; i < 4; i++) {
-        const acId = qAcEls[i].value;
-        if (acId === 'none') continue;
+      if (isSoloLanding) {
         slots.push({
-          aircraftType: acId,
-          controller: qCtrlEls[i].value === 'ai' ? 'ai' : 'human',
-          aiSkill: qSkillEls[i].value,
-          aiTactic: qTacticEls[i].value,
+          aircraftType: qAcEls[0].value,
+          controller: 'human',
+          aiSkill: 'normal',
+          aiTactic: 'auto',
         });
-      }
-      if (slots.length < 2) {
-        slots.push({ aircraftType: 'zero', controller: 'ai', aiSkill: 'normal', aiTactic: 'auto' });
+      } else {
+        for (let i = 0; i < 4; i++) {
+          const acId = qAcEls[i].value;
+          if (acId === 'none') continue;
+          slots.push({
+            aircraftType: acId,
+            controller: qCtrlEls[i].value === 'ai' ? 'ai' : 'human',
+            aiSkill: qSkillEls[i].value,
+            aiTactic: qTacticEls[i].value,
+          });
+        }
+        if (slots.length < 2) {
+          slots.push({ aircraftType: 'zero', controller: 'ai', aiSkill: 'normal', aiTactic: 'auto' });
+        }
       }
       const rules = {
         allowAssist: qAllowAssist.checked,
@@ -1115,6 +1153,7 @@
           name: lanPilotNameInput.value.trim(),
           aircraftType: lanAircraftSelect.value,
           ready: myLobbyReady,
+          isMobile: myLobbyMobile,
         });
         document.getElementById('section-matching')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         return;
@@ -1148,13 +1187,22 @@
       if (!myLobbySlotId) {
         btnToggleReady.textContent = '参加して準備完了にする';
         btnToggleReady.className = 'btn btn-accent';
-        btnEnterMatchedGame.disabled = true;
+        btnEnterMatchedTouch.disabled = false;
+        btnEnterMatchedTouch.textContent = 'スマホで参戦する';
+        btnEnterMatchedTouch.className = 'btn btn-touch';
         btnLeaveLobby.style.display = 'none';
         mySlotStatus.textContent = 'このサーバのマッチングに未参加';
       } else {
         btnToggleReady.textContent = myLobbyReady ? '準備完了を解除' : '準備完了にする';
         btnToggleReady.className = myLobbyReady ? 'btn btn-p1' : 'btn btn-accent';
-        btnEnterMatchedGame.disabled = false;
+        btnEnterMatchedTouch.disabled = false;
+        if (myLobbyMobile) {
+          btnEnterMatchedTouch.textContent = '📱 スマホ宣言中（解除）';
+          btnEnterMatchedTouch.className = 'btn btn-sm btn-touch';
+        } else {
+          btnEnterMatchedTouch.textContent = 'スマホで参戦する';
+          btnEnterMatchedTouch.className = 'btn btn-touch';
+        }
         btnLeaveLobby.style.display = 'inline-block';
       }
     }
@@ -1166,6 +1214,7 @@
           name: lanPilotNameInput.value.trim(),
           aircraftType: lanAircraftSelect.value,
           ready: true,
+          isMobile: false,
         });
       } else {
         send({ type: 'setReady', ready: !myLobbyReady });
@@ -1176,19 +1225,39 @@
       send({ type: 'leaveLobby' });
     });
 
-    function enterMatchedGame() {
+    function enterMatchedGame(forceTouch = false, isAuto = false) {
       if (!myLobbySlotId) return;
-      matchStartedBanner.classList.add('hidden-view');
-      openGameTab(`player=${myLobbySlotId}`);
+      const win = openGameTab(forceTouch ? `player=${myLobbySlotId}&touch=1` : `player=${myLobbySlotId}`);
+      if (!isAuto && win) {
+        matchStartedBanner.classList.add('hidden-view');
+      }
     }
 
-    btnEnterMatchedGame.addEventListener('click', enterMatchedGame);
-    document.getElementById('btn-banner-enter').addEventListener('click', enterMatchedGame);
+    btnEnterMatchedTouch.addEventListener('click', () => {
+      if (!myLobbySlotId) {
+        send({
+          type: 'joinLobby',
+          name: lanPilotNameInput.value.trim(),
+          aircraftType: lanAircraftSelect.value,
+          ready: true,
+          isMobile: true,
+        });
+      } else {
+        send({ type: 'setMobile', isMobile: !myLobbyMobile });
+      }
+    });
+    document.getElementById('btn-banner-enter').addEventListener('click', () => enterMatchedGame(false, false));
+    document.getElementById('btn-banner-enter-touch').addEventListener('click', () => {
+      if (!myLobbyMobile && myLobbySlotId) {
+        send({ type: 'setMobile', isMobile: true });
+      }
+      enterMatchedGame(true, false);
+    });
 
     function renderMatchingList(aircraft, clientsBySlot) {
       const sig = JSON.stringify({
         mine: myLobbySlotId,
-        a: aircraft.map((x) => [x.id, x.team, x.controller, x.aircraftType, x.name, x.ready, x.aiSkill, x.aiTactic]),
+        a: aircraft.map((x) => [x.id, x.team, x.controller, x.aircraftType, x.name, x.ready, x.isMobile, x.aiSkill, x.aiTactic]),
         c: clientsBySlot || {},
       });
       if (sig === lastMatchSignature) return;
@@ -1222,7 +1291,16 @@
           badge.className = 'badge waiting';
           badge.textContent = 'WAITING';
         }
-        top.append(title, badge);
+        const badges = document.createElement('div');
+        badges.style.cssText = 'display:flex;gap:4px;align-items:center;flex-wrap:wrap;';
+        if (ac.controller !== 'ai' && ac.isMobile) {
+          const mBadge = document.createElement('span');
+          mBadge.className = 'badge mobile';
+          mBadge.textContent = '📱 スマホ';
+          badges.appendChild(mBadge);
+        }
+        badges.appendChild(badge);
+        top.append(title, badges);
 
         const sub = document.createElement('div');
         sub.className = 'muted';
@@ -1237,12 +1315,22 @@
         const myAc = aircraft.find((a) => a.id === myLobbySlotId);
         if (myAc) {
           myLobbyReady = Boolean(myAc.ready);
+          myLobbyMobile = Boolean(myAc.isMobile);
           const teamName = myAc.team === 'blue' ? 'BLUE' : 'RED';
-          mySlotStatus.textContent = `割当: #${myAc.id} ${myAc.name} (${teamName} / ${myLobbyReady ? '準備完了' : '待機中'})`;
+          mySlotStatus.textContent = `割当: #${myAc.id} ${myAc.name} (${teamName} / ${myLobbyReady ? '準備完了' : '待機中'}${myLobbyMobile ? ' / スマホ' : ''})`;
+          const matchInProgress = Object.values(clientsBySlot || {}).some((c) => c?.inGame);
+          if (matchInProgress && matchStartedBanner.classList.contains('hidden-view')) {
+            matchBannerText.textContent = 'マッチ進行中です！途中参加・再入室する場合は出撃してください。';
+            matchStartedBanner.classList.remove('hidden-view');
+          }
         } else {
           myLobbySlotId = null;
           myLobbyReady = false;
+          myLobbyMobile = false;
+          matchStartedBanner.classList.add('hidden-view');
         }
+      } else {
+        matchStartedBanner.classList.add('hidden-view');
       }
       updateLobbyButtons();
     }
@@ -1250,14 +1338,13 @@
     // --- Server Mode Config & Team Management ---
     function applyConfigToUi(cfg, forceForm = false) {
       if (!cfg) return;
-      headerServerName.textContent = cfg.serverName || 'WW2 Dogfight Lobby';
+      headerServerName.textContent = cfg.serverName || 'Lobby';
       lanAdvertiseBadge.textContent = cfg.lanAdvertise ? 'LAN公開中' : 'ローカル専用';
       lanAdvertiseBadge.className = cfg.lanAdvertise ? 'badge online' : 'badge ai';
 
       if (forceForm || !configInitialized) {
         configInitialized = true;
         cfgServerName.value = cfg.serverName || '';
-        cfgAircraft.value = cfg.defaultAircraft || 'mustang';
         cfgStartMode.value = cfg.startMode || 'runway';
         cfgPreset.value = cfg.defaultPreset || '1v1';
         cfgPort.value = String(cfg.port || 3000);
@@ -1277,7 +1364,7 @@
         cfgDebugBar.checked = Boolean(cfg.enableDebugToolbar);
         cfgMatchTime.value = String(cfg.matchTimeSec ?? 600);
         cfgKillLimit.value = String(cfg.killLimit || 0);
-        cfgGameMode.value = cfg.gameMode || 'dogfight';
+        cfgGameMode.value = cfgGameMode.querySelector(`option[value="${cfg.gameMode}"]`) ? cfg.gameMode : 'dogfight';
         cfgSpectatorMode.value = cfg.spectatorMode || 'single';
       }
     }
@@ -1308,7 +1395,6 @@
     function collectConfigPayload() {
       return {
         serverName: cfgServerName.value.trim(),
-        defaultAircraft: cfgAircraft.value,
         startMode: cfgStartMode.value,
         defaultPreset: cfgPreset.value,
         port: Number.parseInt(cfgPort.value, 10) || 3000,
@@ -1459,7 +1545,7 @@
 
     btnKickAll.addEventListener('click', () => send({ type: 'kickAll' }));
     document.getElementById('btn-balance-teams').addEventListener('click', () => send({ type: 'balanceTeams' }));
-    document.getElementById('preset-test').addEventListener('click', () => send({ type: 'applyPreset', preset: 'test', aircraftType: cfgAircraft.value, keepDemo: false }));
+    document.getElementById('preset-test').addEventListener('click', () => send({ type: 'applyPreset', preset: 'test', aircraftType: 'p38', keepDemo: false }));
     document.getElementById('preset-1v1').addEventListener('click', () => send({ type: 'applyPreset', preset: '1v1', keepDemo: allAi }));
     document.getElementById('preset-2v2').addEventListener('click', () => send({ type: 'applyPreset', preset: '2v2', keepDemo: allAi }));
     document.getElementById('preset-3v3').addEventListener('click', () => send({ type: 'applyPreset', preset: '3v3', keepDemo: allAi }));
@@ -1517,7 +1603,16 @@
         badge.className = 'badge human';
         badge.textContent = 'OPEN';
       }
-      top.append(title, badge);
+      const badges = document.createElement('div');
+      badges.style.cssText = 'display:flex;gap:4px;align-items:center;flex-wrap:wrap;';
+      if (ac.controller !== 'ai' && ac.isMobile) {
+        const mBadge = document.createElement('span');
+        mBadge.className = 'badge mobile';
+        mBadge.textContent = '📱 スマホ';
+        badges.appendChild(mBadge);
+      }
+      badges.appendChild(badge);
+      top.append(title, badges);
 
       const controls = document.createElement('div');
       controls.className = 'slot-controls';
@@ -1545,13 +1640,7 @@
       btnMove.textContent = otherTeam === 'red' ? '→ RED' : '← BLUE';
       btnMove.addEventListener('click', () => send({ type: 'setSlotTeam', slotId: ac.id, team: otherTeam }));
 
-      const btnJoin = document.createElement('button');
-      btnJoin.type = 'button';
-      btnJoin.textContent = '出撃';
-      btnJoin.style.borderColor = ac.team === 'blue' ? 'var(--p1)' : 'var(--p2)';
-      btnJoin.addEventListener('click', () => openGameTab(`player=${ac.id}`));
-
-      controls.append(sel, btnCtrl, btnMove, btnJoin);
+      controls.append(sel, btnCtrl, btnMove);
 
       if (ac.controller === 'ai') {
         const skillSel = document.createElement('select');
@@ -1597,7 +1686,7 @@
       const blue = aircraft.filter((a) => a.team === 'blue');
       const red = aircraft.filter((a) => a.team === 'red');
       const sig = JSON.stringify({
-        a: aircraft.map((x) => [x.id, x.team, x.controller, x.aircraftType, x.kills, x.deaths, x.name, x.ready, x.aiSkill, x.aiTactic]),
+        a: aircraft.map((x) => [x.id, x.team, x.controller, x.aircraftType, x.kills, x.deaths, x.name, x.ready, x.isMobile, x.aiSkill, x.aiTactic]),
         c: clientsBySlot || {},
       });
       if (sig === lastSlotSignature) return;
@@ -1697,6 +1786,7 @@
         } else if (msg.type === 'lobbyJoined') {
           myLobbySlotId = msg.slotId;
           myLobbyReady = Boolean(msg.ready);
+          myLobbyMobile = Boolean(msg.isMobile);
           if (msg.name && !lanPilotNameInput.value.trim()) {
             lanPilotNameInput.value = msg.name;
           }
@@ -1705,10 +1795,14 @@
         } else if (msg.type === 'lobbyLeft') {
           myLobbySlotId = null;
           myLobbyReady = false;
+          myLobbyMobile = false;
+          matchStartedBanner.classList.add('hidden-view');
           updateLobbyButtons();
         } else if (msg.type === 'kicked') {
           myLobbySlotId = null;
           myLobbyReady = false;
+          myLobbyMobile = false;
+          matchStartedBanner.classList.add('hidden-view');
           updateLobbyButtons();
           mySlotStatus.textContent = '管理者により退席しました（再参加可能です）';
         } else if (msg.type === 'lobbyFull') {
@@ -1718,9 +1812,10 @@
           wsStatus.className = 'status-pill';
         } else if (msg.type === 'matchStarted') {
           if (myLobbySlotId) {
+            matchBannerText.textContent = 'マッチが開始されました！自動で開かない場合や再入室は下から出撃してください。';
             matchStartedBanner.classList.remove('hidden-view');
             if (myLobbyReady) {
-              enterMatchedGame();
+              enterMatchedGame(myLobbyMobile, true);
             }
           }
         } else if (msg.type === 'state') {

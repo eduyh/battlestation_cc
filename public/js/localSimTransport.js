@@ -78,7 +78,8 @@ export class LocalSimTransport {
     };
 
     this.world = new WorldState({ startMode, rules: defaultRules });
-    if (Array.isArray(customSlots) && customSlots.length >= 2) {
+    const minSlots = defaultRules.gameMode === 'landing_challenge' ? 1 : 2;
+    if (Array.isArray(customSlots) && customSlots.length >= minSlots) {
       this.world.applyCustomSlots(customSlots);
     } else {
       this.world.applyPreset(preset, { defaultAircraft: aircraftType });

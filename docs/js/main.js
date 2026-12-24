@@ -117,11 +117,11 @@ const spectatorPanes = panes.filter((p) => p.role === 'spectator');
 const primaryPlayerPane = playerPanes[0] || panes[0];
 
 if (isSplit) {
-  document.title = `PROP DUEL — Split (${panes.map((p) => p.paneLabel).join(' | ')})`;
+  document.title = `BATTLE STATION : WING - Split (${panes.map((p) => p.paneLabel).join(' | ')})`;
 } else if (isSpectatorSingle) {
-  document.title = 'PROP DUEL — Spectator Camera';
+  document.title = 'BATTLE STATION : WING - Spectator Camera';
 } else {
-  document.title = `PROP DUEL — Slot #${primaryPlayerPane.slotId}${pilotName ? ` (${pilotName})` : ''}`;
+  document.title = `BATTLE STATION : WING - Slot #${primaryPlayerPane.slotId}${pilotName ? ` (${pilotName})` : ''}`;
 }
 
 const gameContainer = document.getElementById('game-container');
@@ -347,16 +347,15 @@ function getVisibleViewport() {
   };
 }
 
-// Audio routing:
-// - 2-way split: 2 FlightAudio instances panned Left / Right (overridable via toolbar)
-// - 3-4 way split: 1 mixed FlightAudio instance with lowered engine volume so SFX stay clear
-// - Single screen: 1 FlightAudio instance (stereo 'both' on LAN/spectator, L/R on localhost 2-window)
+// Audio routing: always centered stereo ('both') across single-screen and split-screen modes
 const audioList = [];
 if (panes.length === 2) {
   const a0 = new FlightAudio(panes[0].slotId);
   const a1 = new FlightAudio(panes[1].slotId);
-  a0.setPanMode('left');
-  a1.setPanMode('right');
+  a0.setPanMode('both');
+  a1.setPanMode('both');
+  a0.setEngineScale(0.75);
+  a1.setEngineScale(0.75);
   audioList.push(a0, a1);
   audioPanSelect.value = 'both';
 } else if (panes.length >= 3) {
@@ -367,27 +366,14 @@ if (panes.length === 2) {
   audioPanSelect.value = 'both';
 } else {
   const a0 = new FlightAudio(primaryPlayerPane.slotId);
-  audioPanSelect.value = isRemoteHost || isSpectatorSingle ? 'both' : (primaryPlayerPane.slotId === 1 ? 'left' : 'right');
-  a0.setPanMode(audioPanSelect.value);
+  audioPanSelect.value = 'both';
+  a0.setPanMode('both');
   audioList.push(a0);
 }
 
 function applyToolbarAudioPan() {
-  const mode = audioPanSelect.value;
-  if (audioList.length === 2) {
-    if (mode === 'mute') {
-      audioList[0].setPanMode('mute');
-      audioList[1].setPanMode('mute');
-    } else if (mode === 'both') {
-      audioList[0].setPanMode('left');
-      audioList[1].setPanMode('right');
-    } else {
-      audioList[0].setPanMode(mode);
-      audioList[1].setPanMode(mode);
-    }
-  } else if (audioList[0]) {
-    audioList[0].setPanMode(mode);
-  }
+  const nextMode = audioPanSelect.value === 'mute' ? 'mute' : 'both';
+  for (const a of audioList) a.setPanMode(nextMode);
 }
 
 function computeViewports(w = null, h = null) {
@@ -1086,7 +1072,8 @@ function parseQuickLaunchParams() {
         aiSkill: aiSkill || 'normal',
         aiTactic: aiTactic || 'auto',
       }));
-    if (parsed.length >= 2) customSlots = parsed;
+    const minSlots = rules.gameMode === 'landing_challenge' ? 1 : 2;
+    if (parsed.length >= minSlots) customSlots = parsed;
   }
   return { startParam, rules, customSlots };
 }
@@ -1220,7 +1207,7 @@ function frame(now) {
   lastFrameTime = now;
 
   const matchEnded = Boolean(latestSnapshot?.match?.ended && latestSnapshot?.match?.result);
-  const baseEngineScale = panes.length >= 3 ? 0.55 : 1.0;
+  const baseEngineScale = panes.length >= 3 ? 0.55 : (panes.length === 2 ? 0.75 : 1.0);
   let finishOverlay = null;
   let showingResult = false;
   if (matchEnded) {

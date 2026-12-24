@@ -36,6 +36,7 @@ function createAircraftState(id, name, team, aircraftType, controller = 'human')
     aiSkill: 'normal',
     aiTactic: 'auto',
     ready: false,
+    isMobile: false,
     lobbyClientId: null,
     aircraftType: spec.id,
     alive: true,
@@ -289,7 +290,8 @@ export class WorldState {
     const cleaned = slotSpecs
       .slice(0, 4)
       .filter((s) => s && typeof s === 'object' && AIRCRAFT_TYPES[s.aircraftType]);
-    if (cleaned.length < 2) return false;
+    const minSlots = this.rules?.gameMode === 'landing_challenge' ? 1 : 2;
+    if (cleaned.length < minSlots) return false;
 
     this.projectiles = [];
     this.nextSlotId = 1;
@@ -1110,6 +1112,7 @@ export class WorldState {
           aiSkill: ac.aiSkill || 'normal',
           aiTactic: ac.aiTactic || 'auto',
           ready: Boolean(ac.ready),
+          isMobile: Boolean(ac.isMobile),
           lobbyClientId: ac.lobbyClientId ?? null,
           aircraftType: ac.aircraftType,
           alive: ac.alive,

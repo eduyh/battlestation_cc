@@ -377,6 +377,7 @@ export async function createGameServer({
     if (ac) {
       ac.lobbyClientId = null;
       ac.ready = false;
+      ac.isMobile = false;
     }
     for (const c of [...clients]) {
       const matched =
@@ -429,6 +430,7 @@ export async function createGameServer({
               inLobby: true,
               inGame: false,
               ready: Boolean(ac.ready),
+              isMobile: Boolean(ac.isMobile),
             };
           }
         }
@@ -443,6 +445,7 @@ export async function createGameServer({
               inGame: true,
               inLobby: false,
               ready: Boolean(ac?.ready),
+              isMobile: Boolean(ac?.isMobile),
             };
           }
         }
@@ -455,16 +458,19 @@ export async function createGameServer({
           inGame: true,
           inLobby: false,
           ready: Boolean(ac?.ready),
+          isMobile: Boolean(ac?.isMobile),
         };
       }
     }
     const humanAircraft = world.aircraft.filter((a) => a.controller === 'human');
     const readyCount = humanAircraft.filter((a) => a.ready).length;
+    const mobileCount = humanAircraft.filter((a) => a.isMobile).length;
     return {
       total: clients.size,
       lobbyCount,
       spectatorCount,
       readyCount,
+      mobileCount,
       humanTotal: humanAircraft.length,
       bySlot,
     };
@@ -608,7 +614,8 @@ export async function createGameServer({
               startMode: msg.startMode === 'air' || msg.startMode === 'runway' ? msg.startMode : world.startMode,
             }, { skipReset: true });
           }
-          if (Array.isArray(msg.slots) && msg.slots.length >= 2) {
+          const minSlots = world.rules?.gameMode === 'landing_challenge' ? 1 : 2;
+          if (Array.isArray(msg.slots) && msg.slots.length >= minSlots) {
             world.applyCustomSlots(msg.slots);
           } else {
             world.resetMatch();
@@ -655,6 +662,7 @@ export async function createGameServer({
             ac.controller = 'human';
             ac.name = cleanName;
             if (typeof msg.ready === 'boolean') ac.ready = msg.ready;
+            if (typeof msg.isMobile === 'boolean') ac.isMobile = msg.isMobile;
             world.setAircraftType(ac.id, acType);
             broadcastJson({ type: 'aiState', ai: getAiMap() });
             ws.send(JSON.stringify({
@@ -664,6 +672,7 @@ export async function createGameServer({
               name: ac.name,
               aircraftType: ac.aircraftType,
               ready: Boolean(ac.ready),
+              isMobile: Boolean(ac.isMobile),
             }));
           }
           break;
@@ -679,6 +688,9 @@ export async function createGameServer({
             if (typeof msg.aircraftType === 'string') {
               world.setAircraftType(ac.id, msg.aircraftType);
             }
+            if (typeof msg.isMobile === 'boolean') {
+              ac.isMobile = msg.isMobile;
+            }
             ws.send(JSON.stringify({
               type: 'lobbyJoined',
               slotId: ac.id,
@@ -686,6 +698,7 @@ export async function createGameServer({
               name: ac.name,
               aircraftType: ac.aircraftType,
               ready: Boolean(ac.ready),
+              isMobile: Boolean(ac.isMobile),
             }));
           }
           break;
@@ -695,6 +708,7 @@ export async function createGameServer({
           const ac = targetId ? world.getAircraft(targetId) : null;
           if (ac) {
             ac.ready = Boolean(msg.ready);
+            if (typeof msg.isMobile === 'boolean') ac.isMobile = msg.isMobile;
             ws.send(JSON.stringify({
               type: 'lobbyJoined',
               slotId: ac.id,
@@ -702,6 +716,24 @@ export async function createGameServer({
               name: ac.name,
               aircraftType: ac.aircraftType,
               ready: Boolean(ac.ready),
+              isMobile: Boolean(ac.isMobile),
+            }));
+          }
+          break;
+        }
+        case 'setMobile': {
+          const targetId = Number.isInteger(msg.slotId) ? msg.slotId : client.lobbySlotId;
+          const ac = targetId ? world.getAircraft(targetId) : null;
+          if (ac) {
+            ac.isMobile = Boolean(msg.isMobile);
+            ws.send(JSON.stringify({
+              type: 'lobbyJoined',
+              slotId: ac.id,
+              team: ac.team,
+              name: ac.name,
+              aircraftType: ac.aircraftType,
+              ready: Boolean(ac.ready),
+              isMobile: Boolean(ac.isMobile),
             }));
           }
           break;
@@ -711,6 +743,7 @@ export async function createGameServer({
           if (ac && ac.lobbyClientId === client.id) {
             ac.lobbyClientId = null;
             ac.ready = false;
+            ac.isMobile = false;
           }
           client.lobbySlotId = null;
           ws.send(JSON.stringify({ type: 'lobbyLeft' }));
@@ -871,6 +904,7 @@ export async function createGameServer({
         if (ac && ac.lobbyClientId === client.id) {
           ac.lobbyClientId = null;
           ac.ready = false;
+          ac.isMobile = false;
         }
       }
       clients.delete(client);

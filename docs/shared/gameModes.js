@@ -39,7 +39,7 @@ export const GAME_MODES = {
   },
   landing_challenge: {
     id: 'landing_challenge',
-    name: '離着陸チャレンジ（採点）',
+    name: '離着陸チャレンジ（ソロ）',
     shortName: 'LANDING',
     allowWeapons: false,
     pvpDamage: false,

@@ -29,7 +29,7 @@ export class FlightAudio {
     this.lastGearInitialized = false;
     this.lastAlive = false;
     this.noiseBuffer = null;
-    this.panMode = playerId === 1 ? 'both' : 'mute';
+    this.panMode = 'both';
     this.engineScale = 1.0;
     this.unlocked = false;
     this.lastShotTime = 0;
@@ -227,8 +227,7 @@ export class FlightAudio {
       this.masterGain.gain.setTargetAtTime(0, now, 0.04);
     } else {
       this.masterGain.gain.setTargetAtTime(0.55, now, 0.04);
-      const pan = mode === 'left' ? -0.95 : mode === 'right' ? 0.95 : 0;
-      this.panner.pan?.setTargetAtTime(pan, now, 0.04);
+      this.panner.pan?.setTargetAtTime(0, now, 0.04);
     }
   }
 

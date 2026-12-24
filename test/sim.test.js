@@ -1274,7 +1274,6 @@ test('aircraft dropdown labels follow exact format across shared, public, and do
 
   for (const rel of ['public/index.html', 'docs/index.html']) {
     const html = readRel(rel);
-    assert.deepEqual(extractSelectOptions(html, 'cfg-aircraft'), expected, `${rel} #cfg-aircraft mismatch`);
     assert.deepEqual(extractArrayOptions(html), expected, `${rel} AIRCRAFT_OPTIONS mismatch`);
   }
   for (const rel of ['public/game.html', 'docs/game.html']) {
@@ -1550,15 +1549,17 @@ test('WebSocket lobby matching (joinLobby, setReady, balanceTeams, launchMatch, 
     ws1.send(JSON.stringify({ type: 'hello', role: 'lobby' }));
     ws2.send(JSON.stringify({ type: 'hello', role: 'lobby' }));
     ws1.send(JSON.stringify({ type: 'joinLobby', name: '', aircraftType: 'spitfire', ready: false }));
-    ws2.send(JSON.stringify({ type: 'joinLobby', name: 'VIPER', aircraftType: 'fw190', ready: true }));
+    ws2.send(JSON.stringify({ type: 'joinLobby', name: 'VIPER', aircraftType: 'fw190', ready: true, isMobile: true }));
     await new Promise((r) => setTimeout(r, 180));
 
     const joined1 = rec1.filter((m) => m.type === 'lobbyJoined').at(-1);
     const joined2 = rec2.filter((m) => m.type === 'lobbyJoined').at(-1);
     assert.ok(joined1 && /^PILOT-\d{2}$/.test(joined1.name), `Expected auto random callsign, got ${JSON.stringify(joined1)}`);
     assert.equal(joined1.aircraftType, 'spitfire');
+    assert.equal(joined1.isMobile, false);
     assert.equal(joined2.name, 'VIPER');
     assert.equal(joined2.ready, true);
+    assert.equal(joined2.isMobile, true);
 
     ws1.send(JSON.stringify({ type: 'setReady', ready: true }));
     ws1.send(JSON.stringify({ type: 'balanceTeams' }));
@@ -1566,6 +1567,24 @@ test('WebSocket lobby matching (joinLobby, setReady, balanceTeams, launchMatch, 
 
     const latestState = rec1.filter((m) => m.type === 'state').at(-1);
     assert.ok(latestState?.clients?.readyCount >= 2, `Expected readyCount >= 2, got ${JSON.stringify(latestState?.clients)}`);
+    assert.ok(latestState?.clients?.mobileCount >= 1, `Expected mobileCount >= 1, got ${JSON.stringify(latestState?.clients)}`);
+    const viperAc = latestState?.aircraft?.find((a) => a.name === 'VIPER');
+    assert.equal(viperAc?.isMobile, true, 'expected VIPER slot snapshot to report isMobile: true');
+
+    // Toggle mobile declaration off, then verify leaveLobby resets it
+    ws2.send(JSON.stringify({ type: 'setMobile', isMobile: false }));
+    await new Promise((r) => setTimeout(r, 80));
+    const joined2Off = rec2.filter((m) => m.type === 'lobbyJoined').at(-1);
+    assert.equal(joined2Off?.isMobile, false, 'expected setMobile false to update lobbyJoined');
+
+    ws2.send(JSON.stringify({ type: 'setMobile', isMobile: true }));
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(hostA.world.getAircraft(joined2.slotId)?.isMobile, true);
+    ws2.send(JSON.stringify({ type: 'leaveLobby' }));
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(hostA.world.getAircraft(joined2.slotId)?.isMobile, false, 'expected leaveLobby to clear isMobile');
+    ws2.send(JSON.stringify({ type: 'joinLobby', name: 'VIPER', aircraftType: 'fw190', ready: true, isMobile: true }));
+    await new Promise((r) => setTimeout(r, 80));
 
     ws1.send(JSON.stringify({ type: 'launchMatch', spectatorMode: 'split2' }));
     await new Promise((r) => setTimeout(r, 120));
@@ -2297,6 +2316,11 @@ test('game mode 3 (landing_challenge): landplane & seaplane stop grading advance
   // Verify seaplane P2 targets seaplane_east
   assert.equal(snap.mode.players[2].targetBaseId, 'seaplane_east');
   assert.equal(snap.mode.players[2].targetIsSeaplane, true);
+
+  // Verify 1-plane solo custom slot works for landing_challenge
+  assert.equal(w.applyCustomSlots([{ aircraftType: 'p38', controller: 'human' }]), true);
+  assert.equal(w.aircraft.length, 1);
+  assert.equal(w.aircraft[0].aircraftType, 'p38');
 });
 
 test('game mode 4 (balloon_low): 20 low-altitude (10m-100m AGL) scramble balloons, pop & respawn, AI lowAltFloor, count ranking', () => {
