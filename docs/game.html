@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>PROP DUEL — Flight View</title>
+  <link rel="stylesheet" href="./css/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body class="game-body">
+  <div id="game-container">
+    <canvas id="gl-canvas"></canvas>
+    <div id="g-overlay"></div>
+    <canvas id="hud-canvas"></canvas>
+    <div id="pane-controls-layer"></div>
+    <div id="touch-controls-layer" class="hidden"></div>
+    <div id="rotate-overlay" class="hidden">
+      <div class="rotate-card">
+        <div class="rotate-title">スマホを横向きにしてください</div>
+        <div class="rotate-sub">バーチャル操縦桿は横持ちに最適化されています</div>
+        <button id="btn-dismiss-rotate" class="btn btn-sm">このまま続ける</button>
+      </div>
+    </div>
+
+    <div id="mini-toolbar" style="display:none;">
+      <button id="btn-fullscreen" title="フルスクリーン">FS</button>
+      <button id="btn-touch-pad" title="バーチャルパッド切替">Touch</button>
+      <button id="btn-view" title="視点切替 (R3 / V)">Cockpit</button>
+      <button id="btn-next-cam" title="観戦カメラ切替 (Tab)" style="display:none;">Next Cam</button>
+      <button id="btn-simple-hud" title="HUD表示切替 (U)">HUD: ON</button>
+      <button id="btn-demo" title="AI相互デモ戦闘 ON/OFF">Demo AI: OFF</button>
+      <button id="btn-start-mode" title="スタート方式切替（空中 / 滑走路）">Start: AIR</button>
+      <select id="aircraft-select" title="自機の機種変更">
+        <option value="p38">P-38L Lightning（690km/h / 20mm×1+12.7mm×4 / WEP有）</option>
+        <option value="zero">A6M Zero（535km/h / 20mm×2+7.7mm×2 / WEP無）</option>
+        <option value="spitfire">Spitfire Mk.IX（650km/h / 20mm×2+7.7mm×4 / WEP有）</option>
+        <option value="fw190">Fw 190A-8（680km/h / 20mm×4 / WEP有）</option>
+        <option value="mustang">P-51D Mustang（700km/h / 12.7mm×6 / WEP有）</option>
+        <option value="me263">Me 263 V1（1000km/h / 30mm×2 / WEP有）</option>
+        <option value="shinden">J7W1 震電（765km/h / 30mm×4 / WEP有）</option>
+        <option value="savoia">Savoia S.21（330km/h / 7.92mm×2 / WEP無）</option>
+        <option value="curtiss">Curtiss R3C-0（348km/h / 7.7mm×2 / WEP無）</option>
+      </select>
+      <select id="audio-pan" title="オーディオ出力パン">
+        <option value="both">Audio: Both</option>
+        <option value="left">Audio: Left</option>
+        <option value="right">Audio: Right</option>
+        <option value="mute">Audio: Mute</option>
+      </select>
+      <select id="audio-device" title="出力デバイス" style="display:none; max-width:130px;"></select>
+      <button id="btn-respawn" title="リスポーン (Start / R)">Respawn</button>
+    </div>
+
+    <button id="audio-banner">クリックしてエンジン音・効果音を有効化</button>
+
+    <div id="result-overlay" class="hidden">
+      <div class="result-card">
+        <div id="result-winner" class="result-title">MATCH FINISHED</div>
+        <div id="result-subtitle" class="muted"></div>
+        <div class="result-table-wrap">
+          <table class="result-table">
+            <thead>
+              <tr id="result-thead-row">
+                <th>順位</th>
+                <th>パイロット</th>
+                <th>チーム</th>
+                <th>機種</th>
+                <th>K</th>
+                <th>D</th>
+                <th>命中率</th>
+                <th>与ダメ</th>
+                <th>スコア</th>
+              </tr>
+            </thead>
+            <tbody id="result-tbody"></tbody>
+          </table>
+        </div>
+        <div class="result-actions">
+          <button type="button" class="btn btn-accent" id="btn-rematch">もう一戦（再戦）</button>
+          <button type="button" class="btn" id="btn-back-lobby">ロビーへ戻る</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

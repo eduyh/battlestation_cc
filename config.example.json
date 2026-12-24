@@ -1,0 +1,16 @@
+{
+  "serverName": "PROP DUEL Hangar",
+  "port": 3000,
+  "autoFallbackPort": true,
+  "startMode": "runway",
+  "defaultPreset": "1v1",
+  "defaultAircraft": "mustang",
+  "pilotName": "",
+  "lanAdvertise": true,
+  "autoOpenBrowser": false,
+  "allowAssist": true,
+  "allowLeadMarker": true,
+  "enableGloc": true,
+  "allowSimpleHud": true,
+  "allowRadar": true
+}

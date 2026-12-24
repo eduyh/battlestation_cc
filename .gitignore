@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Local / private runtime config quarantine (hostname, pilot name, LAN prefs)
+.local/
+config.json
+
+# OS & editor artifacts
+.DS_Store
+._*
+Thumbs.db
+
+# Logs & temp files
+*.log
+npm-debug.log*
+*.tmp
+.env
+.env.*
+coverage/
+
+# Note: docs/ IS intentionally tracked for GitHub Pages deployment (/docs).

@@ -1,0 +1,19 @@
+{
+  "name": "battlestation-cc",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "9-aircraft historical WW2/1920s/rocket flight sim duel (Node.js + WebSocket + Three.js) supporting LAN, split-screen, mobile touch pad, and GitHub Pages test mode",
+  "scripts": {
+    "start": "node server/index.js",
+    "solo": "node server/index.js --solo --open",
+    "discover": "node scripts/discover.js",
+    "build:pages": "node scripts/build-pages.js",
+    "test": "node --test test/sim.test.js"
+  },
+  "dependencies": {
+    "@kmamal/sdl": "^0.11.13",
+    "three": "^0.188.0",
+    "ws": "^8.23.4"
+  }
+}
