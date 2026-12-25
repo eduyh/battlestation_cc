@@ -1112,7 +1112,7 @@
         const tag = s.isCurrent ? '[現在のサーバ] ' : '';
         const count = s.aircraftCount != null ? ` | 機:${s.aircraftCount}` : '';
         const cli = s.onlineClients != null ? ` / 接続:${s.onlineClients}` : '';
-        opt.textContent = `${tag}${s.serverName || 'PROP DUEL'} (${summarizeRulesText(s.startMode || startMode, s.rules || latestRules)}${count}${cli})`;
+        opt.textContent = `${tag}${s.serverName || 'BATTLE STATION'} (${summarizeRulesText(s.startMode || startMode, s.rules || latestRules)}${count}${cli})`;
         lanServerSelect.appendChild(opt);
       });
       if (prevVal && Number.parseInt(prevVal, 10) < all.length) {
@@ -1138,7 +1138,7 @@
         meta.className = 'lan-server-meta';
         const nameEl = document.createElement('span');
         nameEl.className = 'lan-server-name';
-        nameEl.textContent = s.serverName || 'PROP DUEL Server';
+        nameEl.textContent = s.serverName || 'BATTLE STATION Server';
         const subEl = document.createElement('span');
         subEl.className = 'muted';
         subEl.textContent = `${s.url}  |  ${summarizeRulesText(s.startMode, s.rules)}  |  機:${s.aircraftCount} / 接続:${s.onlineClients}`;
@@ -1784,7 +1784,7 @@
           if (msg.config) applyConfigToUi(msg.config);
           currentServerInfo = {
             serverId: msg.serverId || 'current',
-            serverName: msg.serverName || msg.config?.serverName || 'PROP DUEL Server',
+            serverName: msg.serverName || msg.config?.serverName || 'BATTLE STATION Server',
             startMode,
             rules: { ...latestRules },
           };

@@ -95,7 +95,7 @@ function sanitizePeer(msg, rinfo) {
     : (lanUrls[0] || `http://127.0.0.1:${port}/`);
   return {
     serverId,
-    serverName: typeof msg.serverName === 'string' ? msg.serverName.slice(0, 40) : `PROP DUEL (${port})`,
+    serverName: typeof msg.serverName === 'string' ? msg.serverName.slice(0, 40) : `BATTLE STATION (${port})`,
     address: addr,
     port,
     url,

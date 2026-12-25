@@ -1296,7 +1296,7 @@ if (isMain) {
       const cfg = gs.getConfig();
       const localUrl = `http://localhost:${gs.port}/`;
       console.log('');
-      console.log('=== PROP DUEL LOBBY & DOGFIGHT SERVER ===');
+      console.log('=== BATTLE STATION : WING — LOBBY & DOGFIGHT SERVER ===');
       console.log(`Server Name     : ${cfg.serverName}`);
       console.log(`Config File     : ${gs.configPath}`);
       console.log(`Simulation tick : ${SIM_TICK_RATE} Hz`);

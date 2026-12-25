@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "9-aircraft historical WW2/1920s/rocket flight sim duel (Node.js + WebSocket + Three.js) supporting LAN, split-screen, mobile touch pad, and GitHub Pages test mode",
+  "description": "BATTLE STATION : WING — 10-aircraft historical WW2/1920s/rocket flight sim duel (Node.js + WebSocket + Three.js) supporting LAN, split-screen, spectator monitor, mobile touch pad, and GitHub Pages offline mode",
   "scripts": {
     "start": "node server/index.js",
     "solo": "node server/index.js --solo --open",

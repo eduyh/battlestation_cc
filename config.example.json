@@ -1,10 +1,10 @@
 {
-  "serverName": "PROP DUEL Hangar",
+  "serverName": "BATTLE STATION Hangar",
   "port": 3000,
   "autoFallbackPort": true,
   "startMode": "runway",
   "defaultPreset": "1v1",
-  "defaultAircraft": "mustang",
+  "defaultAircraft": "p38",
   "pilotName": "",
   "lanAdvertise": true,
   "autoOpenBrowser": false,
@@ -12,5 +12,7 @@
   "allowLeadMarker": true,
   "enableGloc": true,
   "allowSimpleHud": true,
-  "allowRadar": true
+  "allowRadar": true,
+  "gameMode": "dogfight",
+  "spectatorMode": "broadcast"
 }

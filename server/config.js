@@ -20,7 +20,7 @@ const VALID_SPECTATOR_MODES = new Set(['broadcast', 'single', 'split2', 'split4'
 const VALID_AIRCRAFT = new Set(Object.keys(AIRCRAFT_TYPES));
 
 function defaultServerName() {
-  const host = (os.hostname() || 'PROP-DUEL').replace(/\.local$/i, '').trim() || 'PROP-DUEL';
+  const host = (os.hostname() || 'BATTLE-STATION').replace(/\.local$/i, '').trim() || 'BATTLE-STATION';
   return `${host} Hangar`.slice(0, 40);
 }
 
