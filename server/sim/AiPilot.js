@@ -41,6 +41,13 @@ export function selectWingmanLeader(ac, world) {
   return earlierWingmen[0] || null;
 }
 
+function wrapAngle(a) {
+  let r = a;
+  while (r > Math.PI) r -= Math.PI * 2;
+  while (r <= -Math.PI) r += Math.PI * 2;
+  return r;
+}
+
 function getHorizontalBasis(quat) {
   const fwdRaw = Quat.rotateVec({ x: 0, y: 0, z: -1 }, quat);
   const fLen = Math.hypot(fwdRaw.x, fwdRaw.z);
@@ -244,14 +251,34 @@ export function computeAiInput(ac, enemyArg, world, dt = 1 / 60) {
 
   // --- 0. Automated Runway / Water Takeoff & Climb-Out Sequence ---
   if (ac.onGround) {
-    // Yield briefly if a teammate is rolling directly ahead on the same runway/lane
+    // Hold brakes during the initial runway countdown (allow mild run-up) and lock straight takeoff heading/lane
+    if ((world.startHoldTimer || 0) > 0) {
+      ac.aiTakeoffHeading = -euler.yaw;
+      ac.aiTakeoffOrigin = { x: ac.pos.x, y: ac.pos.y, z: ac.pos.z };
+      input.throttleTarget = 0.45;
+      input.brake = true;
+      input.roll = 0;
+      input.yaw = 0;
+      input.pitch = 0;
+      input.firePrimary = false;
+      return input;
+    }
+
+    if (ac.aiTakeoffHeading == null || !ac.aiTakeoffOrigin) {
+      ac.aiTakeoffHeading = -euler.yaw;
+      ac.aiTakeoffOrigin = { x: ac.pos.x, y: ac.pos.y, z: ac.pos.z };
+    }
+
+    // Yield briefly if any aircraft is rolling directly ahead in the same lateral column
     const myFwd = Quat.rotateVec({ x: 0, y: 0, z: -1 }, ac.quat);
+    const myRight = Quat.rotateVec({ x: 1, y: 0, z: 0 }, ac.quat);
     let waitAhead = false;
     for (const mate of world.aircraft) {
-      if (!mate.alive || mate.id === ac.id || mate.team !== ac.team || !mate.onGround) continue;
+      if (!mate.alive || mate.id === ac.id || !mate.onGround) continue;
       const toMate = Vec3.sub(mate.pos, ac.pos);
       const dist = Vec3.length(toMate);
-      if (dist > 1 && dist < 52 && Vec3.dot(toMate, myFwd) > 5) {
+      const latDist = Math.abs(Vec3.dot(toMate, myRight));
+      if (dist > 1 && dist < 52 && latDist < 11 && Vec3.dot(toMate, myFwd) > 5) {
         waitAhead = true;
         break;
       }
@@ -264,10 +291,25 @@ export function computeAiInput(ac, enemyArg, world, dt = 1 / 60) {
     input.throttleTarget = waitAhead ? 0.0 : 1.0;
     input.brake = waitAhead;
     input.roll = 0;
-    input.yaw = waitAhead ? 0 : clamp(0.055 * torqueFactor * (1 - clamp(ac.airspeed / 45, 0, 1)), -0.12, 0.12);
+    if (waitAhead) {
+      input.yaw = 0;
+    } else {
+      // Feedforward P-factor cancellation + closed-loop heading & lateral lane hold
+      const curHdg = -euler.yaw;
+      const hdgErr = wrapAngle(curHdg - ac.aiTakeoffHeading);
+      const laneRight = { x: Math.cos(ac.aiTakeoffHeading), y: 0, z: -Math.sin(ac.aiTakeoffHeading) };
+      const latErr = (ac.pos.x - ac.aiTakeoffOrigin.x) * laneRight.x + (ac.pos.z - ac.aiTakeoffOrigin.z) * laneRight.z;
+      const steerAuth = Math.max(0.25, (0.35 + 0.65 * clamp(ac.airspeed / 38, 0, 1)) * (ac.airspeed > 1.5 ? 1 : 0.25));
+      const pFactorFF = ac.airspeed > 1.5
+        ? (0.045 * torqueFactor * clamp(ac.throttle || 1, 0, 1.12) * clamp(1 - ac.airspeed / 50, 0, 1)) / (0.95 * steerAuth)
+        : 0;
+      input.yaw = clamp(pFactorFF + hdgErr * 4.5 - latErr * 0.08, -0.85, 0.85);
+    }
     input.pitch = ac.airspeed >= rotSpeed ? 0.95 : (spec.gearLayout === 'tricycle' ? 0 : spec.isSeaplane ? 0.08 : -0.15);
     return input;
   }
+  ac.aiTakeoffHeading = null;
+  ac.aiTakeoffOrigin = null;
 
   // Right after takeoff, retract gear (for landplanes) while climbing straight to safe altitude
   if (!spec.isSeaplane && ac.agl < 160 && ac.gearTarget > 0.5) {
@@ -606,7 +648,7 @@ export function computeAiInput(ac, enemyArg, world, dt = 1 / 60) {
   }
 
   // --- 6. Guns firing solution ---
-  if (isEvasive || wingmanPlan?.suppressFire) {
+  if (isEvasive || wingmanPlan?.suppressFire || world.isCombatSafeActive?.()) {
     input.firePrimary = false;
     input.zoom = false;
   } else if (modeTargetPos) {

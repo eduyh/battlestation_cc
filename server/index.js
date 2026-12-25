@@ -604,14 +604,15 @@ export async function createGameServer({
           break;
         }
         case 'startQuickMatch': {
-          if (msg.startMode === 'air' || msg.startMode === 'runway') {
+          const validQuickStart = msg.startMode === 'air' || msg.startMode === 'runway' || msg.startMode === 'runway_grid';
+          if (validQuickStart) {
             world.setStartMode(msg.startMode);
             broadcastJson({ type: 'startMode', startMode: world.startMode });
           }
           if (msg.rules && typeof msg.rules === 'object') {
             applyRuntimeConfig({
               ...msg.rules,
-              startMode: msg.startMode === 'air' || msg.startMode === 'runway' ? msg.startMode : world.startMode,
+              startMode: validQuickStart ? msg.startMode : world.startMode,
             }, { skipReset: true });
           }
           const minSlots = world.rules?.gameMode === 'landing_challenge' ? 1 : 2;
@@ -866,7 +867,7 @@ export async function createGameServer({
         case 'startSolo': {
           const preset = msg.preset === 'test' ? 'test' : (msg.preset === 'solo2v2' ? 'solo2v2' : 'solo');
           const acType = typeof msg.aircraftType === 'string' ? msg.aircraftType : config.defaultAircraft;
-          if (msg.startMode === 'air' || msg.startMode === 'runway') {
+          if (msg.startMode === 'air' || msg.startMode === 'runway' || msg.startMode === 'runway_grid') {
             world.setStartMode(msg.startMode);
             broadcastJson({ type: 'startMode', startMode: world.startMode });
           }

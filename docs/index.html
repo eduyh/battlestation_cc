@@ -160,7 +160,8 @@
             <label class="config-field">
               <span>スタート方式</span>
               <select id="q-start-mode">
-                <option value="runway">滑走路から離陸</option>
+                <option value="runway">滑走路から離陸（チーム別）</option>
+                <option value="runway_grid">同一滑走路から離陸</option>
                 <option value="air">空中スタート</option>
               </select>
             </label>
@@ -374,7 +375,8 @@
           <label class="config-field">
             <span>スタート方式</span>
             <select id="cfg-start-mode">
-              <option value="runway">滑走路から離陸</option>
+              <option value="runway">滑走路から離陸（チーム別）</option>
+              <option value="runway_grid">同一滑走路から離陸</option>
               <option value="air">空中スタート</option>
             </select>
           </label>
@@ -894,9 +896,21 @@
       return '部位ダメON';
     }
 
+    function startModeShortLabel(m) {
+      if (m === 'runway_grid') return '同一滑走路';
+      if (m === 'runway') return '滑走路';
+      return '空中';
+    }
+
+    function startModeFullLabel(m) {
+      if (m === 'runway_grid') return '同一滑走路から離陸';
+      if (m === 'runway') return '滑走路から離陸（チーム別）';
+      return '空中スタート';
+    }
+
     function summarizeRulesText(sMode, rules) {
       const r = rules || latestRules;
-      const startTxt = sMode === 'runway' ? '滑走路' : '空中';
+      const startTxt = startModeShortLabel(sMode);
       const dmgTxt = damageModeLabel(r);
       const glocTxt = r.enableGloc !== false ? 'G-LOC ON' : 'G-LOC OFF';
       const assistTxt = r.allowAssist !== false ? 'マーカーON' : 'マーカーOFF';
@@ -915,7 +929,7 @@
       if (!rules) return;
       const items = [
         { text: `モード: ${GAME_MODE_LABELS[rules.gameMode || 'dogfight'] || 'ドッグファイト'}`, cls: 'accent' },
-        { text: sMode === 'runway' ? '滑走路から離陸' : '空中スタート', cls: 'accent' },
+        { text: startModeFullLabel(sMode), cls: 'accent' },
         { text: (rules.matchTimeSec || 0) > 0 ? `時間: ${Math.round(rules.matchTimeSec / 60)}分` : '時間: 無制限', cls: 'accent' },
         { text: (rules.killLimit || 0) > 0 ? `目標: ${rules.killLimit}撃墜` : '目標: 無制限', cls: 'accent' },
         { text: `ダメージ: ${damageModeLabel(rules)}`, cls: (rules.damageMode || (rules.enablePartDamage === false ? 'smoke' : 'part')) === 'smoke' ? 'off' : 'on' },
@@ -1576,7 +1590,8 @@
 
     document.getElementById('btn-launch').addEventListener('click', () => send({ type: 'resetMatch' }));
     document.getElementById('btn-start-mode').addEventListener('click', () => {
-      send({ type: 'setStartMode', mode: startMode === 'air' ? 'runway' : 'air' });
+      const next = startMode === 'air' ? 'runway' : (startMode === 'runway' ? 'runway_grid' : 'air');
+      send({ type: 'setStartMode', mode: next });
     });
     document.getElementById('btn-demo').addEventListener('click', () => send({ type: 'setDemo', enabled: !allAi }));
     document.getElementById('btn-swap').addEventListener('click', () => send({ type: 'swapControllers' }));
@@ -1773,7 +1788,7 @@
           }
           if (msg.startMode) {
             startMode = msg.startMode;
-            btnStartMode.textContent = `スタート: ${startMode === 'runway' ? '滑走路離陸' : '空中'}`;
+            btnStartMode.textContent = `スタート: ${startModeShortLabel(startMode)}`;
           }
           if (msg.rules) latestRules = { ...latestRules, ...msg.rules };
           if (msg.config) applyConfigToUi(msg.config);
@@ -1798,7 +1813,7 @@
           renderLanServers(msg.servers || [], msg.available !== false);
         } else if (msg.type === 'startMode' && msg.startMode) {
           startMode = msg.startMode;
-          btnStartMode.textContent = `スタート: ${startMode === 'runway' ? '滑走路離陸' : '空中'}`;
+          btnStartMode.textContent = `スタート: ${startModeShortLabel(startMode)}`;
           cfgStartMode.value = startMode;
           if (currentServerInfo) currentServerInfo.startMode = startMode;
           renderRuleBadges(matchRulesSummary, startMode, latestRules);
@@ -1841,7 +1856,7 @@
         } else if (msg.type === 'state') {
           if (msg.startMode) {
             startMode = msg.startMode;
-            btnStartMode.textContent = `スタート: ${startMode === 'runway' ? '滑走路離陸' : '空中'}`;
+            btnStartMode.textContent = `スタート: ${startModeShortLabel(startMode)}`;
           }
           if (msg.rules) {
             latestRules = { ...latestRules, ...msg.rules };

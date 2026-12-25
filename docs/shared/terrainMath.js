@@ -6,6 +6,15 @@ export const WORLD_RADIUS = 7000;
 export const ZONE_BOUNDARY_RADIUS = 6800;
 export const SEA_LEVEL = 0;
 
+export function normalizeStartMode(mode, fallback = 'air') {
+  if (mode === 'runway' || mode === 'runway_grid' || mode === 'air') return mode;
+  return fallback;
+}
+
+export function isRunwayStartMode(mode) {
+  return mode === 'runway' || mode === 'runway_grid';
+}
+
 export const ISLANDS = [
   {
     id: 'volcano_center',
@@ -340,11 +349,45 @@ export function getRunwaySpawnAt(islandId, slotIndex = 0, reverse = false) {
 }
 
 /**
- * Spawn pose for team runway takeoff start (blue starts North Airbase, red starts South Airbase).
+ * Spawn pose for team runway takeoff start.
+ * Slots 0-1 use primary base (BLUE: North, RED: South); slots 2-3 use flank base (BLUE: East, RED: West)
+ * so 3v3 / 4v4 dogfights split 2-2-2-2 across all 4 runways with minimal queue delay.
  */
 export function getTeamRunwaySpawn(team, slotIndexInTeam = 0) {
-  const islandId = team === 'blue' ? 'airfield_north' : 'airfield_south';
-  return getRunwaySpawnAt(islandId, slotIndexInTeam, false);
+  const idx = Math.max(0, Math.floor(slotIndexInTeam));
+  const useFlank = idx >= 2;
+  const islandId = team === 'blue'
+    ? (useFlank ? 'airfield_east' : 'airfield_north')
+    : (useFlank ? 'airfield_west' : 'airfield_south');
+  return getRunwaySpawnAt(islandId, idx % 2, false);
+}
+
+/**
+ * 2-column starting-grid spawn pose on a single paved runway (supports up to 8 planes inside 52m width).
+ * `colSide`: -1 (left column) or +1 (right column); `rowIndex`: 0..3 spaced 38m apart.
+ */
+export function getRunwayGridSpawnAt(islandId, rowIndex = 0, colSide = -1, reverse = false) {
+  const island = ISLANDS.find((it) => it.id === islandId && it.runway)
+    || ISLANDS.find((it) => it.id === 'airfield_north')
+    || getRunwayIslands()[0];
+  const rw = island.runway;
+  const headingRad = reverse ? rw.heading + Math.PI : rw.heading;
+  const fx = -Math.sin(headingRad);
+  const fz = -Math.cos(headingRad);
+  const rx = Math.cos(headingRad);
+  const rz = -Math.sin(headingRad);
+  const lateralOffset = (colSide < 0 ? -1 : 1) * 13;
+  const startOffset = Math.min(rw.length * 0.25 + Math.max(0, rowIndex) * 38, rw.length * 0.46);
+  return {
+    pos: {
+      x: rw.x - fx * startOffset + rx * lateralOffset,
+      y: rw.elevation + 0.6 + 1.95,
+      z: rw.z - fz * startOffset + rz * lateralOffset,
+    },
+    headingRad,
+    runway: rw,
+    island,
+  };
 }
 
 /**
@@ -475,11 +518,41 @@ export function getSeaplaneSpawnAt(zoneId, slotIndex = 0, reverse = false, water
 }
 
 /**
- * Spawn pose for team seaplane water takeoff start (blue starts North Sea Lane, red starts South Sea Lane).
+ * Spawn pose for team seaplane water takeoff start.
+ * Slots 0-1 use primary lane (BLUE: North, RED: South); slots 2-3 use flank lane (BLUE: East, RED: West).
  */
 export function getTeamSeaplaneSpawn(team, slotIndexInTeam = 0, waterHeight = 1.65) {
-  const zoneId = team === 'blue' ? 'seaplane_north' : 'seaplane_south';
-  return getSeaplaneSpawnAt(zoneId, slotIndexInTeam, false, waterHeight);
+  const idx = Math.max(0, Math.floor(slotIndexInTeam));
+  const useFlank = idx >= 2;
+  const zoneId = team === 'blue'
+    ? (useFlank ? 'seaplane_east' : 'seaplane_north')
+    : (useFlank ? 'seaplane_west' : 'seaplane_south');
+  return getSeaplaneSpawnAt(zoneId, idx % 2, false, waterHeight);
+}
+
+/**
+ * 2-column starting-grid spawn pose on a single seaplane water lane (110m wide).
+ */
+export function getSeaplaneGridSpawnAt(zoneId, rowIndex = 0, colSide = -1, reverse = false, waterHeight = 1.65) {
+  const zone = SEAPLANE_ZONES.find((z) => z.id === zoneId)
+    || SEAPLANE_ZONES.find((z) => z.id === 'seaplane_north')
+    || SEAPLANE_ZONES[0];
+  const headingRad = reverse ? zone.takeoffHeading + Math.PI : zone.takeoffHeading;
+  const fx = -Math.sin(headingRad);
+  const fz = -Math.cos(headingRad);
+  const rx = Math.cos(headingRad);
+  const rz = -Math.sin(headingRad);
+  const lateralOffset = (colSide < 0 ? -1 : 1) * 22;
+  const startOffset = Math.min(zone.length * 0.25 + Math.max(0, rowIndex) * 42, zone.length * 0.46);
+  return {
+    pos: {
+      x: zone.x - fx * startOffset + rx * lateralOffset,
+      y: waterHeight,
+      z: zone.z - fz * startOffset + rz * lateralOffset,
+    },
+    headingRad,
+    zone,
+  };
 }
 
 /**

@@ -276,7 +276,7 @@ export function stepProjectiles(world, dt) {
     const pvpEnabled = modeSpec.pvpDamage;
     const isBossBullet = p.ownerTeam === 'boss';
     const isFfa = !modeSpec.isTeamMode && pvpEnabled;
-    if (pvpEnabled || isBossBullet) for (let j = 0; j < world.aircraft.length; j++) {
+    if ((pvpEnabled || isBossBullet) && !world.isCombatSafeActive?.()) for (let j = 0; j < world.aircraft.length; j++) {
       const target = world.aircraft[j];
       if (!target.alive || target.rtbMode || target.id === p.ownerId) continue;
       // Friendly fire prevention for team dogfights (disabled in FFA modes and for boss turret bullets)

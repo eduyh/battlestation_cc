@@ -12,7 +12,7 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 export const DEFAULT_CONFIG_PATH = path.join(ROOT_DIR, '.local', 'config.json');
 const LEGACY_CONFIG_PATH = path.join(ROOT_DIR, 'config.json');
 
-const VALID_START_MODES = new Set(['air', 'runway']);
+const VALID_START_MODES = new Set(['air', 'runway', 'runway_grid']);
 const VALID_PRESETS = new Set(['test', 'solo', 'solo2v2', '1v1', '2v2', '3v3']);
 const VALID_DOWNED_MODES = new Set(['parachute', 'rtb']);
 const VALID_DAMAGE_MODES = new Set(['part', 'uniform', 'smoke']);

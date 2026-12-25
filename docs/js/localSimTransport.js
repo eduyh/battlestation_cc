@@ -232,7 +232,7 @@ export class LocalSimTransport {
       case 'updateConfig': {
         const r = msg.rules || msg.config || msg;
         this.world.setRules(r);
-        if (r.startMode === 'air' || r.startMode === 'runway') {
+        if (r.startMode === 'air' || r.startMode === 'runway' || r.startMode === 'runway_grid') {
           this.world.setStartMode(r.startMode);
           this.world.resetMatch();
           this._sendMsg({ type: 'startMode', startMode: this.world.startMode });
@@ -270,7 +270,7 @@ export class LocalSimTransport {
       }
       case 'startSolo': {
         const preset = msg.preset === 'test' ? 'test' : (msg.preset === 'solo2v2' ? 'solo2v2' : 'solo');
-        if (msg.startMode === 'air' || msg.startMode === 'runway') {
+        if (msg.startMode === 'air' || msg.startMode === 'runway' || msg.startMode === 'runway_grid') {
           this.world.setStartMode(msg.startMode);
           this._sendMsg({ type: 'startMode', startMode: this.world.startMode });
         }

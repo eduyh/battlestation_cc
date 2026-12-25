@@ -1,5 +1,6 @@
 import { AIRCRAFT_TYPE_LIST, getAircraftDropdownLabel } from '../shared/aircraftTypes.js';
 import { normalizeGameMode } from '../shared/gameModes.js';
+import { normalizeStartMode } from '../shared/terrainMath.js';
 import { FlightAudio } from './audio.js';
 import { FlightHud } from './hud.js';
 import { LocalSimTransport } from './localSimTransport.js';
@@ -518,6 +519,7 @@ let pingMs = -1;
 let ws = null;
 let lastFrameTime = performance.now();
 let lastTargetListSig = '';
+let lastCountdownTick = 0;
 let spectatorAssigned = false;
 
 const paneBarEls = [];
@@ -684,7 +686,7 @@ function updateToolbarLabels() {
   const vals = Object.values(aiState);
   const demoOn = vals.length > 0 && vals.every(Boolean);
   btnDemo.textContent = `Demo AI: ${demoOn ? 'ON' : 'OFF'}`;
-  btnStartMode.textContent = `Start: ${startMode === 'runway' ? 'RWY' : 'AIR'}`;
+  btnStartMode.textContent = `Start: ${startMode === 'runway_grid' ? 'GRID' : (startMode === 'runway' ? 'RWY' : 'AIR')}`;
   updatePaneBarLabels();
   positionPaneBars();
 }
@@ -760,7 +762,8 @@ btnDemo.addEventListener('click', () => {
 });
 btnStartMode.addEventListener('click', () => {
   if (ws && ws.readyState === 1) {
-    ws.send(JSON.stringify({ type: 'setStartMode', mode: startMode === 'air' ? 'runway' : 'air' }));
+    const next = startMode === 'air' ? 'runway' : (startMode === 'runway' ? 'runway_grid' : 'air');
+    ws.send(JSON.stringify({ type: 'setStartMode', mode: next }));
   }
 });
 aircraftSelect.addEventListener('change', () => {
@@ -1165,6 +1168,10 @@ function handleEvents(events) {
       } else {
         modeToast = { text: `👑 NEW ACE: ${evt.kingName || ''}`, color: '#ffe082', timer: 2.2 };
       }
+    } else if (evt.type === 'takeoffGo') {
+      audioList[0]?.playHit(true);
+    } else if (evt.type === 'goFight') {
+      audioList[0]?.playHit(true);
     } else if (evt.type === 'landingGrade') {
       audioList[0]?.playHit(true);
       if (evt.playerId === primaryPlayerPane.slotId) {
@@ -1175,7 +1182,7 @@ function handleEvents(events) {
 }
 
 function parseQuickLaunchParams() {
-  const startParam = params.get('start') === 'air' ? 'air' : 'runway';
+  const startParam = normalizeStartMode(params.get('start'), 'runway');
   const ruleKey = params.get('rules') || (touchEnabled ? 'mobile' : 'casual');
   const rules = { ...(OFFLINE_RULE_PRESETS[ruleKey] || OFFLINE_RULE_PRESETS.mobile) };
   if (params.has('assist')) rules.allowAssist = params.get('assist') !== '0';
@@ -1406,6 +1413,12 @@ function frame(now) {
   if (modeToast && modeToast.timer > 0) {
     modeToast.timer = Math.max(0, modeToast.timer - dt);
   }
+  const curHoldSec = latestSnapshot?.startSeq?.holdSec || 0;
+  const curTick = curHoldSec > 0 && curHoldSec <= 3.0 ? Math.ceil(curHoldSec) : 0;
+  if (curTick > 0 && curTick !== lastCountdownTick) {
+    audioList[0]?.playHit(false);
+  }
+  lastCountdownTick = curTick;
   for (const pane of panes) {
     if (pane.hitMarkerTimer > 0) pane.hitMarkerTimer = Math.max(0, pane.hitMarkerTimer - dt);
   }
@@ -1456,6 +1469,7 @@ function frame(now) {
       topToolbarClear,
       pingMs: i === 0 ? pingMs : -1,
       hitMarkerTimer: pane.hitMarkerTimer,
+      startSeq: latestSnapshot?.startSeq || null,
       finishOverlay,
     });
   }

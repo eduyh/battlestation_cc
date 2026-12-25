@@ -2,10 +2,14 @@ import { AIRCRAFT_TYPES, getAircraftSpec } from '../../shared/aircraftTypes.js';
 import { VALID_GAME_MODES, getGameModeSpec, normalizeGameMode } from '../../shared/gameModes.js';
 import {
   getGroundHeight,
+  getRunwayGridSpawnAt,
   getRunwaySpawnAt,
+  getSeaplaneGridSpawnAt,
   getSeaplaneSpawnAt,
   getTeamRunwaySpawn,
   getTeamSeaplaneSpawn,
+  isRunwayStartMode,
+  normalizeStartMode,
 } from '../../shared/terrainMath.js';
 import { AIRCRAFT_CONFIG as CFG, GRAVITY, GUN_CONFIG } from './constants.js';
 import { stepAircraft } from './FlightModel.js';
@@ -15,6 +19,9 @@ import { stepRtbAutopilot } from './RtbAutopilot.js';
 import { createWeaponsForType, stepProjectiles } from './WeaponSystem.js';
 
 export const MAX_SLOTS = 8;
+const START_HOLD_SEC = 5.0;
+const COMBAT_SAFE_SEC = 30.0;
+const GO_FIGHT_BANNER_SEC = 2.2;
 const VALID_DOWNED_MODES = new Set(['parachute', 'rtb']);
 const VALID_DAMAGE_MODES = new Set(['part', 'uniform', 'smoke']);
 const VALID_AI_SKILLS = new Set(['rookie', 'normal', 'veteran', 'ace']);
@@ -123,7 +130,11 @@ export class WorldState {
     this.simTime = 0;
     this.nextProjectileId = 1;
     this.nextSlotId = 3;
-    this.startMode = startMode === 'runway' ? 'runway' : 'air';
+    this.startMode = normalizeStartMode(startMode, 'air');
+    this.lastPreset = null;
+    this.startHoldTimer = 0;
+    this.combatSafeTimer = 0;
+    this.goFightBannerTimer = 0;
     this.rules = {
       allowAssist: true,
       allowLeadMarker: true,
@@ -156,6 +167,23 @@ export class WorldState {
     this.modeManager = new ModeManager(this);
     this.resetAircraft(this.aircraft[0]);
     this.resetAircraft(this.aircraft[1]);
+    this._initStartSequence();
+  }
+
+  isStartHoldActive() {
+    return (this.startHoldTimer || 0) > 0;
+  }
+
+  isCombatSafeActive() {
+    return (this.startHoldTimer || 0) > 0 || (this.combatSafeTimer || 0) > 0;
+  }
+
+  _initStartSequence() {
+    const isRunway = isRunwayStartMode(this.startMode);
+    const skipSeq = !isRunway || this.lastPreset === 'test';
+    this.startHoldTimer = skipSeq ? 0 : START_HOLD_SEC;
+    this.combatSafeTimer = skipSeq || this.rules?.gameMode === 'landing_challenge' ? 0 : COMBAT_SAFE_SEC;
+    this.goFightBannerTimer = 0;
   }
 
   _getTeamIndex(ac) {
@@ -289,11 +317,13 @@ export class WorldState {
       if (c.passiveTarget) ac.aiTactic = 'passive';
       return ac;
     });
+    this.lastPreset = presetName;
     this.matchElapsed = 0;
     this.matchEnded = false;
     this.matchResult = null;
     this.modeManager?.reset();
     for (const ac of this.aircraft) this.resetAircraft(ac);
+    this._initStartSequence();
     this.emitEvent({ type: 'matchReset' });
   }
 
@@ -321,17 +351,20 @@ export class WorldState {
       ac.passiveTarget = ctrl === 'ai' && ac.aiTactic === 'passive';
       return ac;
     });
+    this.lastPreset = null;
     this.matchElapsed = 0;
     this.matchEnded = false;
     this.matchResult = null;
     this.modeManager?.reset();
     for (const ac of this.aircraft) this.resetAircraft(ac);
+    this._initStartSequence();
     this.emitEvent({ type: 'matchReset' });
     return true;
   }
 
   setStartMode(mode) {
-    this.startMode = mode === 'runway' ? 'runway' : 'air';
+    this.startMode = normalizeStartMode(mode, 'air');
+    this._initStartSequence();
     return this.startMode;
   }
 
@@ -433,6 +466,7 @@ export class WorldState {
       this.resetAircraft(ac);
     }
     this.modeManager?.reset();
+    this._initStartSequence();
     this.emitEvent({ type: 'matchReset' });
   }
 
@@ -545,7 +579,7 @@ export class WorldState {
     const neutralAirfields = ['airfield_north', 'airfield_east', 'airfield_south', 'airfield_west'];
     const neutralSeaplanes = ['seaplane_north', 'seaplane_east', 'seaplane_south', 'seaplane_west'];
 
-    if (modeId === 'boss_b29' && (isRespawn || this.startMode !== 'runway')) {
+    if (modeId === 'boss_b29' && (isRespawn || !isRunwayStartMode(this.startMode))) {
       const airSpeed = spec.propulsion === 'rocket' ? 180 : (spec.isSeaplane ? 75 : CFG.spawnSpeed);
       const pose = this.modeManager?.getBossRespawnPose?.(ac) || { pos: Vec3.create(1200, 660, 1200), headingRad: Math.PI * 0.25 };
       const fx = -Math.sin(pose.headingRad);
@@ -566,13 +600,35 @@ export class WorldState {
       ac.onWater = false;
       ac.inWaterZone = false;
       ac.agl = Math.max(20, ac.pos.y - getGroundHeight(ac.pos.x, ac.pos.z));
-    } else if (this.startMode === 'runway') {
+    } else if (isRunwayStartMode(this.startMode)) {
+      const isGrid = this.startMode === 'runway_grid';
+      const isTeamMode = getGameModeSpec(modeId).isTeamMode;
+      const getGridPose = () => {
+        const sameSurface = this.aircraft.filter(
+          (a) => Boolean(getAircraftSpec(a.aircraftType).isSeaplane) === Boolean(spec.isSeaplane)
+        );
+        let rowIdx = 0;
+        let colSide = -1;
+        if (isTeamMode) {
+          colSide = ac.team === 'blue' ? -1 : 1;
+          rowIdx = Math.max(0, sameSurface.filter((a) => a.team === ac.team).indexOf(ac));
+        } else {
+          const sIdx = Math.max(0, sameSurface.indexOf(ac));
+          colSide = sIdx % 2 === 0 ? -1 : 1;
+          rowIdx = Math.floor(sIdx / 2);
+        }
+        return spec.isSeaplane
+          ? getSeaplaneGridSpawnAt('seaplane_north', rowIdx, colSide, false, spec.waterHeight || 1.65)
+          : getRunwayGridSpawnAt('airfield_north', rowIdx, colSide, false);
+      };
       if (spec.isSeaplane) {
-        const sp = isCourseMode
-          ? (modeId === 'landing_challenge'
-              ? getSeaplaneSpawnAt('seaplane_north', acIdx, false, spec.waterHeight || 1.65)
-              : getSeaplaneSpawnAt(neutralSeaplanes[acIdx % 4], Math.floor(acIdx / 4), false, spec.waterHeight || 1.65))
-          : getTeamSeaplaneSpawn(ac.team, teamIdx, spec.waterHeight || 1.65);
+        const sp = isGrid
+          ? getGridPose()
+          : (isCourseMode
+              ? (modeId === 'landing_challenge'
+                  ? getSeaplaneSpawnAt('seaplane_north', acIdx, false, spec.waterHeight || 1.65)
+                  : getSeaplaneSpawnAt(neutralSeaplanes[acIdx % 4], Math.floor(acIdx / 4), false, spec.waterHeight || 1.65))
+              : getTeamSeaplaneSpawn(ac.team, teamIdx, spec.waterHeight || 1.65));
         ac.pos = Vec3.clone(sp.pos);
         const qYaw = Quat.fromAxisAngle({ x: 0, y: 1, z: 0 }, sp.headingRad);
         const qPitch = Quat.fromAxisAngle({ x: 1, y: 0, z: 0 }, 0.04);
@@ -593,11 +649,13 @@ export class WorldState {
         ac.inWaterZone = true;
         ac.agl = spec.waterHeight || 1.65;
       } else {
-        const sp = isCourseMode
-          ? (modeId === 'landing_challenge'
-              ? getRunwaySpawnAt('airfield_north', acIdx, false)
-              : getRunwaySpawnAt(neutralAirfields[acIdx % 4], Math.floor(acIdx / 4), false))
-          : getTeamRunwaySpawn(ac.team, teamIdx);
+        const sp = isGrid
+          ? getGridPose()
+          : (isCourseMode
+              ? (modeId === 'landing_challenge'
+                  ? getRunwaySpawnAt('airfield_north', acIdx, false)
+                  : getRunwaySpawnAt(neutralAirfields[acIdx % 4], Math.floor(acIdx / 4), false))
+              : getTeamRunwaySpawn(ac.team, teamIdx));
         ac.pos = Vec3.clone(sp.pos);
         const qYaw = Quat.fromAxisAngle({ x: 0, y: 1, z: 0 }, sp.headingRad);
         const spawnPitch = spec.gearLayout === 'tricycle' ? 0 : 0.14;
@@ -801,7 +859,7 @@ export class WorldState {
   }
 
   applyDamage(target, attackerId, damage, part, hitPoint) {
-    if (!target.alive || target.rtbMode) return;
+    if (!target.alive || target.rtbMode || this.isCombatSafeActive()) return;
     const prevHp = target.hp;
     target.hp = Math.max(0, target.hp - damage);
     target.lastAttackerId = attackerId;
@@ -938,7 +996,23 @@ export class WorldState {
     this.tick++;
     this.simTime += dt;
     if (this.matchEnded) return;
-    this.matchElapsed += dt;
+    const holdActive = this.startHoldTimer > 0;
+    if (this.startHoldTimer > 0) {
+      this.startHoldTimer = Math.max(0, this.startHoldTimer - dt);
+      if (this.startHoldTimer === 0) {
+        this.emitEvent({ type: 'takeoffGo' });
+      }
+    } else if (this.combatSafeTimer > 0) {
+      this.combatSafeTimer = Math.max(0, this.combatSafeTimer - dt);
+      if (this.combatSafeTimer === 0) {
+        this.goFightBannerTimer = GO_FIGHT_BANNER_SEC;
+        this.emitEvent({ type: 'goFight' });
+      }
+    }
+    if (this.goFightBannerTimer > 0) {
+      this.goFightBannerTimer = Math.max(0, this.goFightBannerTimer - dt);
+    }
+    if (!holdActive) this.matchElapsed += dt;
 
     for (const ac of this.aircraft) {
       const input = inputsByPlayer[ac.id] || {};
@@ -996,13 +1070,25 @@ export class WorldState {
 
       ac.prevClimbRate = ac.climbRate;
       ac.prevModePos = { x: ac.pos.x, y: ac.pos.y, z: ac.pos.z };
-      const stickyAim = this._computeStickyAim(ac, input);
-      const { crashed, outOfBounds } = stepAircraft(ac, input, dt, {
+      const pinStartHold = holdActive && ac.onGround;
+      const holdPos = pinStartHold ? Vec3.clone(ac.pos) : null;
+      const holdQuat = pinStartHold ? { ...ac.quat } : null;
+      const stepInput = pinStartHold ? { ...input, brake: true } : input;
+      const stickyAim = this._computeStickyAim(ac, stepInput);
+      const { crashed, outOfBounds } = stepAircraft(ac, stepInput, dt, {
         enableGloc: this.rules.enableGloc,
         damageMode: this.rules.damageMode,
         enablePartDamage: this.rules.enablePartDamage,
         stickyAim,
       });
+      if (pinStartHold && holdPos && holdQuat) {
+        ac.pos.x = holdPos.x;
+        ac.pos.z = holdPos.z;
+        ac.quat = holdQuat;
+        ac.vel.x = 0;
+        ac.vel.z = 0;
+        ac.airspeed = 0;
+      }
       ac.outOfBounds = outOfBounds;
 
       if (crashed) {
@@ -1105,6 +1191,11 @@ export class WorldState {
       tick: this.tick,
       t: Number(this.simTime.toFixed(3)),
       startMode: this.startMode,
+      startSeq: {
+        holdSec: Number((this.startHoldTimer || 0).toFixed(2)),
+        safeSec: Number((this.combatSafeTimer || 0).toFixed(2)),
+        goFightSec: Number((this.goFightBannerTimer || 0).toFixed(2)),
+      },
       rules: { ...this.rules },
       teams: this.getTeamScores(),
       mode: this.modeManager ? this.modeManager.getSnapshot() : null,

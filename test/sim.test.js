@@ -441,6 +441,7 @@ test('AI pilot makes deliberate throttle changes without rapid spamming', () => 
 
 test('runway start spawns on paved airstrips and AI executes clean takeoff & gear retraction', () => {
   const w = new WorldState({ startMode: 'runway' });
+  w.startHoldTimer = 0;
   const p1 = w.getAircraft(1);
   const p2 = w.getAircraft(2);
   assert.equal(p1.onGround, true);
@@ -962,6 +963,7 @@ test('all 10 aircraft define reference speeds and strong ground braking stops fa
   }
 
   const w = new WorldState({ startMode: 'runway' });
+  w.startHoldTimer = 0;
   const p1 = w.getAircraft(1);
   const startX = p1.pos.x;
   const startZ = p1.pos.z;
@@ -1081,7 +1083,7 @@ test('Savoia S.21 and Curtiss R3C-0 spawn on open-water zones, take off, land sa
   let cStallTicks = 0;
   let sMinSpeedHigh = Infinity;
   let cMinSpeedHigh = Infinity;
-  for (let i = 0; i < 60 * 60; i++) {
+  for (let i = 0; i < 60 * 65; i++) {
     w.step(SIM_DT, {
       1: computeAiInput(s, c, w, SIM_DT),
       2: computeAiInput(c, s, w, SIM_DT),
@@ -3003,6 +3005,8 @@ test('game mode 6 (deathmatch): FFA PvP damage, kill-limit ranking, 8-aircraft 4
   assert.equal(selectBestTarget(a1, w)?.id, a2.id, 'FFA AI must target nearest aircraft regardless of team label');
 
   // Same-team PvP damage works and killLimit ends match ranked by kills
+  w.startHoldTimer = 0;
+  w.combatSafeTimer = 0;
   const hpBefore = a2.hp;
   w.spawnProjectile({
     kind: 'bullet',
@@ -3028,4 +3032,185 @@ test('game mode 6 (deathmatch): FFA PvP damage, kill-limit ranking, 8-aircraft 4
   assert.equal(snap.match.result.winnerType, 'player');
   assert.equal(snap.match.result.mvpId, a1.id);
   assert.equal(snap.match.result.players[0].kills, 2);
+});
+
+test('runway_grid starting grid (up to 8 planes), 5s brake hold + 30s no-damage window + GO FIGHT!', () => {
+  // 1. config.js accepts runway_grid
+  const cfg = sanitizeConfig({ startMode: 'runway_grid' });
+  assert.equal(cfg.startMode, 'runway_grid');
+
+  // 2. 8-aircraft team mode places all 8 inside North Airbase 52m runway (blue left, red right)
+  const w8 = new WorldState({ startMode: 'runway_grid', rules: { gameMode: 'dogfight' } });
+  w8.applyPreset('4v4');
+  // Replace Savoia red-4 with landplane so all 8 share airfield_north
+  w8.setAircraftType(8, 'bf109');
+  w8.resetMatch();
+  const rwNorth = getRunwaySurfaceAt(w8.getAircraft(1).pos.x, w8.getAircraft(1).pos.z);
+  assert.ok(rwNorth && rwNorth.island.id === 'airfield_north');
+  const cosH = Math.cos(rwNorth.runway.heading);
+  const sinH = Math.sin(rwNorth.runway.heading);
+  for (const ac of w8.aircraft) {
+    const rw = getRunwaySurfaceAt(ac.pos.x, ac.pos.z);
+    assert.equal(rw?.island?.id, 'airfield_north', `${ac.name} must spawn on airfield_north`);
+    const dx = ac.pos.x - rw.runway.x;
+    const dz = ac.pos.z - rw.runway.z;
+    const lx = dx * cosH - dz * sinH;
+    assert.ok(Math.abs(lx) <= 20, `${ac.name} lateral offset ${lx.toFixed(1)}m must stay inside 52m runway`);
+    if (ac.team === 'blue') assert.ok(lx < -5, `BLUE ${ac.name} should occupy left column, got ${lx.toFixed(1)}`);
+    else assert.ok(lx > 5, `RED ${ac.name} should occupy right column, got ${lx.toFixed(1)}`);
+  }
+
+  // Verify seaplane grid spawns on seaplane_north in 2 columns
+  const wSea = new WorldState({ startMode: 'runway_grid', rules: { gameMode: 'dogfight' } });
+  wSea.setAircraftType(1, 'savoia');
+  wSea.setAircraftType(2, 'curtiss');
+  wSea.resetMatch();
+  const z1 = getSeaplaneZoneAt(wSea.getAircraft(1).pos.x, wSea.getAircraft(1).pos.z);
+  const z2 = getSeaplaneZoneAt(wSea.getAircraft(2).pos.x, wSea.getAircraft(2).pos.z);
+  assert.equal(z1?.id, 'seaplane_north');
+  assert.equal(z2?.id, 'seaplane_north');
+  const seaSep = Math.hypot(wSea.getAircraft(1).pos.x - wSea.getAircraft(2).pos.x, wSea.getAircraft(1).pos.z - wSea.getAircraft(2).pos.z);
+  assert.ok(seaSep >= 40, `side-by-side seaplanes should be ~44m apart, got ${seaSep.toFixed(1)}m`);
+
+  // 3. Air start & test preset skip hold/safe sequence; runway & runway_grid enable it
+  const wAir = new WorldState({ startMode: 'air' });
+  assert.equal(wAir.startHoldTimer, 0);
+  assert.equal(wAir.combatSafeTimer, 0);
+  const wTest = new WorldState({ startMode: 'runway_grid' });
+  wTest.applyPreset('test', { defaultAircraft: 'mustang' });
+  assert.equal(wTest.startHoldTimer, 0);
+  assert.equal(wTest.combatSafeTimer, 0);
+
+  const wSeq = new WorldState({ startMode: 'runway', rules: { gameMode: 'dogfight', matchTimeSec: 300 } });
+  assert.equal(wSeq.startHoldTimer, 5.0);
+  assert.equal(wSeq.combatSafeTimer, 30.0);
+  const a1 = wSeq.getAircraft(1);
+  const a2 = wSeq.getAircraft(2);
+  const p0 = { ...a1.pos };
+
+  // During 0..5s brake hold: full throttle stays pinned at speed 0 & matchElapsed stays 0
+  runTicks(wSeq, 60 * 3, () => ({ 1: { throttleTarget: 1.38 }, 2: {} }));
+  assert.ok(wSeq.startHoldTimer > 1.5 && wSeq.startHoldTimer < 2.5);
+  assert.equal(wSeq.matchElapsed, 0, 'matchElapsed must not drain during 5s brake hold');
+  assert.equal(a1.airspeed, 0);
+  assert.ok(Math.hypot(a1.pos.x - p0.x, a1.pos.z - p0.z) < 0.05);
+
+  // Finish hold -> takeoffGo event fires & match clock starts
+  let sawTakeoffGo = false;
+  for (let i = 0; i < 60 * 2 + 10; i++) {
+    wSeq.step(SIM_DT, { 1: {}, 2: {} });
+    const evts = wSeq.consumeSnapshot().events;
+    if (evts.some((e) => e.type === 'takeoffGo')) sawTakeoffGo = true;
+  }
+  assert.equal(sawTakeoffGo, true, 'expected takeoffGo event when 5s brake hold ends');
+  assert.equal(wSeq.startHoldTimer, 0);
+  assert.ok(wSeq.combatSafeTimer > 29.0 && wSeq.combatSafeTimer <= 30.0);
+  assert.ok(wSeq.matchElapsed > 0);
+
+  // During 30s safe window: firing spawns projectiles, but bullets deal ZERO damage
+  a1.onGround = false; a2.onGround = false;
+  a1.pos = { x: 0, y: 900, z: 0 }; a1.vel = { x: 0, y: 0, z: -100 }; a1.quat = Quat.identity();
+  a2.pos = { x: 0, y: 900, z: -80 }; a2.vel = { x: 0, y: 0, z: -100 }; a2.quat = Quat.identity();
+  const hpSafe = a2.hp;
+  wSeq.step(SIM_DT, { 1: { firePrimary: true }, 2: {} });
+  assert.ok(wSeq.projectiles.length > 0, 'guns must still fire during no-damage safe window');
+  wSeq.spawnProjectile({
+    kind: 'bullet',
+    ownerId: a1.id,
+    ownerTeam: a1.team,
+    pos: { x: a2.pos.x, y: a2.pos.y, z: a2.pos.z + 2 },
+    prevPos: { x: a2.pos.x, y: a2.pos.y, z: a2.pos.z - 2 },
+    vel: { x: 0, y: 0, z: -800 },
+    life: 1.0,
+    drag: 0,
+    damage: 40,
+    tracer: true,
+  });
+  wSeq.step(SIM_DT, { 1: {}, 2: {} });
+  assert.equal(a2.hp, hpSafe, 'bullets must deal 0 damage during 30s safe window');
+
+  // Advance past remaining safe window -> goFight event fires & damage works normally
+  let sawGoFight = false;
+  for (let i = 0; i < 60 * 30 + 10; i++) {
+    wSeq.step(SIM_DT, { 1: {}, 2: {} });
+    const evts = wSeq.consumeSnapshot().events;
+    if (evts.some((e) => e.type === 'goFight')) sawGoFight = true;
+  }
+  assert.equal(sawGoFight, true, 'expected goFight event when 30s safe window ends');
+  assert.ok(wSeq.goFightBannerTimer > 1.5);
+  assert.equal(wSeq.isCombatSafeActive(), false);
+  a2.pos = { x: 0, y: 900, z: -80 }; a2.vel = { x: 0, y: 0, z: -100 }; a2.quat = Quat.identity();
+  wSeq.spawnProjectile({
+    kind: 'bullet',
+    ownerId: a1.id,
+    ownerTeam: a1.team,
+    pos: { x: a2.pos.x, y: a2.pos.y, z: a2.pos.z + 2 },
+    prevPos: { x: a2.pos.x, y: a2.pos.y, z: a2.pos.z - 2 },
+    vel: { x: 0, y: 0, z: -800 },
+    life: 1.0,
+    drag: 0,
+    damage: 40,
+    tracer: true,
+  });
+  wSeq.step(SIM_DT, { 1: {}, 2: {} });
+  assert.ok(a2.hp < hpSafe, 'bullets must deal normal damage after GO FIGHT!');
+
+  // 4. 8-aircraft (4v4) team runway start splits 2-2-2-2 (BLUE: North/East, RED: South/West) & all take off cleanly
+  const w4v4 = new WorldState({ startMode: 'runway', rules: { gameMode: 'dogfight' } });
+  w4v4.applyPreset('4v4');
+  assert.equal(w4v4.aircraft.length, 8);
+  const baseCounts = { blue: {}, red: {} };
+  for (const ac of w4v4.aircraft) {
+    const baseId = getRunwaySurfaceAt(ac.pos.x, ac.pos.z)?.island?.id || getSeaplaneZoneAt(ac.pos.x, ac.pos.z)?.id;
+    assert.ok(baseId, `${ac.name} must spawn on a runway or sea lane`);
+    const region = baseId.split('_')[1];
+    baseCounts[ac.team][region] = (baseCounts[ac.team][region] || 0) + 1;
+  }
+  assert.deepEqual(baseCounts.blue, { north: 2, east: 2 });
+  assert.deepEqual(baseCounts.red, { south: 2, west: 2 });
+  assert.equal(getSeaplaneZoneAt(w4v4.getAircraft(8).pos.x, w4v4.getAircraft(8).pos.z)?.id, 'seaplane_west');
+  for (let i = 0; i < 60 * 50; i++) {
+    const inputs = {};
+    for (const ac of w4v4.aircraft) {
+      inputs[ac.id] = computeAiInput(ac, null, w4v4, SIM_DT);
+    }
+    w4v4.step(SIM_DT, inputs);
+  }
+  for (const ac of w4v4.aircraft) {
+    assert.equal(ac.alive, true, `${ac.name} should survive 4v4 2-2-2-2 runway takeoff`);
+    assert.equal(ac.onGround, false, `${ac.name} should be airborne after 4v4 2-2-2-2 runway takeoff`);
+  }
+
+  // 5. 8-aircraft (4v4) simultaneous runway_grid AI takeoff completes straight down each column (< 3m drift)
+  const w8Grid = new WorldState({ startMode: 'runway_grid', rules: { gameMode: 'dogfight' } });
+  w8Grid.applyPreset('4v4');
+  w8Grid.setAircraftType(8, 'bf109');
+  w8Grid.resetMatch();
+  const origins8 = new Map();
+  const maxLatDrift8 = new Map();
+  const right8 = Quat.rotateVec({ x: 1, y: 0, z: 0 }, w8Grid.getAircraft(1).quat);
+  for (const ac of w8Grid.aircraft) {
+    origins8.set(ac.id, { x: ac.pos.x, z: ac.pos.z });
+    maxLatDrift8.set(ac.id, 0);
+  }
+  for (let i = 0; i < 60 * 50; i++) {
+    const inputs = {};
+    for (const ac of w8Grid.aircraft) {
+      inputs[ac.id] = computeAiInput(ac, null, w8Grid, SIM_DT);
+    }
+    w8Grid.step(SIM_DT, inputs);
+    for (const ac of w8Grid.aircraft) {
+      if (ac.onGround) {
+        const o = origins8.get(ac.id);
+        const lat = Math.abs((ac.pos.x - o.x) * right8.x + (ac.pos.z - o.z) * right8.z);
+        if (lat > maxLatDrift8.get(ac.id)) maxLatDrift8.set(ac.id, lat);
+      }
+    }
+  }
+  for (const ac of w8Grid.aircraft) {
+    assert.equal(ac.alive, true, `${ac.name} should survive 8-plane runway_grid takeoff`);
+    assert.equal(ac.onGround, false, `${ac.name} should be airborne after 8-plane runway_grid takeoff`);
+    const drift = maxLatDrift8.get(ac.id);
+    assert.ok(drift < 3.0, `${ac.name} ground roll lateral drift ${drift.toFixed(2)}m must stay < 3.0m`);
+  }
 });

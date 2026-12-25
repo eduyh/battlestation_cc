@@ -81,6 +81,7 @@ export class FlightHud {
     topToolbarClear,
     pingMs,
     hitMarkerTimer,
+    startSeq,
     finishOverlay,
   }) {
     if (!self) return;
@@ -221,10 +222,99 @@ export class FlightHud {
     // --- Warnings ---
     this._drawWarnings(ctx, w, h, self, uiScale, effectiveGloc);
 
+    // --- Runway start countdown & GO FIGHT overlay ---
+    this._drawStartSequenceOverlay(ctx, w, h, uiScale, startSeq);
+
     // --- Cinematic finish pause vignette & callout ---
     this._drawFinishOverlay(ctx, w, h, uiScale, finishOverlay);
 
     ctx.restore();
+  }
+
+  _drawStartSequenceOverlay(ctx, w, h, uiScale, startSeq) {
+    if (!startSeq) return;
+    const holdSec = startSeq.holdSec || 0;
+    const safeSec = startSeq.safeSec || 0;
+    const goFightSec = startSeq.goFightSec || 0;
+    if (holdSec <= 0 && safeSec <= 0 && goFightSec <= 0) return;
+
+    if (holdSec > 0) {
+      const label = holdSec > 3.0 ? 'READY' : String(Math.ceil(holdSec));
+      const frac = holdSec <= 3.0 ? (holdSec - Math.floor(holdSec)) : 0.5;
+      const pulse = 1 + (holdSec <= 3.0 ? Math.max(0, frac - 0.5) * 0.28 : 0);
+      ctx.save();
+      ctx.translate(w / 2, h * 0.34);
+      ctx.scale(uiScale * pulse, uiScale * pulse);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = holdSec > 3.0 ? '900 52px sans-serif' : '900 84px sans-serif';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+      ctx.fillText(label, 3, 4);
+      ctx.fillStyle = holdSec > 3.0 ? '#e8f1fa' : (Math.ceil(holdSec) === 1 ? '#ff9800' : '#ffe082');
+      ctx.fillText(label, 0, 0);
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+      ctx.fillText('ブレーキホールド中 — 離陸待機', 1.5, 55);
+      ctx.fillStyle = '#d7e6f5';
+      ctx.fillText('ブレーキホールド中 — 離陸待機', 0, 54);
+      ctx.restore();
+      return;
+    }
+
+    if (safeSec > 0) {
+      if (safeSec > 28.8) {
+        const a = Math.min(1, (safeSec - 28.8) / 0.5);
+        ctx.save();
+        ctx.translate(w / 2, h * 0.34);
+        ctx.scale(uiScale, uiScale);
+        ctx.globalAlpha = a;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = '900 58px sans-serif';
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+        ctx.fillText('TAKEOFF!', 3, 4);
+        ctx.fillStyle = '#6bffa8';
+        ctx.fillText('TAKEOFF!', 0, 0);
+        ctx.restore();
+      }
+      ctx.save();
+      ctx.translate(w / 2, Math.round(92 * uiScale));
+      ctx.scale(uiScale, uiScale);
+      const pillW = 236;
+      ctx.fillStyle = 'rgba(8, 16, 24, 0.78)';
+      ctx.fillRect(-pillW / 2, -13, pillW, 26);
+      ctx.strokeStyle = 'rgba(107, 255, 168, 0.72)';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(-pillW / 2, -13, pillW, 26);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = 'bold 12px monospace';
+      ctx.fillStyle = '#9dffca';
+      ctx.fillText(`セーフティ・オン  戦闘開始まで ${Math.ceil(safeSec)}s`, 0, 0);
+      ctx.restore();
+      return;
+    }
+
+    if (goFightSec > 0) {
+      const a = Math.min(1, goFightSec / 0.65);
+      ctx.save();
+      ctx.translate(w / 2, h * 0.34);
+      ctx.scale(uiScale, uiScale);
+      ctx.globalAlpha = a;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '900 68px sans-serif';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.60)';
+      ctx.fillText('GO FIGHT!', 3, 4);
+      ctx.fillStyle = '#ffd24d';
+      ctx.fillText('GO FIGHT!', 0, 0);
+      ctx.font = 'bold 18px sans-serif';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+      ctx.fillText('戦闘開始！', 1.5, 48);
+      ctx.fillStyle = '#fff1b8';
+      ctx.fillText('戦闘開始！', 0, 47);
+      ctx.restore();
+    }
   }
 
   _drawFinishOverlay(ctx, w, h, uiScale, finishOverlay) {

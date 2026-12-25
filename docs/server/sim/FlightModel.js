@@ -422,7 +422,9 @@ export function stepAircraft(ac, input, dt, options = {}) {
       // Ground heading steering (nose/tailwheel/water rudder + prop P-factor pull scaled by torqueFactor)
       let headingRad = -euler.yaw;
       const steerAuth = (0.35 + 0.65 * clamp(speedH / 38, 0, 1)) * (speedH > 1.5 ? 1 : 0.25);
-      const pFactorYaw = 0.045 * torqueFactor * clamp(ac.throttle, 0, 1.12) * clamp(1 - speedH / 50, 0, 1);
+      const pFactorYaw = speedH > 1.5
+        ? 0.045 * torqueFactor * clamp(ac.throttle, 0, 1.12) * clamp(1 - speedH / 50, 0, 1)
+        : 0;
       headingRad += (-ac.rudder * 0.95 * steerAuth + pFactorYaw) * dt;
 
       // Ground/water pitch attitude

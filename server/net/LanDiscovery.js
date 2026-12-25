@@ -1,4 +1,5 @@
 import dgram from 'node:dgram';
+import { normalizeStartMode } from '../../shared/terrainMath.js';
 import os from 'node:os';
 import { VALID_GAME_MODES } from '../../shared/gameModes.js';
 
@@ -99,7 +100,7 @@ function sanitizePeer(msg, rinfo) {
     port,
     url,
     lanUrls,
-    startMode: msg.startMode === 'runway' ? 'runway' : 'air',
+    startMode: normalizeStartMode(msg.startMode, 'air'),
     aircraftCount: Number.isFinite(msg.aircraftCount) ? Math.max(0, Math.floor(msg.aircraftCount)) : 0,
     humanCount: Number.isFinite(msg.humanCount) ? Math.max(0, Math.floor(msg.humanCount)) : 0,
     onlineClients: Number.isFinite(msg.onlineClients) ? Math.max(0, Math.floor(msg.onlineClients)) : 0,
