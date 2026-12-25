@@ -130,7 +130,7 @@ export class FlightHud {
       ctx.font = `bold ${Math.round(32 * uiScale)}px sans-serif`;
       const isPara = self.downedState === 'parachute';
       ctx.fillText(
-        isPara ? '撃墜 — パラシュート脱出 / BAILED OUT' : '撃墜 / SHOT DOWN',
+        isPara ? '撃墜された — パラシュート脱出 / BAILED OUT' : '撃墜された / SHOT DOWN',
         w / 2,
         h * 0.26
       );

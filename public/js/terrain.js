@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { ISLANDS, SEAPLANE_ZONES, WORLD_RADIUS, getTerrainMeshHeight } from '../shared/terrainMath.js';
+import { createWingEnvironmentTextures } from './wingTextures.js';
 
 function createSkyDome() {
   const skyGeo = new THREE.SphereGeometry(14000, 32, 20);
@@ -44,46 +45,7 @@ function createSkyDome() {
   return mesh;
 }
 
-function createOceanTexture() {
-  const size = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-
-  ctx.fillStyle = '#164b7a';
-  ctx.fillRect(0, 0, size, size);
-
-  // Subtle low-contrast periodic wave bands to give motion cues without distant shimmer
-  let seed = 9001;
-  const rand = () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-  for (let i = 0; i < 420; i++) {
-    const x = rand() * size;
-    const y = rand() * size;
-    const w = 18 + rand() * 54;
-    const h = 3 + rand() * 7;
-    const bright = rand() > 0.5;
-    ctx.fillStyle = bright ? 'rgba(95, 165, 220, 0.08)' : 'rgba(8, 30, 52, 0.12)';
-    ctx.fillRect(x, y, w, h);
-    if (x + w > size) ctx.fillRect(x - size, y, w, h);
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.anisotropy = 4;
-  tex.repeat.set(60, 60);
-  return tex;
-}
-
-function createIslandMesh(island) {
+function createIslandMesh(island, tex) {
   if (island.shape === 'flat_airstrip' && island.runway) {
     const hRad = island.runway.heading || 0;
     const cosH = Math.cos(hRad);
@@ -124,8 +86,18 @@ function createIslandMesh(island) {
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
 
+    const detailMap = tex.islandDetailTex.clone();
+    detailMap.repeat.set(14, 36);
+    detailMap.needsUpdate = true;
+    const bumpMap = tex.islandBumpTex.clone();
+    bumpMap.repeat.set(14, 36);
+    bumpMap.needsUpdate = true;
+
     const mat = new THREE.MeshStandardMaterial({
       vertexColors: true,
+      map: detailMap,
+      bumpMap,
+      bumpScale: 0.35,
       roughness: 0.94,
       metalness: 0.02,
       flatShading: false,
@@ -137,7 +109,7 @@ function createIslandMesh(island) {
   }
 
   const size = island.radius * 2.45;
-  const segs = 88;
+  const segs = 112;
   const geo = new THREE.PlaneGeometry(size, size, segs, segs);
   geo.rotateX(-Math.PI / 2);
 
@@ -182,6 +154,9 @@ function createIslandMesh(island) {
 
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
+    map: tex.islandDetailTex,
+    bumpMap: tex.islandBumpTex,
+    bumpScale: 0.35,
     roughness: 0.94,
     metalness: 0.02,
     flatShading: false,
@@ -191,62 +166,53 @@ function createIslandMesh(island) {
   return mesh;
 }
 
-function createRunwayMesh(rw) {
+function createRunwayMesh(rw, tex) {
   const group = new THREE.Group();
-  // Deep embedded slab (4m tall) so terrain undulation never pokes through edges
+  // Single textured runway slab with baked centerline, edges, piano keys & tire touchdown skids!
+  const asphaltSideMat = new THREE.MeshStandardMaterial({
+    color: 0x3b3f44,
+    roughness: 0.94,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+  const runwayTopMat = new THREE.MeshStandardMaterial({
+    map: tex.runwayTex,
+    bumpMap: tex.runwayBumpTex,
+    bumpScale: 0.14,
+    roughness: 0.90,
+    metalness: 0.04,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+  });
   const strip = new THREE.Mesh(
     new THREE.BoxGeometry(rw.width, 4.0, rw.length),
-    new THREE.MeshStandardMaterial({
-      color: 0x45494e,
-      roughness: 0.92,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    })
+    [asphaltSideMat, asphaltSideMat, runwayTopMat, asphaltSideMat, asphaltSideMat, asphaltSideMat]
   );
   group.add(strip);
 
-  // Dashed white centerline lifted slightly above asphalt with polygonOffset to eliminate Z-fighting
-  const dashMat = new THREE.MeshBasicMaterial({
-    color: 0xf1f3f5,
+  // Soft fake AO ground contact shadow helper (zero real-time shadowmap cost)
+  const shadowGeo = new THREE.PlaneGeometry(1, 1);
+  shadowGeo.rotateX(-Math.PI / 2);
+  const shadowMat = new THREE.MeshBasicMaterial({
+    map: tex.shadowTex,
+    transparent: true,
+    depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -3,
-    polygonOffsetUnits: -3,
+    polygonOffsetUnits: -4,
   });
-  const dashCount = Math.floor(rw.length / 46);
-  for (let i = 0; i < dashCount; i++) {
-    const z = -rw.length * 0.45 + i * 46;
-    const dash = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 18), dashMat);
-    dash.rotation.x = -Math.PI / 2;
-    dash.position.set(0, 2.08, z);
-    group.add(dash);
-  }
+  const addShadow = (sx, sy, sz, sw, sd) => {
+    const sh = new THREE.Mesh(shadowGeo, shadowMat);
+    sh.position.set(sx, sy, sz);
+    sh.scale.set(sw, 1, sd);
+    group.add(sh);
+  };
 
-  // Runway edge stripes
-  const edgeStripeGeo = new THREE.PlaneGeometry(1.1, rw.length - 12);
-  for (const side of [-1, 1]) {
-    const es = new THREE.Mesh(edgeStripeGeo, dashMat);
-    es.rotation.x = -Math.PI / 2;
-    es.position.set(side * (rw.width * 0.5 - 1.4), 2.07, 0);
-    group.add(es);
-  }
-
-  // Threshold piano-key stripes (6 bars at both ends)
-  const keyGeo = new THREE.PlaneGeometry(3.2, 22);
-  for (const endSign of [-1, 1]) {
-    const zEnd = endSign * (rw.length * 0.5 - 22);
-    for (let k = 0; k < 6; k++) {
-      const sideX = (k < 3 ? -1 : 1) * (6.5 + (k % 3) * 5.8);
-      const key = new THREE.Mesh(keyGeo, dashMat);
-      key.rotation.x = -Math.PI / 2;
-      key.position.set(sideX, 2.08, zEnd);
-      group.add(key);
-    }
-  }
-
-  // --- Lightweight low-poly airbase decorations on outer (-X) side (clear of runway deck) ---
+  // --- Lightweight airbase facilities on outer (-X) side (clear of runway deck) ---
   const apronMat = new THREE.MeshStandardMaterial({
-    color: 0x6c7075,
+    map: tex.apronTex,
     roughness: 0.94,
     polygonOffset: true,
     polygonOffsetFactor: -1,
@@ -256,9 +222,17 @@ function createRunwayMesh(rw) {
   apron.position.set(-62, 1.98, 0);
   group.add(apron);
 
-  // Quonset / arched hangar
+  // Quonset / arched hangar (corrugated steel texture + bump)
   const hangarGroup = new THREE.Group();
-  const metalMat = new THREE.MeshStandardMaterial({ color: 0x7d858c, roughness: 0.68, metalness: 0.3 });
+  const metalMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: tex.hangarTex,
+    bumpMap: tex.hangarBumpTex,
+    bumpScale: 0.16,
+    roughness: 0.68,
+    metalness: 0.3,
+  });
+  const plainMetalMat = new THREE.MeshStandardMaterial({ color: 0x7d858c, roughness: 0.68, metalness: 0.3 });
   const darkMat = new THREE.MeshBasicMaterial({ color: 0x1b1e22 });
   const hangarBody = new THREE.Mesh(new THREE.BoxGeometry(24, 9, 34), metalMat);
   hangarBody.position.set(0, 4.5, 0);
@@ -275,10 +249,17 @@ function createRunwayMesh(rw) {
   hangarGroup.add(hangarDoor);
   hangarGroup.position.set(-76, 1.95, -42);
   group.add(hangarGroup);
+  addShadow(-76, 2.13, -42, 38, 52);
 
-  // Control tower
+  // Control tower (weathered concrete texture + bump)
   const towerGroup = new THREE.Group();
-  const concreteMat = new THREE.MeshStandardMaterial({ color: 0xd8d3c5, roughness: 0.85 });
+  const concreteMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: tex.concreteTex,
+    bumpMap: tex.concreteBumpTex,
+    bumpScale: 0.12,
+    roughness: 0.86,
+  });
   const glassMat = new THREE.MeshStandardMaterial({ color: 0x76d4ea, roughness: 0.2, metalness: 0.45 });
   const shaft = new THREE.Mesh(new THREE.BoxGeometry(10, 20, 10), concreteMat);
   shaft.position.y = 10;
@@ -292,22 +273,24 @@ function createRunwayMesh(rw) {
   const cabRoof = new THREE.Mesh(new THREE.BoxGeometry(14.5, 1.4, 14.5), new THREE.MeshStandardMaterial({ color: 0x565c63, roughness: 0.7 }));
   cabRoof.position.y = 26.2;
   towerGroup.add(cabRoof);
-  const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.3, 8, 6), metalMat);
+  const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.3, 8, 6), plainMetalMat);
   antenna.position.y = 30.8;
   towerGroup.add(antenna);
   towerGroup.position.set(-64, 1.95, 34);
   group.add(towerGroup);
+  addShadow(-64, 2.13, 34, 20, 20);
 
-  // Fuel tanks
+  // Fuel tanks + contact shadows
   const tankMat = new THREE.MeshStandardMaterial({ color: 0xebedf0, roughness: 0.65, metalness: 0.15 });
   for (const tz of [-88, -102]) {
     const tank = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, 10, 12), tankMat);
     tank.position.set(-76, 6.95, tz);
     group.add(tank);
+    addShadow(-76, 2.13, tz, 16, 16);
   }
 
   // Windsock pole with orange/white cone
-  const sockPole = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.25, 11, 6), metalMat);
+  const sockPole = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.25, 11, 6), plainMetalMat);
   sockPole.position.set(-46, 7.45, 105);
   group.add(sockPole);
   const sockCone = new THREE.Mesh(new THREE.ConeGeometry(1.1, 5.5, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0xff6e1f, side: THREE.DoubleSide }));
@@ -315,8 +298,14 @@ function createRunwayMesh(rw) {
   sockCone.position.set(-43.2, 12.4, 105);
   group.add(sockCone);
 
-  // Wooden seaplane pier / jetty on the inner (+X) shoreline facing the parallel sea lane
-  const pierWoodMat = new THREE.MeshStandardMaterial({ color: 0x8a6946, roughness: 0.9 });
+  // Wooden seaplane pier / jetty (plank texture + bump) on inner (+X) shoreline facing parallel sea lane
+  const pierWoodMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: tex.woodTex,
+    bumpMap: tex.woodBumpTex,
+    bumpScale: 0.14,
+    roughness: 0.9,
+  });
   const pierY = 2.5 - (rw.elevation - 1.4);
   const pierDeck = new THREE.Mesh(new THREE.BoxGeometry(67, 1.0, 11), pierWoodMat);
   pierDeck.position.set(161.5, pierY, 0);
@@ -416,11 +405,23 @@ function createSeaplaneZoneMesh(zone) {
   return group;
 }
 
-function createLighthouseMesh(island) {
+function createLighthouseMesh(island, tex) {
   const group = new THREE.Group();
   const baseY = getTerrainMeshHeight(island.x, island.z);
-  const redMat = new THREE.MeshStandardMaterial({ color: 0xd93829, roughness: 0.65 });
-  const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf6f6f2, roughness: 0.65 });
+  const redMat = new THREE.MeshStandardMaterial({
+    color: 0xd93829,
+    map: tex.concreteTex,
+    bumpMap: tex.concreteBumpTex,
+    bumpScale: 0.1,
+    roughness: 0.68,
+  });
+  const whiteMat = new THREE.MeshStandardMaterial({
+    color: 0xf6f6f2,
+    map: tex.concreteTex,
+    bumpMap: tex.concreteBumpTex,
+    bumpScale: 0.1,
+    roughness: 0.68,
+  });
   const lampMat = new THREE.MeshBasicMaterial({ color: 0xfff3b0 });
 
   for (let i = 0; i < 4; i++) {
@@ -437,6 +438,23 @@ function createLighthouseMesh(island) {
   roof.position.y = 42.6;
   group.add(roof);
 
+  // Soft contact shadow at base
+  const shGeo = new THREE.PlaneGeometry(22, 22);
+  shGeo.rotateX(-Math.PI / 2);
+  const sh = new THREE.Mesh(
+    shGeo,
+    new THREE.MeshBasicMaterial({
+      map: tex.shadowTex,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -4,
+    })
+  );
+  sh.position.y = 1.65;
+  group.add(sh);
+
   group.position.set(island.x, baseY - 1.5, island.z);
   return group;
 }
@@ -449,6 +467,8 @@ function createClouds() {
     opacity: 0.82,
   });
   const puffGeo = new THREE.IcosahedronGeometry(1, 1);
+  const matrices = [];
+  const dummy = new THREE.Object3D();
 
   // Deterministic pseudo-random cloud field around combat arena (critical for speed & turn cues)
   let seed = 4219;
@@ -458,29 +478,41 @@ function createClouds() {
   };
 
   for (let i = 0; i < 65; i++) {
-    const cluster = new THREE.Group();
     const angle = rand() * Math.PI * 2;
     const dist = 450 + rand() * 5200;
     const alt = 580 + rand() * 1450;
-    cluster.position.set(Math.cos(angle) * dist, alt, Math.sin(angle) * dist);
+    const cx = Math.cos(angle) * dist;
+    const cz = Math.sin(angle) * dist;
 
     const puffs = 3 + Math.floor(rand() * 4);
     for (let p = 0; p < puffs; p++) {
-      const m = new THREE.Mesh(puffGeo, cloudMat);
       const sx = 65 + rand() * 95;
       const sy = 24 + rand() * 34;
       const sz = 55 + rand() * 85;
-      m.scale.set(sx, sy, sz);
-      m.position.set((rand() - 0.5) * 160, (rand() - 0.5) * 28, (rand() - 0.5) * 120);
-      cluster.add(m);
+      dummy.position.set(
+        cx + (rand() - 0.5) * 160,
+        alt + (rand() - 0.5) * 28,
+        cz + (rand() - 0.5) * 120
+      );
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(sx, sy, sz);
+      dummy.updateMatrix();
+      matrices.push(dummy.matrix.clone());
     }
-    cloudGroup.add(cluster);
   }
+
+  // Batch all ~290 cloud puffs into ONE InstancedMesh (1 draw call!)
+  const inst = new THREE.InstancedMesh(puffGeo, cloudMat, matrices.length);
+  for (let i = 0; i < matrices.length; i++) inst.setMatrixAt(i, matrices[i]);
+  inst.instanceMatrix.needsUpdate = true;
+  inst.frustumCulled = false;
+  cloudGroup.add(inst);
   return cloudGroup;
 }
 
 export function buildWorldEnvironment(scene) {
   scene.fog = new THREE.FogExp2(0xc4d9ec, 0.000095);
+  const tex = createWingEnvironmentTextures();
 
   const sky = createSkyDome();
   scene.add(sky);
@@ -493,15 +525,16 @@ export function buildWorldEnvironment(scene) {
   sun.position.set(2200, 1700, -2800);
   scene.add(sun);
 
-  // Ocean plane (textured with mipmaps and synced to camera XZ in renderer for zero clipping/flicker)
+  // Ocean plane (textured + wave bump map synced to camera XZ in renderer)
   const seaSize = WORLD_RADIUS * 4.2;
   const seaGeo = new THREE.PlaneGeometry(seaSize, seaSize, 1, 1);
   seaGeo.rotateX(-Math.PI / 2);
-  const oceanTex = createOceanTexture();
   const seaMat = new THREE.MeshStandardMaterial({
-    map: oceanTex,
-    roughness: 0.42,
-    metalness: 0.14,
+    map: tex.oceanTex,
+    bumpMap: tex.oceanBumpTex,
+    bumpScale: 0.55,
+    roughness: 0.34,
+    metalness: 0.22,
   });
   const sea = new THREE.Mesh(seaGeo, seaMat);
   sea.position.y = 0;
@@ -530,12 +563,12 @@ export function buildWorldEnvironment(scene) {
 
   // Islands, runways & landmarks
   for (const island of ISLANDS) {
-    scene.add(createIslandMesh(island));
+    scene.add(createIslandMesh(island, tex));
     if (island.runway) {
-      scene.add(createRunwayMesh(island.runway));
+      scene.add(createRunwayMesh(island.runway, tex));
     }
     if (island.lighthouse) {
-      scene.add(createLighthouseMesh(island));
+      scene.add(createLighthouseMesh(island, tex));
     }
   }
 

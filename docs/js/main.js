@@ -300,7 +300,7 @@ function confirmPauseMenu() {
     closePauseMenu();
     try { ws?.close(); } catch { /* ignore */ }
     try { window.close(); } catch { /* ignore */ }
-    location.href = './index.html';
+    location.href = './wing.html';
   } else if (pauseMenuIdx === 1) {
     if (ws && ws.readyState === 1) {
       ws.send(JSON.stringify({ type: 'respawn', playerId: pauseMenuSlotId }));
@@ -338,7 +338,7 @@ if (btnRematch) {
 }
 if (btnBackLobby) {
   btnBackLobby.addEventListener('click', () => {
-    location.href = './index.html';
+    location.href = './wing.html';
   });
 }
 

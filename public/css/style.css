@@ -1845,3 +1845,571 @@ body.game-body {
     font-size: 0.7rem;
   }
 }
+
+/* =====================================================================
+ * BATTLE STATION Portal & TANK Styles
+ * ===================================================================== */
+.portal-body {
+  background: radial-gradient(circle at 20% 10%, #1c2836 0%, #0d131a 55%, #090d12 100%);
+  min-height: 100vh;
+}
+
+.portal-wrap {
+  max-width: 1080px;
+}
+
+.portal-hidden {
+  display: none !important;
+}
+
+.portal-kicker {
+  font-family: monospace;
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  color: #82b8ff;
+  margin-bottom: 4px;
+}
+
+.portal-title {
+  font-size: clamp(1.9rem, 4vw, 2.7rem);
+  letter-spacing: 0.08em;
+  margin: 0;
+}
+
+.portal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  gap: 18px;
+  margin-top: 20px;
+}
+
+.portal-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px;
+  background: rgba(16, 24, 33, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.34);
+  transition: transform 0.16s ease, border-color 0.16s ease;
+}
+
+.portal-card:hover {
+  transform: translateY(-2px);
+}
+
+.portal-wing {
+  border-top: 3px solid #4ca3ff;
+}
+
+.portal-wing:hover {
+  border-color: #6ab5ff;
+}
+
+.portal-tank {
+  border-top: 3px solid #d4a34c;
+}
+
+.portal-tank:hover {
+  border-color: #f0bf62;
+}
+
+.portal-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.portal-tag {
+  font-family: monospace;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #cdd9e5;
+}
+
+.portal-tag.live {
+  background: rgba(76, 163, 255, 0.18);
+  border-color: rgba(76, 163, 255, 0.55);
+  color: #93c8ff;
+}
+
+.portal-tag.new {
+  background: rgba(212, 163, 76, 0.22);
+  border-color: rgba(240, 191, 98, 0.6);
+  color: #ffe099;
+}
+
+.portal-tag.soon {
+  background: rgba(255, 255, 255, 0.05);
+  color: #8b9db0;
+}
+
+.portal-card h2 {
+  margin: 0;
+  font-size: 1.28rem;
+  letter-spacing: 0.04em;
+}
+
+.portal-desc {
+  margin: 0;
+  font-size: 0.88rem;
+  color: #bfd0e0;
+  line-height: 1.55;
+}
+
+.portal-features {
+  margin: 2px 0 6px;
+  padding-left: 18px;
+  font-size: 0.8rem;
+  color: #93a7bb;
+  line-height: 1.6;
+}
+
+.portal-actions {
+  margin-top: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.portal-launch-btn {
+  text-decoration: none;
+  padding: 10px 18px;
+  font-weight: 800;
+}
+
+.tank-accent {
+  background: linear-gradient(135deg, #c99133 0%, #9b6c1d 100%) !important;
+  border-color: #f0bf62 !important;
+  color: #fff8e6 !important;
+}
+
+.tank-accent:hover {
+  filter: brightness(1.08);
+}
+
+.portal-sub-btn {
+  text-decoration: none;
+}
+
+.portal-roadmap {
+  margin-top: 26px;
+}
+
+.portal-roadmap-title {
+  font-family: monospace;
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  color: #7d92a8;
+  margin-bottom: 10px;
+}
+
+.portal-future-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+.portal-future-card {
+  padding: 14px 16px;
+  background: rgba(14, 20, 28, 0.55);
+  border: 1px dashed rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  opacity: 0.72;
+}
+
+.portal-future-card h3 {
+  margin: 8px 0 4px;
+  font-size: 0.96rem;
+  color: #c8d6e5;
+}
+
+.portal-future-card p {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #8b9db0;
+  line-height: 1.45;
+}
+
+.portal-footer {
+  margin-top: 24px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 0.78rem;
+  color: #7e93a8;
+}
+
+/* TANK mobile touch controls */
+#tank-touch-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 18;
+  pointer-events: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#tank-touch-layer.hidden {
+  display: none;
+}
+
+.tank-portrait-guard {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(6, 10, 16, 0.94);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #f0f6fc;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  pointer-events: auto;
+  text-align: center;
+  padding: 24px;
+}
+
+.tank-portrait-icon {
+  font-size: 2.2rem;
+}
+
+.tank-portrait-text {
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: #ffe082;
+}
+
+@media (orientation: portrait) {
+  #tank-touch-layer:not(.hidden) .tank-portrait-guard {
+    display: flex;
+  }
+}
+
+#tank-touch-menu {
+  position: absolute;
+  top: max(8px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  pointer-events: auto;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(10, 16, 24, 0.72);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  border: 1px solid rgba(160, 200, 240, 0.34);
+  color: #f0f6fc;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  touch-action: none;
+}
+
+#tank-touch-menu:active {
+  transform: scale(0.94);
+  background: rgba(30, 48, 68, 0.85);
+}
+
+.tank-left-controls {
+  position: absolute;
+  left: max(12px, env(safe-area-inset-left));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.tank-stick-zone {
+  position: relative;
+  width: 130px;
+  height: 130px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(16, 24, 34, 0.36) 0%, rgba(10, 16, 22, 0.56) 100%);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  border: 2px solid rgba(255, 255, 255, 0.24);
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+  touch-action: none;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.tank-stick-zone.dragging {
+  border-color: rgba(240, 191, 98, 0.78);
+  box-shadow: inset 0 0 20px rgba(240, 191, 98, 0.16), 0 0 14px rgba(240, 191, 98, 0.22);
+}
+
+.tank-stick-cross {
+  position: absolute;
+  inset: 14px;
+  border-radius: 50%;
+  border: 1px dashed rgba(255, 255, 255, 0.12);
+  pointer-events: none;
+}
+
+.tank-stick-cross::before,
+.tank-stick-cross::after {
+  content: '';
+  position: absolute;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.tank-stick-cross::before {
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  transform: translateX(-50%);
+}
+
+.tank-stick-cross::after {
+  top: 50%;
+  left: 0;
+  right: 0;
+  height: 1px;
+  transform: translateY(-50%);
+}
+
+.tank-stick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 50px;
+  height: 50px;
+  margin-left: -25px;
+  margin-top: -25px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 32%, rgba(255, 224, 150, 0.9), rgba(226, 168, 66, 0.72));
+  border: 2px solid rgba(255, 245, 214, 0.88);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.tank-stick-mode {
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  transform: translateX(-50%);
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(10, 16, 24, 0.86);
+  border: 1px solid rgba(130, 190, 240, 0.36);
+  color: #9ed4ff;
+  font-size: 0.58rem;
+  font-weight: 800;
+  line-height: 1.25;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.tank-drive-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  pointer-events: auto;
+}
+
+.tank-right-controls {
+  position: absolute;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.tank-util-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 68px);
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.tank-primary-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.tank-tbtn {
+  border-radius: 9px;
+  background: rgba(10, 16, 24, 0.66);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  color: #edf4fc;
+  font-size: 0.68rem;
+  font-weight: 800;
+  line-height: 1.1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  touch-action: none;
+  transition: transform 0.08s ease, background 0.12s ease, border-color 0.12s ease, opacity 0.12s ease;
+}
+
+.tank-tbtn:active,
+.tank-tbtn.pressed {
+  transform: scale(0.92);
+}
+
+.tank-tbtn.rail {
+  width: 44px;
+  height: 30px;
+  font-size: 0.62rem;
+  padding: 0 2px;
+}
+
+.tank-tbtn.rail.gear-n {
+  font-family: monospace;
+  font-size: 0.72rem;
+}
+
+.tank-tbtn.util {
+  height: 34px;
+  font-size: 0.66rem;
+}
+
+.tank-tbtn.is-active {
+  background: rgba(46, 130, 224, 0.56);
+  border-color: rgba(138, 200, 255, 0.88);
+  color: #eaf6ff;
+}
+
+.tank-tbtn.is-amber {
+  background: rgba(180, 134, 42, 0.36);
+  border-color: rgba(255, 224, 130, 0.78);
+  color: #ffe89e;
+}
+
+.tank-tbtn.is-orange {
+  background: rgba(196, 98, 28, 0.38);
+  border-color: rgba(255, 168, 88, 0.82);
+  color: #ffd1a0;
+}
+
+.tank-tbtn.is-dim {
+  opacity: 0.42;
+}
+
+.tank-scope-btn {
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  font-size: 0.72rem;
+  border-width: 1.5px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+}
+
+.tank-fire-btn {
+  position: relative;
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 175, 145, 0.65);
+  background: rgba(190, 62, 38, 0.68);
+  color: #ffffff;
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+}
+
+.tank-fire-btn.is-ready {
+  background: rgba(215, 76, 44, 0.78);
+  border-color: rgba(110, 255, 170, 0.75);
+}
+
+.tank-fire-btn.is-reloading {
+  background: rgba(46, 36, 26, 0.76);
+  border-color: rgba(255, 170, 86, 0.55);
+  color: #ffd09a;
+  font-family: monospace;
+  font-size: 0.74rem;
+}
+
+.tt-fire-ring {
+  position: absolute;
+  inset: -2px;
+  width: calc(100% + 4px);
+  height: calc(100% + 4px);
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+.tt-fire-ring-bg {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.16);
+  stroke-width: 4;
+}
+
+.tt-fire-ring-fg {
+  fill: none;
+  stroke: #4dff91;
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-dasharray: 219.91;
+  stroke-dashoffset: 0;
+}
+
+.tank-fire-btn.is-reloading .tt-fire-ring-fg {
+  stroke: #ff9f43;
+}
+
+.tank-tbtn.hidden {
+  display: none;
+}
+
+@media (max-height: 410px), (max-width: 720px) {
+  .tank-left-controls {
+    gap: 7px;
+  }
+  .tank-stick-zone {
+    width: 112px;
+    height: 112px;
+  }
+  .tank-stick-knob {
+    width: 44px;
+    height: 44px;
+    margin-left: -22px;
+    margin-top: -22px;
+  }
+  .tank-tbtn.rail {
+    width: 40px;
+    height: 26px;
+    font-size: 0.58rem;
+  }
+  .tank-util-grid {
+    grid-template-columns: repeat(2, 60px);
+    gap: 5px;
+  }
+  .tank-tbtn.util {
+    height: 30px;
+    font-size: 0.62rem;
+  }
+  .tank-primary-row {
+    gap: 8px;
+  }
+  .tank-scope-btn {
+    width: 54px;
+    height: 54px;
+    font-size: 0.66rem;
+  }
+  .tank-fire-btn {
+    width: 68px;
+    height: 68px;
+    font-size: 0.72rem;
+  }
+}

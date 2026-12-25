@@ -13,12 +13,16 @@ import { computeAiInput } from './sim/AiPilot.js';
 import { AIRCRAFT_CONFIG as CFG, SIM_DT, SIM_TICK_RATE } from './sim/constants.js';
 import { MAX_SLOTS, WorldState } from './sim/WorldState.js';
 import { MAP_VERSION } from '../shared/terrainMath.js';
+import { computeTankAiInput } from '../games/tank/TankAi.js';
+import { MAX_TANK_SLOTS, TANK_SIM_DT, TankWorld } from '../games/tank/TankWorld.js';
+import { getTankSpec } from '../games/tank/tankTypes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 const SHARED_DIR = path.join(ROOT_DIR, 'shared');
+const GAMES_DIR = path.join(ROOT_DIR, 'games');
 const SERVER_SIM_DIR = path.join(ROOT_DIR, 'server', 'sim');
 const THREE_DIR = path.join(ROOT_DIR, 'node_modules', 'three');
 
@@ -54,6 +58,13 @@ function resolveStaticFile(urlPath) {
 
   if (cleanPath === '/' || cleanPath === '') {
     relPath = 'index.html';
+  } else if (cleanPath === '/wing' || cleanPath === '/wing/') {
+    relPath = 'wing.html';
+  } else if (cleanPath === '/tank' || cleanPath === '/tank/') {
+    relPath = 'tank.html';
+  } else if (cleanPath.startsWith('/games/')) {
+    baseDir = GAMES_DIR;
+    relPath = cleanPath.slice('/games/'.length);
   } else if (cleanPath.startsWith('/shared/')) {
     baseDir = SHARED_DIR;
     relPath = cleanPath.slice('/shared/'.length);
@@ -202,6 +213,35 @@ export async function createGameServer({
       if (!demoAi) ac.name = `AI-${ac.team === 'blue' ? 'BLUE' : 'RED'}-${ac.id}`;
     }
   }
+
+  function tankRulesFromConfig(cfg) {
+    return {
+      gameMode: cfg.tankGameMode || 'conquest',
+      showPenMarker: cfg.tankShowPenMarker !== false,
+      allowExternalView: cfg.tankAllowExternalView !== false,
+      alwaysSpotEnemies: cfg.tankAlwaysSpotEnemies !== false,
+      enableModuleDamage: cfg.tankEnableModuleDamage !== false,
+      enableCommanderInjury: Boolean(cfg.tankEnableCommanderInjury),
+      matchTimeSec: cfg.tankMatchTimeSec ?? 480,
+      killLimit: cfg.tankKillLimit ?? 12,
+    };
+  }
+  const DEFAULT_TANK_ROSTER = ['sherman', 't34_85', 'pz4h', 'tiger1', 'churchill', 'chiha_kai', 'sherman', 't34_85'];
+  function buildTankPresetSlots(presetKey) {
+    const count = presetKey === '1v1' ? 2 : presetKey === '3v3' ? 6 : presetKey === '4v4' ? 8 : 4;
+    return Array.from({ length: count }, (_, idx) => ({
+      tankType: DEFAULT_TANK_ROSTER[idx % DEFAULT_TANK_ROSTER.length],
+      controller: 'ai',
+      aiSkill: 'normal',
+    }));
+  }
+  const tankWorld = new TankWorld({
+    rules: tankRulesFromConfig(config),
+    customSlots: buildTankPresetSlots(config.tankPreset || '2v2'),
+  });
+  const tankRemoteInputs = new Map();
+  let tankAccumulator = 0;
+
   const inputManager = new InputManager();
   if (enableSdl) {
     await inputManager.init();
@@ -221,6 +261,7 @@ export async function createGameServer({
     return {
       serverId,
       serverName: config.serverName,
+      activeTitle: config.activeTitle || 'wing',
       port: actualPort,
       lanUrls,
       startMode: world.startMode,
@@ -229,7 +270,7 @@ export async function createGameServer({
       onlineClients: clients.size,
       scores,
       rules: { ...world.rules },
-      capabilities: { quickMatch: true, partDamage: true, lobbyReady: true, restart: Boolean(onRestart), mapVersion: MAP_VERSION, gameModes: true, kick: true, maxSlots: MAX_SLOTS },
+      capabilities: { quickMatch: true, partDamage: true, lobbyReady: true, restart: Boolean(onRestart), mapVersion: MAP_VERSION, gameModes: true, kick: true, maxSlots: MAX_SLOTS, titleSwitch: true, tankMulti: true },
       config,
       discoveryAvailable: Boolean(discovery?.available),
     };
@@ -269,6 +310,11 @@ export async function createGameServer({
     });
     if (partial?.gameMode && config.gameMode !== prevGameMode && !skipReset) {
       world.resetMatch();
+    }
+    const prevTankMode = config.tankGameMode;
+    tankWorld.setRules(tankRulesFromConfig(config));
+    if (partial?.tankGameMode && config.tankGameMode !== prevTankMode && !skipReset) {
+      tankWorld.resetMatchState(true);
     }
     broadcastJson({ type: 'configUpdated', config, rules: { ...world.rules }, serverName: config.serverName });
     return config;
@@ -424,6 +470,77 @@ export async function createGameServer({
     releaseSlotIfUnoccupied(slotId);
   }
 
+  function releaseTankSlotIfUnoccupied(slotId, excludingClient = null) {
+    const t = tankWorld.getTank(slotId);
+    if (!t) return;
+    for (const c of clients) {
+      if (c === excludingClient) continue;
+      if (c.tankLobbySlotId === slotId || c.tankSlotId === slotId) return;
+    }
+    t.lobbyClientId = null;
+    t.ready = false;
+    t.isMobile = false;
+    t.controller = 'ai';
+    t.name = `AI-${getTankSpec(t.tankType).shortName}-${t.id}`;
+    tankRemoteInputs.delete(slotId);
+  }
+
+  function buildTankLobbyPayload() {
+    const bySlot = {};
+    let lobbyCount = 0;
+    for (const c of clients) {
+      if (c.tankRole === 'lobby' && c.tankLobbySlotId) {
+        lobbyCount++;
+        const t = tankWorld.getTank(c.tankLobbySlotId);
+        if (t && !bySlot[c.tankLobbySlotId]) {
+          bySlot[c.tankLobbySlotId] = { clientId: c.id, name: t.name, inLobby: true, inGame: false, ready: Boolean(t.ready), isMobile: Boolean(t.isMobile) };
+        }
+      } else if (c.tankRole === 'player' && c.tankSlotId) {
+        const t = tankWorld.getTank(c.tankSlotId);
+        bySlot[c.tankSlotId] = { clientId: c.id, name: t?.name || c.name, inLobby: false, inGame: true, ready: Boolean(t?.ready), isMobile: Boolean(t?.isMobile) };
+      }
+    }
+    const humanTanks = tankWorld.tanks.filter((t) => t.controller === 'human');
+    return {
+      type: 'tankLobbyState',
+      activeTitle: config.activeTitle || 'wing',
+      rules: { ...tankWorld.rules },
+      teams: { blueKills: tankWorld.teamKills.blue, redKills: tankWorld.teamKills.red, blueScore: Math.round(tankWorld.conquestScore.blue), redScore: Math.round(tankWorld.conquestScore.red) },
+      config,
+      clients: {
+        total: clients.size,
+        lobbyCount,
+        humanTotal: humanTanks.length,
+        readyCount: humanTanks.filter((t) => t.ready).length,
+        bySlot,
+      },
+      tanks: tankWorld.tanks.map((t) => ({
+        id: t.id,
+        name: t.name,
+        team: t.team,
+        controller: t.controller,
+        tankType: t.tankType,
+        aiSkill: t.aiSkill || 'normal',
+        ready: Boolean(t.ready),
+        isMobile: Boolean(t.isMobile),
+        lobbyClientId: t.lobbyClientId ?? null,
+      })),
+    };
+  }
+
+  function broadcastTankLobby() {
+    broadcastJson(buildTankLobbyPayload());
+  }
+
+  function broadcastTankGame(payload) {
+    const str = JSON.stringify(payload);
+    for (const c of clients) {
+      if (c.ws.readyState === 1 && (c.tankRole === 'player' || c.tankRole === 'spectator')) {
+        c.ws.send(str);
+      }
+    }
+  }
+
   function getAiMap() {
     const map = {};
     for (const ac of world.aircraft) {
@@ -508,6 +625,9 @@ export async function createGameServer({
       lobbySlotId: null,
       slotIds: [],
       spectatorPanes: 0,
+      tankRole: 'none',
+      tankSlotId: null,
+      tankLobbySlotId: null,
       name: '',
     };
     clients.add(client);
@@ -516,11 +636,12 @@ export async function createGameServer({
       type: 'serverInfo',
       serverId,
       serverName: config.serverName,
+      activeTitle: config.activeTitle || 'wing',
       port: actualPort,
       lanUrls,
       startMode: world.startMode,
       rules: { ...world.rules },
-      capabilities: { quickMatch: true, partDamage: true, lobbyReady: true, restart: Boolean(onRestart), mapVersion: MAP_VERSION, gameModes: true, kick: true, maxSlots: MAX_SLOTS },
+      capabilities: { quickMatch: true, partDamage: true, lobbyReady: true, restart: Boolean(onRestart), mapVersion: MAP_VERSION, gameModes: true, kick: true, maxSlots: MAX_SLOTS, titleSwitch: true, tankMulti: true },
       config,
       discoveryAvailable: Boolean(discovery?.available),
       lanServers: discovery ? discovery.getServers() : [],
@@ -976,6 +1097,216 @@ export async function createGameServer({
           broadcastJson({ type: 'aiState', ai: getAiMap() });
           break;
         }
+        case 'setActiveTitle': {
+          const nextTitle = msg.title === 'tank' ? 'tank' : 'wing';
+          applyRuntimeConfig({ activeTitle: nextTitle }, { skipReset: true });
+          broadcastJson({ type: 'activeTitleChanged', activeTitle: config.activeTitle, config });
+          if (discovery?.available) discovery.probeNow();
+          break;
+        }
+        case 'tankHello': {
+          const role = msg.role === 'player' ? 'player' : msg.role === 'spectator' ? 'spectator' : 'lobby';
+          client.tankRole = role;
+          if (typeof msg.name === 'string' && msg.name.trim()) client.name = msg.name.trim().slice(0, 24);
+          if (role === 'player' && Number.isInteger(msg.slotId)) {
+            const t = tankWorld.getTank(msg.slotId);
+            if (t) {
+              client.tankSlotId = t.id;
+              t.controller = 'human';
+              if (client.name) t.name = client.name;
+            }
+          }
+          ws.send(JSON.stringify({ type: 'tankWelcome', role, slotId: client.tankSlotId, activeTitle: config.activeTitle, config }));
+          ws.send(JSON.stringify(buildTankLobbyPayload()));
+          broadcastTankLobby();
+          break;
+        }
+        case 'tankJoinLobby': {
+          client.tankRole = 'lobby';
+          const wantName = typeof msg.name === 'string' && msg.name.trim() ? msg.name.trim().slice(0, 16) : randomPilotCallsign();
+          const wantType = typeof msg.tankType === 'string' ? msg.tankType : 'sherman';
+          const wantMobile = Boolean(msg.isMobile);
+          let target = client.tankLobbySlotId ? tankWorld.getTank(client.tankLobbySlotId) : null;
+          if (!target) {
+            target = tankWorld.tanks.find((t) => t.controller === 'ai') || null;
+          }
+          if (!target && tankWorld.tanks.length < MAX_TANK_SLOTS) {
+            const nextSlots = tankWorld.tanks.map((t) => ({
+              tankType: t.tankType, controller: t.controller, aiSkill: t.aiSkill, name: t.name,
+            }));
+            nextSlots.push({ tankType: wantType, controller: 'human', aiSkill: 'normal', name: wantName });
+            tankWorld.applyCustomSlots(nextSlots);
+            target = tankWorld.tanks[tankWorld.tanks.length - 1];
+          }
+          if (!target) {
+            ws.send(JSON.stringify({ type: 'tankLobbyFull', message: '満員です（最大8枠）' }));
+            break;
+          }
+          target.controller = 'human';
+          target.lobbyClientId = client.id;
+          target.name = wantName;
+          tankWorld.setTankType(target.id, wantType);
+          target.isMobile = wantMobile;
+          target.ready = msg.ready !== undefined ? Boolean(msg.ready) : true;
+          client.tankLobbySlotId = target.id;
+          ws.send(JSON.stringify({ type: 'tankLobbyJoined', slotId: target.id, name: target.name, tankType: target.tankType, ready: target.ready, isMobile: target.isMobile }));
+          broadcastTankLobby();
+          break;
+        }
+        case 'tankLeaveLobby': {
+          if (client.tankLobbySlotId) {
+            const sid = client.tankLobbySlotId;
+            client.tankLobbySlotId = null;
+            releaseTankSlotIfUnoccupied(sid, client);
+          }
+          ws.send(JSON.stringify({ type: 'tankLobbyLeft' }));
+          broadcastTankLobby();
+          break;
+        }
+        case 'tankSetReady': {
+          const t = client.tankLobbySlotId ? tankWorld.getTank(client.tankLobbySlotId) : null;
+          if (t) {
+            t.ready = Boolean(msg.ready);
+            if (typeof msg.isMobile === 'boolean') t.isMobile = msg.isMobile;
+            broadcastTankLobby();
+          }
+          break;
+        }
+        case 'tankSetTankType': {
+          const sid = Number.isInteger(msg.slotId) ? msg.slotId : client.tankLobbySlotId;
+          if (sid) {
+            tankWorld.setTankType(sid, msg.tankType);
+            broadcastTankLobby();
+          }
+          break;
+        }
+        case 'tankSetTeam': {
+          const t = tankWorld.getTank(msg.slotId);
+          if (t && (msg.team === 'blue' || msg.team === 'red')) {
+            t.team = msg.team;
+            broadcastTankLobby();
+          }
+          break;
+        }
+        case 'tankSetController': {
+          const t = tankWorld.getTank(msg.slotId);
+          if (t && (msg.controller === 'human' || msg.controller === 'ai')) {
+            t.controller = msg.controller;
+            if (msg.controller === 'ai') {
+              t.ready = false;
+              t.lobbyClientId = null;
+              t.name = `AI-${getTankSpec(t.tankType).shortName}-${t.id}`;
+            } else {
+              t.name = `P${t.id}`;
+            }
+            broadcastTankLobby();
+          }
+          break;
+        }
+        case 'tankSetAiSkill': {
+          const t = tankWorld.getTank(msg.slotId);
+          if (t && (msg.skill === 'rookie' || msg.skill === 'normal' || msg.skill === 'ace')) {
+            t.aiSkill = msg.skill;
+            broadcastTankLobby();
+          }
+          break;
+        }
+        case 'tankAddSlot': {
+          if (tankWorld.tanks.length < MAX_TANK_SLOTS) {
+            const team = msg.team === 'red' ? 'red' : 'blue';
+            const ctrl = msg.controller === 'human' ? 'human' : 'ai';
+            const nextSlots = tankWorld.tanks.map((t) => ({
+              tankType: t.tankType, controller: t.controller, aiSkill: t.aiSkill, name: t.name,
+            }));
+            nextSlots.push({ tankType: msg.tankType || 'sherman', controller: ctrl, aiSkill: 'normal' });
+            tankWorld.applyCustomSlots(nextSlots);
+            const added = tankWorld.tanks[tankWorld.tanks.length - 1];
+            if (added) added.team = team;
+            broadcastTankLobby();
+          }
+          break;
+        }
+        case 'tankRemoveSlot': {
+          if (tankWorld.tanks.length > 2) {
+            const sid = msg.slotId;
+            const remain = tankWorld.tanks.filter((t) => t.id !== sid).map((t) => ({
+              tankType: t.tankType, controller: t.controller, aiSkill: t.aiSkill, name: t.name,
+            }));
+            tankWorld.applyCustomSlots(remain);
+            broadcastTankLobby();
+          }
+          break;
+        }
+        case 'tankBalanceTeams': {
+          tankWorld.tanks.forEach((t, idx) => { t.team = idx % 2 === 0 ? 'blue' : 'red'; });
+          broadcastTankLobby();
+          break;
+        }
+        case 'tankApplyPreset': {
+          const key = ['1v1', '2v2', '3v3', '4v4'].includes(msg.preset) ? msg.preset : '2v2';
+          tankWorld.applyCustomSlots(buildTankPresetSlots(key));
+          broadcastTankLobby();
+          break;
+        }
+        case 'tankKickSlot': {
+          const sid = msg.slotId;
+          const t = tankWorld.getTank(sid);
+          if (t) {
+            for (const c of [...clients]) {
+              if (c.tankLobbySlotId === sid || c.tankSlotId === sid) {
+                c.tankLobbySlotId = null;
+                c.tankSlotId = null;
+                if (c.ws.readyState === 1) {
+                  c.ws.send(JSON.stringify({ type: 'tankKicked', slotId: sid }));
+                }
+              }
+            }
+            releaseTankSlotIfUnoccupied(sid);
+            broadcastTankLobby();
+          }
+          break;
+        }
+        case 'tankKickAll': {
+          for (const c of [...clients]) {
+            if (c.tankLobbySlotId || c.tankSlotId) {
+              const sid = c.tankLobbySlotId || c.tankSlotId;
+              c.tankLobbySlotId = null;
+              c.tankSlotId = null;
+              if (c.ws.readyState === 1) c.ws.send(JSON.stringify({ type: 'tankKicked', slotId: sid }));
+            }
+          }
+          for (const t of tankWorld.tanks) releaseTankSlotIfUnoccupied(t.id);
+          broadcastTankLobby();
+          break;
+        }
+        case 'tankResetMatch': {
+          tankWorld.resetMatchState(true);
+          broadcastTankLobby();
+          break;
+        }
+        case 'tankLaunchMatch': {
+          const specMode = msg.spectatorMode === 'none' ? 'none' : 'single';
+          tankWorld.resetMatchState(true);
+          broadcastJson({ type: 'tankMatchStarted', spectatorMode: specMode });
+          break;
+        }
+        case 'tankInput': {
+          const sid = Number.isInteger(msg.slotId) ? msg.slotId : client.tankSlotId;
+          if (Number.isInteger(sid) && tankWorld.getTank(sid)) {
+            const prev = tankRemoteInputs.get(sid) || {};
+            tankRemoteInputs.set(sid, {
+              ...msg,
+              toggleHatch: Boolean(prev.toggleHatch || msg.toggleHatch),
+              toggleAmmo: Boolean(prev.toggleAmmo || msg.toggleAmmo),
+              deploySmoke: Boolean(prev.deploySmoke || msg.deploySmoke),
+              respawn: Boolean(prev.respawn || msg.respawn),
+              gearStepUp: Boolean(prev.gearStepUp || msg.gearStepUp),
+              gearStepDown: Boolean(prev.gearStepDown || msg.gearStepDown),
+              gearNeutral: Boolean(prev.gearNeutral || msg.gearNeutral),
+            });
+          }
+          break;
+        }
         case 'updateConfig': {
           applyRuntimeConfig(msg.config || msg);
           break;
@@ -1007,13 +1338,22 @@ export async function createGameServer({
       if (Array.isArray(client.slotIds)) {
         for (const sid of client.slotIds) held.add(sid);
       }
+      const heldTank = new Set();
+      if (client.tankLobbySlotId) heldTank.add(client.tankLobbySlotId);
+      if (client.tankSlotId) heldTank.add(client.tankSlotId);
       client.lobbySlotId = null;
       client.slotId = null;
       client.slotIds = [];
+      client.tankLobbySlotId = null;
+      client.tankSlotId = null;
       for (const sid of held) {
         releaseSlotIfUnoccupied(sid, client);
       }
+      for (const sid of heldTank) {
+        releaseTankSlotIfUnoccupied(sid, client);
+      }
       clients.delete(client);
+      if (heldTank.size > 0) broadcastTankLobby();
     });
   });
 
@@ -1160,6 +1500,39 @@ export async function createGameServer({
           }
         }
       }
+
+      // TANK simulation step (only when TANK game/spectator client is active)
+      let hasActiveTankViewer = false;
+      for (const c of clients) {
+        if (c.tankRole === 'player' || c.tankRole === 'spectator') {
+          hasActiveTankViewer = true;
+          break;
+        }
+      }
+      if (hasActiveTankViewer) {
+        tankAccumulator += elapsed;
+        let tankStepped = false;
+        while (tankAccumulator >= TANK_SIM_DT) {
+          const tInputs = {};
+          for (const t of tankWorld.tanks) {
+            if (t.controller === 'ai') {
+              tInputs[t.id] = computeTankAiInput(t, tankWorld);
+            } else {
+              const rIn = tankRemoteInputs.get(t.id) || {};
+              tInputs[t.id] = rIn;
+              if (rIn.toggleHatch || rIn.toggleAmmo || rIn.deploySmoke || rIn.respawn || rIn.gearStepUp || rIn.gearStepDown || rIn.gearNeutral) {
+                tankRemoteInputs.set(t.id, { ...rIn, toggleHatch: false, toggleAmmo: false, deploySmoke: false, respawn: false, gearStepUp: false, gearStepDown: false, gearNeutral: false });
+              }
+            }
+          }
+          tankWorld.step(tInputs, TANK_SIM_DT);
+          tankAccumulator -= TANK_SIM_DT;
+          tankStepped = true;
+        }
+        if (tankStepped && tankWorld.tick % 2 === 0) {
+          broadcastTankGame(tankWorld.consumeSnapshot());
+        }
+      }
     }, 8);
     loopTimer.unref?.();
   }
@@ -1200,6 +1573,7 @@ export async function createGameServer({
       advertise: config.lanAdvertise,
       getBeaconPayload: () => ({
         serverName: config.serverName,
+        activeTitle: config.activeTitle || 'wing',
         port: actualPort,
         lanUrls,
         startMode: world.startMode,

@@ -36,6 +36,7 @@ const add = (r) => { totalFiles += r.count; totalBytes += r.bytes; };
 
 add(copyDirRecursive(path.join(ROOT_DIR, 'public'), OUT_DIR));
 add(copyDirRecursive(path.join(ROOT_DIR, 'shared'), path.join(OUT_DIR, 'shared')));
+add(copyDirRecursive(path.join(ROOT_DIR, 'games'), path.join(OUT_DIR, 'games')));
 add(copyDirRecursive(path.join(ROOT_DIR, 'server', 'sim'), path.join(OUT_DIR, 'server', 'sim')));
 
 const threeDest = path.join(OUT_DIR, 'vendor', 'three', 'build');

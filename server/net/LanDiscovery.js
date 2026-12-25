@@ -101,6 +101,7 @@ function sanitizePeer(msg, rinfo) {
     url,
     lanUrls,
     startMode: normalizeStartMode(msg.startMode, 'air'),
+    activeTitle: msg.activeTitle === 'tank' ? 'tank' : 'wing',
     aircraftCount: Number.isFinite(msg.aircraftCount) ? Math.max(0, Math.floor(msg.aircraftCount)) : 0,
     humanCount: Number.isFinite(msg.humanCount) ? Math.max(0, Math.floor(msg.humanCount)) : 0,
     onlineClients: Number.isFinite(msg.onlineClients) ? Math.max(0, Math.floor(msg.onlineClients)) : 0,

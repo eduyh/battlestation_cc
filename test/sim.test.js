@@ -1296,7 +1296,7 @@ test('aircraft dropdown labels follow exact format across shared, public, and do
 
   const expected = specs.map((s) => [s.id, getAircraftDropdownLabel(s)]);
 
-  for (const rel of ['public/index.html', 'docs/index.html']) {
+  for (const rel of ['public/wing.html', 'docs/wing.html']) {
     const html = readRel(rel);
     assert.deepEqual(extractArrayOptions(html), expected, `${rel} AIRCRAFT_OPTIONS mismatch`);
     assert.match(html, /fillAircraftSelect\(qAcEls\[3\],\s*true,\s*'bf109'\);/, `${rel} Quick Launch slot 4 should default to bf109`);

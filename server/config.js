@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { AIRCRAFT_TYPES } from '../shared/aircraftTypes.js';
 import { VALID_GAME_MODES } from '../shared/gameModes.js';
+import { TANK_GAME_MODES } from '../games/tank/tankModes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -17,6 +18,9 @@ const VALID_PRESETS = new Set(['test', 'solo', 'solo2v2', '1v1', '2v2', '3v3']);
 const VALID_DOWNED_MODES = new Set(['parachute', 'rtb']);
 const VALID_DAMAGE_MODES = new Set(['part', 'uniform', 'smoke']);
 const VALID_SPECTATOR_MODES = new Set(['broadcast', 'single', 'split2', 'split4', 'none']);
+const VALID_ACTIVE_TITLES = new Set(['wing', 'tank']);
+const VALID_TANK_PRESETS = new Set(['1v1', '2v2', '3v3', '4v4']);
+const VALID_TANK_SPECTATOR_MODES = new Set(['single', 'none']);
 const VALID_AIRCRAFT = new Set(Object.keys(AIRCRAFT_TYPES));
 
 function defaultServerName() {
@@ -52,6 +56,17 @@ export const DEFAULT_CONFIG = Object.freeze({
   killLimit: 0,
   gameMode: 'dogfight',
   spectatorMode: 'broadcast',
+  activeTitle: 'wing',
+  tankGameMode: 'conquest',
+  tankPreset: '2v2',
+  tankShowPenMarker: true,
+  tankAllowExternalView: true,
+  tankAlwaysSpotEnemies: true,
+  tankEnableModuleDamage: true,
+  tankEnableCommanderInjury: false,
+  tankMatchTimeSec: 480,
+  tankKillLimit: 12,
+  tankSpectatorMode: 'single',
 });
 
 export function sanitizeConfig(raw = {}, base = DEFAULT_CONFIG) {
@@ -109,6 +124,19 @@ export function sanitizeConfig(raw = {}, base = DEFAULT_CONFIG) {
     ? normalizedSrcMode
     : (VALID_GAME_MODES.has(normalizedBaseMode) ? normalizedBaseMode : DEFAULT_CONFIG.gameMode);
   const spectatorMode = VALID_SPECTATOR_MODES.has(src.spectatorMode) ? src.spectatorMode : (VALID_SPECTATOR_MODES.has(b.spectatorMode) ? b.spectatorMode : DEFAULT_CONFIG.spectatorMode);
+  const activeTitle = VALID_ACTIVE_TITLES.has(src.activeTitle) ? src.activeTitle : (VALID_ACTIVE_TITLES.has(b.activeTitle) ? b.activeTitle : DEFAULT_CONFIG.activeTitle);
+  const tankGameMode = TANK_GAME_MODES[src.tankGameMode] ? src.tankGameMode : (TANK_GAME_MODES[b.tankGameMode] ? b.tankGameMode : DEFAULT_CONFIG.tankGameMode);
+  const tankPreset = VALID_TANK_PRESETS.has(src.tankPreset) ? src.tankPreset : (VALID_TANK_PRESETS.has(b.tankPreset) ? b.tankPreset : DEFAULT_CONFIG.tankPreset);
+  const tankShowPenMarker = typeof src.tankShowPenMarker === 'boolean' ? src.tankShowPenMarker : Boolean(b.tankShowPenMarker);
+  const tankAllowExternalView = typeof src.tankAllowExternalView === 'boolean' ? src.tankAllowExternalView : Boolean(b.tankAllowExternalView);
+  const tankAlwaysSpotEnemies = typeof src.tankAlwaysSpotEnemies === 'boolean' ? src.tankAlwaysSpotEnemies : Boolean(b.tankAlwaysSpotEnemies);
+  const tankEnableModuleDamage = typeof src.tankEnableModuleDamage === 'boolean' ? src.tankEnableModuleDamage : Boolean(b.tankEnableModuleDamage);
+  const tankEnableCommanderInjury = typeof src.tankEnableCommanderInjury === 'boolean' ? src.tankEnableCommanderInjury : Boolean(b.tankEnableCommanderInjury);
+  const parsedTankTime = Number.parseInt(String(src.tankMatchTimeSec ?? b.tankMatchTimeSec), 10);
+  const tankMatchTimeSec = Number.isInteger(parsedTankTime) && parsedTankTime >= 0 && parsedTankTime <= 3600 ? parsedTankTime : DEFAULT_CONFIG.tankMatchTimeSec;
+  const parsedTankKills = Number.parseInt(String(src.tankKillLimit ?? b.tankKillLimit), 10);
+  const tankKillLimit = Number.isInteger(parsedTankKills) && parsedTankKills >= 0 && parsedTankKills <= 99 ? parsedTankKills : DEFAULT_CONFIG.tankKillLimit;
+  const tankSpectatorMode = VALID_TANK_SPECTATOR_MODES.has(src.tankSpectatorMode) ? src.tankSpectatorMode : (VALID_TANK_SPECTATOR_MODES.has(b.tankSpectatorMode) ? b.tankSpectatorMode : DEFAULT_CONFIG.tankSpectatorMode);
 
   return {
     serverName,
@@ -138,6 +166,17 @@ export function sanitizeConfig(raw = {}, base = DEFAULT_CONFIG) {
     killLimit,
     gameMode,
     spectatorMode,
+    activeTitle,
+    tankGameMode,
+    tankPreset,
+    tankShowPenMarker,
+    tankAllowExternalView,
+    tankAlwaysSpotEnemies,
+    tankEnableModuleDamage,
+    tankEnableCommanderInjury,
+    tankMatchTimeSec,
+    tankKillLimit,
+    tankSpectatorMode,
   };
 }
 

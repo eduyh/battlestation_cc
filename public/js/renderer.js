@@ -818,6 +818,9 @@ export class FlightRenderer {
         const uvScale = sea.userData.repeat / sea.userData.seaSize;
         map.offset.x = sea.position.x * uvScale;
         map.offset.y = -sea.position.z * uvScale;
+        if (sea.material?.bumpMap) {
+          sea.material.bumpMap.offset.copy(map.offset);
+        }
       }
     }
   }
