@@ -148,7 +148,77 @@ const resultTbodyEl = document.getElementById('result-tbody');
 const resultTheadRowEl = document.getElementById('result-thead-row');
 const btnRematch = document.getElementById('btn-rematch');
 const btnBackLobby = document.getElementById('btn-back-lobby');
+const pauseMenuOverlay = document.getElementById('pause-menu-overlay');
+const pauseMenuTitleEl = document.getElementById('pause-menu-title');
+const btnMenuExit = document.getElementById('btn-menu-exit');
+const btnMenuRespawn = document.getElementById('btn-menu-respawn');
+const btnMenuCancel = document.getElementById('btn-menu-cancel');
+const pauseMenuBtns = [btnMenuExit, btnMenuRespawn, btnMenuCancel];
+let pauseMenuOpen = false;
+let pauseMenuSlotId = primaryPlayerPane.slotId;
+let pauseMenuIdx = 1; // 0: exit, 1: respawn, 2: cancel
+let pauseMenuBlockFlightUntilRelease = false;
+let exitingGame = false;
 let lastRenderedResultSig = '';
+
+function updatePauseMenuSelection() {
+  pauseMenuBtns.forEach((btn, idx) => {
+    btn?.classList.toggle('selected', idx === pauseMenuIdx);
+  });
+}
+
+function openPauseMenu(slotId = primaryPlayerPane.slotId) {
+  if (!pauseMenuOverlay) return;
+  pauseMenuOpen = true;
+  pauseMenuSlotId = slotId || primaryPlayerPane.slotId;
+  pauseMenuIdx = 1;
+  if (pauseMenuTitleEl) {
+    pauseMenuTitleEl.textContent = isSplit ? `MENU (P${pauseMenuSlotId})` : 'MENU';
+  }
+  updatePauseMenuSelection();
+  pauseMenuOverlay.classList.remove('hidden');
+}
+
+function closePauseMenu() {
+  pauseMenuOpen = false;
+  pauseMenuBlockFlightUntilRelease = true;
+  pauseMenuOverlay?.classList.add('hidden');
+}
+
+function togglePauseMenu(slotId = primaryPlayerPane.slotId) {
+  if (pauseMenuOpen) closePauseMenu();
+  else openPauseMenu(slotId);
+}
+
+function movePauseMenu(delta) {
+  pauseMenuIdx = (pauseMenuIdx + delta + pauseMenuBtns.length) % pauseMenuBtns.length;
+  updatePauseMenuSelection();
+}
+
+function confirmPauseMenu() {
+  if (!pauseMenuOpen) return;
+  if (pauseMenuIdx === 0) {
+    exitingGame = true;
+    closePauseMenu();
+    try { ws?.close(); } catch { /* ignore */ }
+    try { window.close(); } catch { /* ignore */ }
+    location.href = './index.html';
+  } else if (pauseMenuIdx === 1) {
+    if (ws && ws.readyState === 1) {
+      ws.send(JSON.stringify({ type: 'respawn', playerId: pauseMenuSlotId }));
+    }
+    closePauseMenu();
+  } else {
+    closePauseMenu();
+  }
+}
+
+btnMenuExit?.addEventListener('click', () => { pauseMenuIdx = 0; confirmPauseMenu(); });
+btnMenuRespawn?.addEventListener('click', () => { pauseMenuIdx = 1; confirmPauseMenu(); });
+btnMenuCancel?.addEventListener('click', () => { pauseMenuIdx = 2; confirmPauseMenu(); });
+pauseMenuOverlay?.addEventListener('click', (e) => {
+  if (e.target === pauseMenuOverlay) closePauseMenu();
+});
 let modeToast = null;
 const FINISH_HOLD_SEC = 1.8;
 let wasMatchEnded = false;
@@ -198,7 +268,7 @@ function renderMatchResultOverlay(match) {
       resultWinnerEl.className = 'result-title red';
     }
   } else if (!isTeamMode) {
-    resultWinnerEl.textContent = `WINNER: ${r.winner}`;
+    resultWinnerEl.textContent = r.winner === 'DRAW' ? 'DRAW / 引き分け' : `WINNER: ${r.winner}`;
     resultWinnerEl.className = 'result-title draw';
   } else if (r.winner === 'blue') {
     resultWinnerEl.textContent = 'BLUE TEAM WIN!';
@@ -213,6 +283,7 @@ function renderMatchResultOverlay(match) {
   const reasonMap = {
     kill_limit: '目標撃墜数到達',
     time: 'タイムアップ',
+    balloons_cleared: '全風船撃破',
     boss_defeated: 'B-29 撃墜成功',
     landing_complete: '全レグ着陸完了',
   };
@@ -226,17 +297,20 @@ function renderMatchResultOverlay(match) {
   const isScrambleBalloon = r.modeId === 'balloon' || r.modeId === 'balloon_low';
   const isKingHunt = r.modeId === 'king_hunt';
   const isBossB29 = r.modeId === 'boss_b29';
+  const isDeathmatch = r.modeId === 'deathmatch';
   const isCustomMode = r.modeId && r.modeId !== 'dogfight';
   if (resultTheadRowEl) {
     resultTheadRowEl.innerHTML = isScrambleBalloon
       ? '<th>順位</th><th>パイロット</th><th>チーム</th><th>機種</th><th>割った数</th>'
       : isKingHunt
-        ? '<th>順位</th><th>パイロット</th><th>機種</th><th>キング時間</th><th>撃墜</th><th>被撃墜</th>'
+        ? '<th>順位</th><th>パイロット</th><th>機種</th><th>ACE時間</th><th>撃墜</th><th>被撃墜</th>'
         : isBossB29
           ? '<th>順位</th><th>パイロット</th><th>機種</th><th>与ダメージ</th><th>命中率</th><th>被撃墜</th>'
-          : isCustomMode
-            ? '<th>順位</th><th>パイロット</th><th>チーム</th><th>機種</th><th>成績</th><th>スコア</th>'
-            : '<th>順位</th><th>パイロット</th><th>チーム</th><th>機種</th><th>K</th><th>D</th><th>命中率</th><th>与ダメ</th><th>スコア</th>';
+          : isDeathmatch
+            ? '<th>順位</th><th>パイロット</th><th>機種</th><th>K</th><th>D</th><th>命中率</th><th>与ダメ</th><th>スコア</th>'
+            : isCustomMode
+              ? '<th>順位</th><th>パイロット</th><th>チーム</th><th>機種</th><th>成績</th><th>スコア</th>'
+              : '<th>順位</th><th>パイロット</th><th>チーム</th><th>機種</th><th>K</th><th>D</th><th>命中率</th><th>与ダメ</th><th>スコア</th>';
   }
 
   resultTbodyEl.innerHTML = '';
@@ -271,27 +345,38 @@ function renderMatchResultOverlay(match) {
               `${p.accuracy.toFixed(1)}% (${p.shotsHit}/${p.shotsFired})`,
               String(p.deaths),
             ]
-          : isCustomMode
+          : isDeathmatch
             ? [
                 String(idx + 1),
                 `${p.name}${p.controller === 'ai' ? ' [AI]' : ''}`,
-                p.team.toUpperCase(),
-                (p.aircraftType || '').toUpperCase(),
-                p.modeStatText || '-',
-                String(p.score),
-              ]
-            : [
-                String(idx + 1),
-                `${p.name}${p.controller === 'ai' ? ' [AI]' : ''}`,
-                p.team.toUpperCase(),
                 (p.aircraftType || '').toUpperCase(),
                 String(p.kills),
                 String(p.deaths),
                 `${p.accuracy.toFixed(1)}% (${p.shotsHit}/${p.shotsFired})`,
                 String(p.damageDealt),
                 String(p.score),
-              ];
-    const scoreColIdx = isScrambleBalloon ? 4 : (isKingHunt || isBossB29) ? 3 : isCustomMode ? 5 : 8;
+              ]
+            : isCustomMode
+              ? [
+                  String(idx + 1),
+                  `${p.name}${p.controller === 'ai' ? ' [AI]' : ''}`,
+                  p.team.toUpperCase(),
+                  (p.aircraftType || '').toUpperCase(),
+                  p.modeStatText || '-',
+                  String(p.score),
+                ]
+              : [
+                  String(idx + 1),
+                  `${p.name}${p.controller === 'ai' ? ' [AI]' : ''}`,
+                  p.team.toUpperCase(),
+                  (p.aircraftType || '').toUpperCase(),
+                  String(p.kills),
+                  String(p.deaths),
+                  `${p.accuracy.toFixed(1)}% (${p.shotsHit}/${p.shotsFired})`,
+                  String(p.damageDealt),
+                  String(p.score),
+                ];
+    const scoreColIdx = isScrambleBalloon ? 4 : (isKingHunt || isBossB29) ? 3 : isDeathmatch ? 7 : isCustomMode ? 5 : 8;
     cells.forEach((text, cIdx) => {
       const td = document.createElement('td');
       td.textContent = text;
@@ -301,7 +386,7 @@ function renderMatchResultOverlay(match) {
         badge.textContent = 'MVP';
         td.appendChild(badge);
       }
-      if (!isKingHunt && !isBossB29 && cIdx === 2) td.style.color = teamColor;
+      if (!isKingHunt && !isBossB29 && !isDeathmatch && cIdx === 2) td.style.color = teamColor;
       if (cIdx === scoreColIdx) td.style.fontWeight = '700';
       tr.appendChild(td);
     });
@@ -320,15 +405,19 @@ let touchEnabled = !isSplit && !isSpectatorSingle && (params.get('touch') === '1
 if (touchEnabled) {
   primaryPlayerPane.simpleHud = true;
   renderer.setMaxPixelRatio(1.0);
+  renderer.setMobileQuality(true);
 }
 touchControls.setEnabled(touchEnabled);
+touchControls.setMenuCallback(() => togglePauseMenu(primaryPlayerPane.slotId));
 if (btnTouchPad) {
   btnTouchPad.style.display = isSplit || isSpectatorSingle ? 'none' : 'inline-block';
   btnTouchPad.textContent = touchEnabled ? 'Touch: ON' : 'Touch';
   btnTouchPad.addEventListener('click', () => {
     touchEnabled = !touchEnabled;
     touchControls.setEnabled(touchEnabled);
+touchControls.setMenuCallback(() => togglePauseMenu(primaryPlayerPane.slotId));
     renderer.setMaxPixelRatio(touchEnabled ? 1.0 : 2);
+    renderer.setMobileQuality(touchEnabled);
     if (touchEnabled && serverRules.allowSimpleHud !== false) {
       primaryPlayerPane.simpleHud = true;
     }
@@ -622,7 +711,7 @@ function cyclePaneTarget(pane) {
   const self = list.find((a) => a.id === pane.slotId);
   if (!self) return;
   const selfTeam = self.team || self.colorScheme || 'blue';
-  const isFfa = latestSnapshot?.mode?.id === 'king_hunt';
+  const isFfa = latestSnapshot?.mode?.id === 'king_hunt' || latestSnapshot?.mode?.id === 'deathmatch';
   const enemies = list
     .filter((ac) => ac.alive && ac.id !== self.id && (isFfa || (ac.team || ac.colorScheme) !== selfTeam))
     .sort((a, b) => a.id - b.id);
@@ -771,7 +860,7 @@ window.visualViewport?.addEventListener('scroll', syncViewportLayout);
 
 // Prevent mobile Chrome from turning play touches/drags into page scroll or address-bar reveals
 const preventPlayTouch = (e) => {
-  if (e.target?.closest?.('#mini-toolbar, #pane-controls-layer, #rotate-overlay, #audio-banner')) {
+  if (e.target?.closest?.('#mini-toolbar, #pane-controls-layer, #rotate-overlay, #audio-banner, #pause-menu-overlay, #result-overlay')) {
     return;
   }
   e.preventDefault();
@@ -793,6 +882,24 @@ const kbEdges = {
 
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return;
+  if (e.code === 'Escape') {
+    e.preventDefault();
+    togglePauseMenu(primaryPlayerPane.slotId);
+    return;
+  }
+  if (pauseMenuOpen) {
+    if (e.code === 'ArrowLeft' || e.code === 'ArrowUp' || e.code === 'KeyA' || e.code === 'KeyW') {
+      e.preventDefault();
+      movePauseMenu(-1);
+    } else if (e.code === 'ArrowRight' || e.code === 'ArrowDown' || e.code === 'KeyD' || e.code === 'KeyS') {
+      e.preventDefault();
+      movePauseMenu(1);
+    } else if (e.code === 'Enter' || e.code === 'Space') {
+      e.preventDefault();
+      confirmPauseMenu();
+    }
+    return;
+  }
   if (e.code === 'Tab' && spectatorPanes.length > 0) {
     e.preventDefault();
     cycleSpectatorTarget(spectatorPanes[0]);
@@ -836,16 +943,24 @@ function readBrowserGamepadForPane(pane, padIdx, pads) {
     lookX: dead(pad.axes[2] || 0, 0.1),
     lookY: -dead(pad.axes[3] || 0, 0.1),
     yaw: brake ? 0 : (rb ? 1 : 0) - (lb ? 1 : 0),
-    zoom: (pad.buttons[6]?.value || 0) > 0.25,
-    firePrimary: (pad.buttons[7]?.value || 0) > 0.25,
-    throttleStepUp: Boolean(pad.buttons[12]?.pressed || pad.buttons[1]?.pressed),
-    throttleStepDown: Boolean(pad.buttons[13]?.pressed || pad.buttons[0]?.pressed),
-    throttleHoldUp: Boolean(pad.buttons[12]?.pressed || pad.buttons[1]?.pressed),
-    throttleHoldDown: Boolean(pad.buttons[13]?.pressed || pad.buttons[0]?.pressed),
-    toggleView: Boolean(pad.buttons[11]?.pressed),
-    respawn: Boolean(pad.buttons[9]?.pressed),
-    toggleGear: Boolean(pad.buttons[15]?.pressed),
-    cycleTarget: Boolean(pad.buttons[14]?.pressed),
+    zoom: (pad.buttons[6]?.value || 0) > 0.25, // LT: aim / zoom
+    firePrimary: (pad.buttons[7]?.value || 0) > 0.25, // RT: selected weapon (currently MG)
+    fireGun: Boolean(pad.buttons[2]?.pressed), // X: dedicated machine gun
+    deployCountermeasure: Boolean(pad.buttons[1]?.pressed), // B: chaff / flare (reserved)
+    throttleStepUp: Boolean(pad.buttons[3]?.pressed), // Y: throttle up
+    throttleStepDown: Boolean(pad.buttons[0]?.pressed), // A: throttle down
+    throttleHoldUp: Boolean(pad.buttons[3]?.pressed),
+    throttleHoldDown: Boolean(pad.buttons[0]?.pressed),
+    toggleView: Boolean(pad.buttons[11]?.pressed), // R3: view toggle
+    toggleMenu: Boolean(pad.buttons[9]?.pressed), // Start (+): open Start menu
+    respawn: false,
+    toggleGear: Boolean(pad.buttons[13]?.pressed), // D-Pad Down: landing gear
+    cycleTarget: Boolean(pad.buttons[14]?.pressed), // D-Pad Left: target cycle
+    cycleWeapon: Boolean(pad.buttons[15]?.pressed), // D-Pad Right: weapon cycle (reserved)
+    menuLeft: Boolean(pad.buttons[14]?.pressed || pad.buttons[12]?.pressed),
+    menuRight: Boolean(pad.buttons[15]?.pressed || pad.buttons[13]?.pressed),
+    menuConfirm: Boolean(pad.buttons[0]?.pressed),
+    menuCancel: Boolean(pad.buttons[1]?.pressed),
     brake,
     assistEnabled: true,
   };
@@ -859,7 +974,7 @@ function sendFallbackInput(now) {
   lastInputSend = now;
 
   const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(Boolean) : [];
-  if (touchEnabled && primaryPlayerPane.role === 'player' && pads.length === 0) {
+  if (touchEnabled && primaryPlayerPane.role === 'player' && pads.length === 0 && !pauseMenuOpen) {
     const tIn = touchControls.consumeInput(primaryPlayerPane.slotId);
     if (tIn) {
       tIn.assistEnabled = true;
@@ -872,23 +987,59 @@ function sendFallbackInput(now) {
     if (bg) {
       const p = pane.prevBg;
       const viewEdge = bg.toggleView && !p.toggleView;
-      const respawnEdge = bg.respawn && !p.respawn;
+      const menuEdge = bg.toggleMenu && !p.toggleMenu;
+      const menuLeftEdge = bg.menuLeft && !p.menuLeft;
+      const menuRightEdge = bg.menuRight && !p.menuRight;
+      const menuConfirmEdge = bg.menuConfirm && !p.menuConfirm;
+      const menuCancelEdge = bg.menuCancel && !p.menuCancel;
       const gearEdge = bg.toggleGear && !p.toggleGear;
       const cycleTargetEdge = bg.cycleTarget && !p.cycleTarget;
+      const cycleWeaponEdge = bg.cycleWeapon && !p.cycleWeapon;
+      const cmEdge = bg.deployCountermeasure && !p.deployCountermeasure;
       const thrUpEdge = bg.throttleStepUp && !p.throttleStepUp;
       const thrDownEdge = bg.throttleStepDown && !p.throttleStepDown;
       pane.prevBg = {
         toggleView: bg.toggleView,
-        respawn: bg.respawn,
+        toggleMenu: bg.toggleMenu,
+        menuLeft: bg.menuLeft,
+        menuRight: bg.menuRight,
+        menuConfirm: bg.menuConfirm,
+        menuCancel: bg.menuCancel,
         toggleGear: bg.toggleGear,
         cycleTarget: bg.cycleTarget,
+        cycleWeapon: bg.cycleWeapon,
+        deployCountermeasure: bg.deployCountermeasure,
         throttleStepUp: bg.throttleStepUp,
         throttleStepDown: bg.throttleStepDown,
       };
+      if (menuEdge) {
+        togglePauseMenu(pane.slotId);
+        continue;
+      }
+      if (pauseMenuOpen) {
+        if (menuLeftEdge) movePauseMenu(-1);
+        else if (menuRightEdge) movePauseMenu(1);
+        else if (menuConfirmEdge) confirmPauseMenu();
+        else if (menuCancelEdge) closePauseMenu();
+        continue;
+      }
+      if (pauseMenuBlockFlightUntilRelease) {
+        if (!bg.throttleHoldDown && !bg.deployCountermeasure && !bg.toggleMenu) {
+          pauseMenuBlockFlightUntilRelease = false;
+        } else {
+          continue;
+        }
+      }
       bg.toggleView = viewEdge;
-      bg.respawn = respawnEdge;
+      bg.toggleMenu = false;
+      bg.menuLeft = false;
+      bg.menuRight = false;
+      bg.menuConfirm = false;
+      bg.menuCancel = false;
       bg.toggleGear = gearEdge;
       bg.cycleTarget = cycleTargetEdge;
+      bg.cycleWeapon = cycleWeaponEdge;
+      bg.deployCountermeasure = cmEdge;
       bg.throttleStepUp = thrUpEdge;
       bg.throttleStepDown = thrDownEdge;
       ws.send(JSON.stringify(bg));
@@ -906,7 +1057,7 @@ function sendFallbackInput(now) {
     kbEdges.toggleView || kbEdges.respawn || kbEdges.toggleGear || kbEdges.cycleTarget ||
     kbEdges.throttleStepUp || kbEdges.throttleStepDown;
 
-  if (kbActive && primaryPlayerPane.role === 'player') {
+  if (kbActive && primaryPlayerPane.role === 'player' && !pauseMenuOpen) {
     ws.send(JSON.stringify({
       type: 'input',
       playerId: primaryPlayerPane.slotId,
@@ -975,8 +1126,13 @@ function handleEvents(events) {
       audioList[0]?.playHit(true);
       if (evt.playerId === primaryPlayerPane.slotId) {
         if (evt.popped != null) {
+          const text = evt.remaining === 0
+            ? 'ALL BALLOONS CLEARED!'
+            : evt.remaining != null
+              ? `BALLOON POP! (${evt.popped}個 / 残${evt.remaining})`
+              : `BALLOON POP! (${evt.popped}個)`;
           modeToast = {
-            text: `BALLOON POP! (${evt.popped}個)`,
+            text,
             color: evt.team === 'low' ? '#ff6b4a' : '#ff9f43',
             timer: 1.6,
           };
@@ -1002,10 +1158,12 @@ function handleEvents(events) {
         : { text: 'B-29 編隊全滅！ MISSION CLEAR!', color: '#ffd24d', timer: 3.0 };
     } else if (evt.type === 'kingChanged') {
       audioList[0]?.playHit(true);
-      if (evt.kingId === primaryPlayerPane.slotId) {
-        modeToast = { text: '👑 あなたがキング！弾数無制限！', color: '#ffd24d', timer: 2.6 };
+      if (evt.kingId == null) {
+        modeToast = { text: '👑 ACE 空位（次の撃墜で獲得！）', color: '#ffd24d', timer: 2.2 };
+      } else if (evt.kingId === primaryPlayerPane.slotId) {
+        modeToast = { text: '👑 あなたが ACE！全快＆弾数無制限！', color: '#ffd24d', timer: 2.6 };
       } else {
-        modeToast = { text: `👑 NEW KING: ${evt.kingName || ''}`, color: '#ffe082', timer: 2.2 };
+        modeToast = { text: `👑 NEW ACE: ${evt.kingName || ''}`, color: '#ffe082', timer: 2.2 };
       }
     } else if (evt.type === 'landingGrade') {
       audioList[0]?.playHit(true);
@@ -1181,8 +1339,18 @@ function connect() {
       for (const pane of panes) {
         if (pane.role !== 'player') continue;
         const uiAct = msg.uiActions?.[pane.slotId];
-        if (uiAct?.toggleView) togglePaneView(pane);
-        if (uiAct?.cycleTarget) cyclePaneTarget(pane);
+        if (!uiAct) continue;
+        if (uiAct.toggleMenu) {
+          togglePauseMenu(pane.slotId);
+        } else if (pauseMenuOpen) {
+          if (uiAct.menuLeft) movePauseMenu(-1);
+          else if (uiAct.menuRight) movePauseMenu(1);
+          else if (uiAct.menuConfirm) confirmPauseMenu();
+          else if (uiAct.menuCancel) closePauseMenu();
+        } else {
+          if (uiAct.toggleView) togglePaneView(pane);
+          if (uiAct.cycleTarget) cyclePaneTarget(pane);
+        }
       }
       updateToolbarLabels();
     }
@@ -1190,7 +1358,7 @@ function connect() {
 
   ws.addEventListener('close', () => {
     pingMs = -1;
-    if (!isOfflineMode && !wasKicked) {
+    if (!isOfflineMode && !wasKicked && !exitingGame) {
       setTimeout(connect, 1000);
     }
   });

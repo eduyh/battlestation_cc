@@ -14,11 +14,11 @@ import { ModeManager } from './ModeManager.js';
 import { stepRtbAutopilot } from './RtbAutopilot.js';
 import { createWeaponsForType, stepProjectiles } from './WeaponSystem.js';
 
-export const MAX_SLOTS = 6;
+export const MAX_SLOTS = 8;
 const VALID_DOWNED_MODES = new Set(['parachute', 'rtb']);
 const VALID_DAMAGE_MODES = new Set(['part', 'uniform', 'smoke']);
 const VALID_AI_SKILLS = new Set(['rookie', 'normal', 'veteran', 'ace']);
-const VALID_AI_TACTICS = new Set(['auto', 'dogfight', 'bnz', 'aggressive', 'passive']);
+const VALID_AI_TACTICS = new Set(['auto', 'dogfight', 'bnz', 'aggressive', 'wingman', 'evasive', 'passive']);
 
 function emptyPartDamage() {
   return { engine: 0, tail: 0, wingLeft: 0, wingRight: 0, fuselage: 0 };
@@ -84,6 +84,8 @@ function createAircraftState(id, name, team, aircraftType, controller = 'human')
     flapStage: 0,
     flapPos: 0,
     braking: false,
+    hasAirbrake: Boolean(spec.hasAirbrake),
+    airbrake: false,
     onGround: false,
     onRunway: false,
     onWater: false,
@@ -269,6 +271,16 @@ export class WorldState {
         { team: 'red', type: 'fw190', ctrl: 'ai', name: 'RED-2' },
         { team: 'red', type: 'shinden', ctrl: 'ai', name: 'RED-3' },
       ],
+      '4v4': [
+        { team: 'blue', type: 'mustang', ctrl: 'human', name: 'BLUE-1' },
+        { team: 'blue', type: 'spitfire', ctrl: 'ai', name: 'BLUE-2' },
+        { team: 'blue', type: 'p38', ctrl: 'ai', name: 'BLUE-3' },
+        { team: 'blue', type: 'shinden', ctrl: 'ai', name: 'BLUE-4' },
+        { team: 'red', type: 'zero', ctrl: 'human', name: 'RED-1' },
+        { team: 'red', type: 'fw190', ctrl: 'ai', name: 'RED-2' },
+        { team: 'red', type: 'me263', ctrl: 'ai', name: 'RED-3' },
+        { team: 'red', type: 'savoia', ctrl: 'ai', name: 'RED-4' },
+      ],
     };
     const list = configs[presetName] || configs['1v1'];
     this.aircraft = list.map((c) => {
@@ -387,6 +399,8 @@ export class WorldState {
     const spec = getAircraftSpec(typeId);
     ac.aircraftType = spec.id;
     ac.maxHp = spec.maxHp;
+    ac.hasAirbrake = Boolean(spec.hasAirbrake);
+    ac.airbrake = false;
     ac.weapons = createWeaponsForType(spec.id);
     this.resetAircraft(ac);
     this.emitEvent({ type: 'aircraftChanged', playerId, aircraftType: spec.id });
@@ -502,6 +516,7 @@ export class WorldState {
     ac.redout = 0;
     ac.climbRate = 0;
     ac.braking = false;
+    ac.airbrake = false;
     ac.repairing = false;
     ac.firing = false;
     ac.onWater = false;
@@ -525,7 +540,7 @@ export class WorldState {
     for (const w of ac.weapons) w.reset();
 
     const modeId = this.rules?.gameMode || 'dogfight';
-    const isCourseMode = modeId === 'balloon' || modeId === 'balloon_low' || modeId === 'king_hunt' || modeId === 'boss_b29' || modeId === 'landing_challenge';
+    const isCourseMode = modeId === 'deathmatch' || modeId === 'balloon' || modeId === 'balloon_low' || modeId === 'king_hunt' || modeId === 'boss_b29' || modeId === 'landing_challenge';
     const acIdx = Math.max(0, this.aircraft.indexOf(ac));
     const neutralAirfields = ['airfield_north', 'airfield_east', 'airfield_south', 'airfield_west'];
     const neutralSeaplanes = ['seaplane_north', 'seaplane_east', 'seaplane_south', 'seaplane_west'];
@@ -614,7 +629,7 @@ export class WorldState {
         ac.quat = Quat.fromAxisAngle({ x: 0, y: 1, z: 0 }, headingRad);
         ac.vel = Vec3.create(fx * airSpeed, 0, fz * airSpeed);
         ac.agl = 380;
-      } else if (modeId === 'king_hunt') {
+      } else if (modeId === 'king_hunt' || modeId === 'deathmatch') {
         const totalAc = Math.max(1, this.aircraft.length);
         const ang = (acIdx / totalAc) * Math.PI * 2;
         const r = 1600;
@@ -732,7 +747,7 @@ export class WorldState {
       const dy = other.pos.y - ac.pos.y;
       const dz = other.pos.z - ac.pos.z;
       const dist = Math.hypot(dx, dy, dz);
-      if (dist < 40 || dist > 750) continue;
+      if (dist < 40 || dist > 600) continue;
       const tHit = clamp(dist / muzzleSpd, 0, 1.8);
       const leadWorld = {
         x: other.pos.x + (other.vel.x - ac.vel.x * 0.25) * tHit,
@@ -745,8 +760,9 @@ export class WorldState {
       const ang = Math.acos(clamp(-leadLocal.z, -1, 1));
       if (ang < bestAng) {
         bestAng = ang;
+        const distFactor = dist <= 400 ? 1 : (600 - dist) / 200;
         best = {
-          strength: clamp(1 - ang / maxCone, 0, 1),
+          strength: clamp(1 - ang / maxCone, 0, 1) * distFactor,
           leadLocal,
         };
       }
@@ -758,7 +774,7 @@ export class WorldState {
         const dy = b.pos.y - ac.pos.y;
         const dz = b.pos.z - ac.pos.z;
         const dist = Math.hypot(dx, dy, dz);
-        if (dist >= 40 && dist <= 950) {
+        if (dist >= 40 && dist <= 720) {
           const tHit = clamp(dist / muzzleSpd, 0, 1.8);
           const leadWorld = {
             x: b.pos.x + (b.vel.x - ac.vel.x * 0.25) * tHit,
@@ -771,8 +787,9 @@ export class WorldState {
             const ang = Math.acos(clamp(-leadLocal.z, -1, 1));
             if (ang < bestAng) {
               bestAng = ang;
+              const distFactor = dist <= 550 ? 1 : (720 - dist) / 170;
               best = {
-                strength: clamp(1 - ang / maxCone, 0, 1),
+                strength: clamp(1 - ang / maxCone, 0, 1) * distFactor,
                 leadLocal,
               };
             }
@@ -1039,7 +1056,7 @@ export class WorldState {
       for (const weapon of ac.weapons) {
         weapon.update(dt, ac, this);
       }
-      if (modeSpec.allowWeapons && input.firePrimary && ac.weapons[0]) {
+      if (modeSpec.allowWeapons && (input.firePrimary || input.fireGun) && ac.weapons[0]) {
         ac.weapons[0].tryFire(ac, this);
       }
       if (modeSpec.allowWeapons && input.fireSecondary && ac.weapons[1]) {
@@ -1162,6 +1179,8 @@ export class WorldState {
           flapStage: ac.flapStage,
           flapPos: r3(ac.flapPos),
           braking: ac.braking,
+          hasAirbrake: Boolean(ac.hasAirbrake),
+          airbrake: Boolean(ac.airbrake),
           onGround: ac.onGround,
           onRunway: ac.onRunway,
           onWater: Boolean(ac.onWater),

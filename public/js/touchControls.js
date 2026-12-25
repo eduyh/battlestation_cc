@@ -45,8 +45,10 @@ export class TouchControls {
     this.selfInfo = {
       onGround: false,
       hasWep: true,
+      hasAirbrake: false,
       gearPos: 0,
     };
+    this.onToggleMenu = null;
 
     this.stickPointerId = null;
     this.stickOrigin = { x: 0, y: 0 };
@@ -113,7 +115,9 @@ export class TouchControls {
     this.btnBrk = this._makeBtn('BRK', 'touch-pill');
     this.btnBrk.title = '地上ホイールブレーキ';
     this.btnView = this._makeBtn('VIEW', 'touch-pill');
-    pills.append(this.btnGear, this.btnBrk, this.btnView);
+    this.btnMenu = this._makeBtn('MENU', 'touch-pill');
+    this.btnMenu.title = 'メニュー（終了 / 脱出）';
+    pills.append(this.btnGear, this.btnBrk, this.btnView, this.btnMenu);
 
     const midRow = document.createElement('div');
     midRow.className = 'touch-mid-row';
@@ -294,6 +298,14 @@ export class TouchControls {
       e.preventDefault();
       this.state.toggleView = true;
     });
+    this.btnMenu.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      this.onToggleMenu?.();
+    });
+  }
+
+  setMenuCallback(fn) {
+    this.onToggleMenu = typeof fn === 'function' ? fn : null;
   }
 
   _renderThrottleVisual() {
@@ -348,6 +360,7 @@ export class TouchControls {
     const prevWep = this.selfInfo.hasWep;
     this.selfInfo.onGround = Boolean(self.onGround);
     this.selfInfo.hasWep = self.hasWep !== false;
+    this.selfInfo.hasAirbrake = Boolean(self.hasAirbrake);
     this.selfInfo.gearPos = self.gearPos ?? 0;
     this.selfInfo.isSeaplane = Boolean(self.isSeaplane);
     if (prevWep !== this.selfInfo.hasWep) this._renderThrottleVisual();
@@ -366,7 +379,15 @@ export class TouchControls {
           : (this.selfInfo.gearPos > 0.5 ? 'GEAR DN' : 'GEAR');
     }
     if (this.btnBrk) {
-      this.btnBrk.style.opacity = this.selfInfo.onGround || this.selfInfo.gearPos > 0.5 ? '1' : '0.45';
+      if (!this.selfInfo.onGround && this.selfInfo.hasAirbrake) {
+        this.btnBrk.textContent = 'AIRBRK';
+        this.btnBrk.title = 'エアブレーキ（Me 263）';
+        this.btnBrk.style.opacity = '1';
+      } else {
+        this.btnBrk.textContent = 'BRK';
+        this.btnBrk.title = '地上ホイールブレーキ';
+        this.btnBrk.style.opacity = this.selfInfo.onGround || this.selfInfo.gearPos > 0.5 ? '1' : '0.45';
+      }
     }
   }
 

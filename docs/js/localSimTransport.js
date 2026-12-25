@@ -14,16 +14,24 @@ function emptyInput() {
     lookX: 0,
     lookY: 0,
     firePrimary: false,
+    fireGun: false,
     fireSecondary: false,
     zoom: false,
     throttleStepUp: false,
     throttleStepDown: false,
     throttleHoldUp: false,
     throttleHoldDown: false,
+    deployCountermeasure: false,
     toggleView: false,
+    toggleMenu: false,
+    menuLeft: false,
+    menuRight: false,
+    menuConfirm: false,
+    menuCancel: false,
     respawn: false,
     toggleGear: false,
     cycleTarget: false,
+    cycleWeapon: false,
     brake: false,
     assistEnabled: true,
   };
@@ -176,6 +184,7 @@ export class LocalSimTransport {
           lookX: clamp1(msg.lookX),
           lookY: clamp1(msg.lookY),
           firePrimary: Boolean(msg.firePrimary),
+          fireGun: Boolean(msg.fireGun),
           fireSecondary: Boolean(msg.fireSecondary),
           zoom: Boolean(msg.zoom),
           throttleHoldUp: Boolean(msg.throttleHoldUp),
@@ -192,9 +201,16 @@ export class LocalSimTransport {
         const prevEdge = this.pendingEdges.get(sid) || {};
         this.pendingEdges.set(sid, {
           toggleView: Boolean(prevEdge.toggleView || msg.toggleView),
+          toggleMenu: Boolean(prevEdge.toggleMenu || msg.toggleMenu),
+          menuLeft: Boolean(prevEdge.menuLeft || msg.menuLeft),
+          menuRight: Boolean(prevEdge.menuRight || msg.menuRight),
+          menuConfirm: Boolean(prevEdge.menuConfirm || msg.menuConfirm),
+          menuCancel: Boolean(prevEdge.menuCancel || msg.menuCancel),
           respawn: Boolean(prevEdge.respawn || msg.respawn),
           toggleGear: Boolean(prevEdge.toggleGear || msg.toggleGear),
           cycleTarget: Boolean(prevEdge.cycleTarget || msg.cycleTarget),
+          cycleWeapon: Boolean(prevEdge.cycleWeapon || msg.cycleWeapon),
+          deployCountermeasure: Boolean(prevEdge.deployCountermeasure || msg.deployCountermeasure),
           throttleStepUp: Boolean(prevEdge.throttleStepUp || msg.throttleStepUp),
           throttleStepDown: Boolean(prevEdge.throttleStepDown || msg.throttleStepDown),
         });
@@ -302,9 +318,24 @@ export class LocalSimTransport {
           inputs[ac.id] = merged;
         }
 
-        if (!pendingUiActions[ac.id]) pendingUiActions[ac.id] = { toggleView: false, cycleTarget: false };
+        if (!pendingUiActions[ac.id]) {
+          pendingUiActions[ac.id] = {
+            toggleView: false,
+            cycleTarget: false,
+            toggleMenu: false,
+            menuLeft: false,
+            menuRight: false,
+            menuConfirm: false,
+            menuCancel: false,
+          };
+        }
         if (inputs[ac.id].toggleView) pendingUiActions[ac.id].toggleView = true;
         if (inputs[ac.id].cycleTarget) pendingUiActions[ac.id].cycleTarget = true;
+        if (merged.toggleMenu || inputs[ac.id].toggleMenu) pendingUiActions[ac.id].toggleMenu = true;
+        if (merged.menuLeft || inputs[ac.id].menuLeft) pendingUiActions[ac.id].menuLeft = true;
+        if (merged.menuRight || inputs[ac.id].menuRight) pendingUiActions[ac.id].menuRight = true;
+        if (merged.menuConfirm || inputs[ac.id].menuConfirm) pendingUiActions[ac.id].menuConfirm = true;
+        if (merged.menuCancel || inputs[ac.id].menuCancel) pendingUiActions[ac.id].menuCancel = true;
       }
 
       this.world.step(SIM_DT, inputs);

@@ -41,6 +41,7 @@
         <option value="zero">A6M Zero（535km/h / 20mm×2+7.7mm×2 / WEP無）</option>
         <option value="spitfire">Spitfire Mk.IX（650km/h / 20mm×2+7.7mm×4 / WEP有）</option>
         <option value="fw190">Fw 190A-8（680km/h / 20mm×4 / WEP有）</option>
+        <option value="bf109">Bf 109 K-4（710km/h / 20mm×1+13mm×2 / WEP有）</option>
         <option value="mustang">P-51D Mustang（700km/h / 12.7mm×6 / WEP有）</option>
         <option value="me263">Me 263 V1（1000km/h / 30mm×2 / WEP有）</option>
         <option value="shinden">J7W1 震電（765km/h / 30mm×4 / WEP有）</option>
@@ -56,6 +57,18 @@
     </div>
 
     <button id="audio-banner">クリックしてエンジン音・効果音を有効化</button>
+
+    <div id="pause-menu-overlay" class="hidden">
+      <div class="pause-menu-card">
+        <div id="pause-menu-title" class="pause-menu-title">MENU</div>
+        <div class="pause-menu-actions">
+          <button type="button" class="btn btn-p2 pause-menu-btn" data-menu-idx="0" id="btn-menu-exit">ゲーム終了</button>
+          <button type="button" class="btn btn-accent pause-menu-btn" data-menu-idx="1" id="btn-menu-respawn">脱出（リスポーン）</button>
+          <button type="button" class="btn pause-menu-btn" data-menu-idx="2" id="btn-menu-cancel">キャンセル</button>
+        </div>
+        <div class="muted pause-menu-hint">十字キー / 矢印キーで選択・A / Enter で決定・B / Start / Esc でキャンセル</div>
+      </div>
+    </div>
 
     <div id="result-overlay" class="hidden">
       <div class="result-card">

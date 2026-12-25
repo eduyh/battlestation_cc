@@ -8,7 +8,7 @@ import { loadConfig, sanitizeConfig, saveConfig } from '../server/config.js';
 import { LocalSimTransport } from '../docs/js/localSimTransport.js';
 import { createGameServer } from '../server/index.js';
 import { InputManager } from '../server/input/InputManager.js';
-import { computeAiInput, selectBestTarget } from '../server/sim/AiPilot.js';
+import { computeAiInput, selectBestTarget, selectWingmanLeader } from '../server/sim/AiPilot.js';
 import { SIM_DT } from '../server/sim/constants.js';
 import { Quat } from '../server/sim/math.js';
 import { WorldState } from '../server/sim/WorldState.js';
@@ -268,8 +268,8 @@ test('AI vs AI dogfight stays numerically stable, fires, scores hits, and achiev
   assert.ok(kills >= 1, `Expected at least one kill within 90s demo, got ${kills}`);
 });
 
-test('all 9 aircraft variants fly and fire, with Zero turning sharper than heavier Fw190', () => {
-  const variants = ['mustang', 'zero', 'spitfire', 'fw190', 'p38', 'shinden', 'savoia', 'curtiss', 'me263'];
+test('all 10 aircraft variants fly and fire, with Zero turning sharper than heavier Fw190 and Bf109 K-4 differentiated from Fw190', () => {
+  const variants = ['mustang', 'zero', 'spitfire', 'fw190', 'bf109', 'p38', 'shinden', 'savoia', 'curtiss', 'me263'];
   for (const v of variants) {
     const w = new WorldState();
     assert.equal(w.setAircraftType(1, v), true);
@@ -279,6 +279,14 @@ test('all 9 aircraft variants fly and fire, with Zero turning sharper than heavi
     assert.ok(w.projectiles.length >= 2, `${v} should fire nose/wing guns`);
     assert.ok(Number.isFinite(ac.airspeed) && ac.alive, `${v} should fly stably`);
   }
+
+  // Bf 109 K-4 vs Fw 190A-8 differentiation: lighter & higher P/W vs heavier high-roll/HP
+  const fwSpec = AIRCRAFT_TYPES.fw190;
+  const bfSpec = AIRCRAFT_TYPES.bf109;
+  assert.ok(bfSpec.mass < fwSpec.mass, 'Bf 109 K-4 should be lighter than Fw 190A-8');
+  assert.ok(bfSpec.maxPower / bfSpec.mass > fwSpec.maxPower / fwSpec.mass, 'Bf 109 K-4 should have higher power-to-weight than Fw 190A-8');
+  assert.ok(fwSpec.rollAuthority > bfSpec.rollAuthority, 'Fw 190A-8 should roll faster than Bf 109 K-4');
+  assert.ok(fwSpec.maxHp > bfSpec.maxHp, 'Fw 190A-8 should have more HP than Bf 109 K-4');
 
   // Compare pitch rate response between Zero (light/agile) and Fw190 (heavy)
   const wZero = new WorldState();
@@ -592,17 +600,17 @@ test('WebSocket split hello registers multiple player slots and spectator panes'
   }
 });
 
-test('all 9 aircraft define distinct propeller and canopy visual profiles', () => {
+test('all 10 aircraft define distinct propeller and canopy visual profiles', () => {
   const list = Object.values(AIRCRAFT_TYPES);
-  assert.equal(list.length, 9);
+  assert.equal(list.length, 10);
   const radii = new Set(list.map((a) => a.visual.propRadius));
   const chords = new Set(list.map((a) => a.visual.bladeChordScale));
   const spinners = new Set(list.map((a) => a.visual.spinnerStyle));
   const canopies = new Set(list.map((a) => a.visual.canopyStyle));
-  assert.equal(radii.size, 9, 'each aircraft should have a distinct propRadius');
-  assert.equal(chords.size, 9, 'each aircraft should have a distinct bladeChordScale');
-  assert.equal(spinners.size, 9, 'each aircraft should have a distinct spinnerStyle');
-  assert.equal(canopies.size, 9, 'each aircraft should have a distinct canopyStyle');
+  assert.equal(radii.size, 10, 'each aircraft should have a distinct propRadius');
+  assert.equal(chords.size, 10, 'each aircraft should have a distinct bladeChordScale');
+  assert.equal(spinners.size, 10, 'each aircraft should have a distinct spinnerStyle');
+  assert.equal(canopies.size, 10, 'each aircraft should have a distinct canopyStyle');
 });
 
 test('config.js load/save/sanitize round-trips cleanly using temp file', () => {
@@ -947,7 +955,7 @@ test('LocalSimTransport runs in-browser style solo sim and emits state snapshots
   }
 });
 
-test('all 9 aircraft define reference speeds and strong ground braking stops fast on runway', () => {
+test('all 10 aircraft define reference speeds and strong ground braking stops fast on runway', () => {
   for (const spec of Object.values(AIRCRAFT_TYPES)) {
     assert.ok(spec.vStallLandKmh > 0 && spec.vStallLandKmh < spec.vLandKmh, `${spec.id} stall < land`);
     assert.ok(spec.vLandKmh < spec.vTakeoffKmh, `${spec.id} land < takeoff`);
@@ -1068,12 +1076,20 @@ test('Savoia S.21 and Curtiss R3C-0 spawn on open-water zones, take off, land sa
   runTicks(wFire, 12, () => ({ 1: { firePrimary: true }, 2: {} }));
   assert.ok(ammoBefore - sf.weapons[0].ammo >= 6, `Expected twin nose guns to fire multiple pairs, used ${ammoBefore - sf.weapons[0].ammo}`);
 
-  // 4. Clean AI water takeoff for both seaplanes
-  for (let i = 0; i < 60 * 30; i++) {
+  // 4. Clean AI water takeoff & smooth climbout without stall-porpoising for both seaplanes
+  let sStallTicks = 0;
+  let cStallTicks = 0;
+  let sMinSpeedHigh = Infinity;
+  let cMinSpeedHigh = Infinity;
+  for (let i = 0; i < 60 * 60; i++) {
     w.step(SIM_DT, {
       1: computeAiInput(s, c, w, SIM_DT),
       2: computeAiInput(c, s, w, SIM_DT),
     });
+    if (!s.onGround && s.stallFactor > 0.05) sStallTicks++;
+    if (!c.onGround && c.stallFactor > 0.05) cStallTicks++;
+    if (s.pos.y > 200) sMinSpeedHigh = Math.min(sMinSpeedHigh, s.airspeed);
+    if (c.pos.y > 200) cMinSpeedHigh = Math.min(cMinSpeedHigh, c.airspeed);
   }
   assert.equal(s.alive, true, 'Savoia should survive AI water takeoff');
   assert.equal(c.alive, true, 'Curtiss should survive AI water takeoff');
@@ -1081,6 +1097,12 @@ test('Savoia S.21 and Curtiss R3C-0 spawn on open-water zones, take off, land sa
   assert.equal(c.onGround, false, 'Curtiss should be airborne after takeoff');
   assert.equal(s.onWater, false);
   assert.equal(c.onWater, false);
+  assert.ok(s.pos.y > 260, `Savoia should climb smoothly above 260m, got ${s.pos.y.toFixed(1)}m`);
+  assert.ok(c.pos.y > 260, `Curtiss should climb smoothly above 260m, got ${c.pos.y.toFixed(1)}m`);
+  assert.equal(sStallTicks, 0, `Savoia AI should not stall-porpoise, got ${sStallTicks} stall ticks`);
+  assert.equal(cStallTicks, 0, `Curtiss AI should not stall-porpoise, got ${cStallTicks} stall ticks`);
+  assert.ok(sMinSpeedHigh * 3.6 >= 140, `Savoia speed above 200m should stay >= 140 km/h, got ${(sMinSpeedHigh * 3.6).toFixed(1)}`);
+  assert.ok(cMinSpeedHigh * 3.6 >= 140, `Curtiss speed above 200m should stay >= 140 km/h, got ${(cMinSpeedHigh * 3.6).toFixed(1)}`);
 
   // 5. Authentic 1920s speed envelope: slower than WW2 Mustang at MIL
   const wSp = new WorldState();
@@ -1239,7 +1261,7 @@ test('Test Flight mode (preset: test) spawns non-hostile target drone and suppor
 test('aircraft dropdown labels follow exact format across shared, public, and docs', () => {
   const formatRe = /^[^（）]+（\d+km\/h \/ [^（）]+ \/ WEP(有|無)）$/;
   const specs = Object.values(AIRCRAFT_TYPES);
-  assert.equal(specs.length, 9);
+  assert.equal(specs.length, 10);
 
   for (const spec of specs) {
     const label = getAircraftDropdownLabel(spec);
@@ -1275,6 +1297,7 @@ test('aircraft dropdown labels follow exact format across shared, public, and do
   for (const rel of ['public/index.html', 'docs/index.html']) {
     const html = readRel(rel);
     assert.deepEqual(extractArrayOptions(html), expected, `${rel} AIRCRAFT_OPTIONS mismatch`);
+    assert.match(html, /fillAircraftSelect\(qAcEls\[3\],\s*true,\s*'bf109'\);/, `${rel} Quick Launch slot 4 should default to bf109`);
   }
   for (const rel of ['public/game.html', 'docs/game.html']) {
     const html = readRel(rel);
@@ -1760,30 +1783,44 @@ test('enableLargeHitbox, enableBulletMagnetism, enableLowHp, and Assist sticky a
   const lowHpDmg = runDmg(true);
   assert.ok(lowHpDmg > baseDmg * 1.4 && lowHpDmg < baseDmg * 1.5, `Expected 1.45x damage (${lowHpDmg} vs ${baseDmg})`);
 
-  // 3. Soft bullet magnetism bends human shots toward target, NOT when disabled or AI
-  const measureBulletX = (enableBulletMagnetism, controller) => {
-    const w = new WorldState({ rules: { enableBulletMagnetism } });
-    const shooter = w.getAircraft(1);
-    const target = w.getAircraft(2);
-    shooter.controller = controller;
-    shooter.pos = { x: 0, y: 900, z: 0 };
-    shooter.vel = { x: 0, y: 0, z: -100 };
-    shooter.quat = Quat.identity();
-    // Place target 2.5 deg to the right at 250m (~10.9m right)
-    target.pos = { x: 10.9, y: 900, z: -250 };
-    target.vel = { x: 0, y: 0, z: -100 };
-    target.quat = Quat.identity();
-    w.step(SIM_DT, { 1: { firePrimary: true }, 2: {} });
-    const avgVx = w.projectiles.reduce((sum, p) => sum + p.vel.x, 0) / Math.max(1, w.projectiles.length);
-    return avgVx;
+  // 3. Soft bullet magnetism bends human shots toward target with 400m-600m taper, NOT when disabled, AI, or >600m
+  const measureBulletX = (enableBulletMagnetism, controller, dist = 250) => {
+    const origRandom = Math.random;
+    Math.random = () => 0.5;
+    try {
+      const w = new WorldState({ rules: { enableBulletMagnetism } });
+      const shooter = w.getAircraft(1);
+      const target = w.getAircraft(2);
+      shooter.controller = controller;
+      shooter.pos = { x: 0, y: 900, z: 0 };
+      shooter.vel = { x: 0, y: 0, z: -100 };
+      shooter.quat = Quat.identity();
+      // Place target 2.5 deg to the right at `dist`
+      target.pos = { x: Math.tan((2.5 * Math.PI) / 180) * dist, y: 900, z: -dist };
+      target.vel = { x: 0, y: 0, z: -100 };
+      target.quat = Quat.identity();
+      w.step(SIM_DT, { 1: { firePrimary: true }, 2: {} });
+      return w.projectiles.reduce((sum, p) => sum + p.vel.x, 0) / Math.max(1, w.projectiles.length);
+    } finally {
+      Math.random = origRandom;
+    }
   };
-  const magHuman = measureBulletX(true, 'human');
-  const noMagHuman = measureBulletX(false, 'human');
-  const magAi = measureBulletX(true, 'ai');
-  assert.ok(magHuman > noMagHuman + 8, `Expected magnetism to bend shot right (${magHuman.toFixed(1)} vs ${noMagHuman.toFixed(1)})`);
-  assert.ok(magAi < magHuman - 5, `Expected AI shot NOT to use human magnetism (${magAi.toFixed(1)} vs ${magHuman.toFixed(1)})`);
+  const magHuman250 = measureBulletX(true, 'human', 250);
+  const noMagHuman250 = measureBulletX(false, 'human', 250);
+  const magAi250 = measureBulletX(true, 'ai', 250);
+  assert.ok(magHuman250 > noMagHuman250 + 8, `Expected magnetism to bend shot right at 250m (${magHuman250.toFixed(1)} vs ${noMagHuman250.toFixed(1)})`);
+  assert.ok(magAi250 < magHuman250 - 5, `Expected AI shot NOT to use human magnetism (${magAi250.toFixed(1)} vs ${magHuman250.toFixed(1)})`);
 
-  // 4. Sticky aim is controlled independently by enableStickyAim (even when allowAssist=false)
+  const magHuman500 = measureBulletX(true, 'human', 500);
+  const noMagHuman500 = measureBulletX(false, 'human', 500);
+  const magHuman650 = measureBulletX(true, 'human', 650);
+  const noMagHuman650 = measureBulletX(false, 'human', 650);
+  const bend250 = magHuman250 - noMagHuman250;
+  const bend500 = magHuman500 - noMagHuman500;
+  assert.ok(bend500 > 2 && bend500 < bend250 * 0.75, `Expected tapered magnetism at 500m (${bend500.toFixed(2)} vs 250m ${bend250.toFixed(2)})`);
+  assert.ok(Math.abs(magHuman650 - noMagHuman650) < 0.01, `Expected zero magnetism beyond 600m (${magHuman650.toFixed(3)} vs ${noMagHuman650.toFixed(3)})`);
+
+  // 4. Sticky aim is controlled independently by enableStickyAim (even when allowAssist=false) and tapers 400m-600m
   const measureElevator = (enableStickyAim) => {
     const w = new WorldState({ rules: { allowAssist: false, enableStickyAim } });
     const shooter = w.getAircraft(1);
@@ -1799,6 +1836,24 @@ test('enableLargeHitbox, enableBulletMagnetism, enableLowHp, and Assist sticky a
   const elWithSticky = measureElevator(true);
   const elNoSticky = measureElevator(false);
   assert.ok(elWithSticky < elNoSticky * 0.85, `Expected enableStickyAim to damp pitch deflection independently (${elWithSticky.toFixed(3)} vs ${elNoSticky.toFixed(3)})`);
+
+  const stickyAtDist = (dist) => {
+    const w = new WorldState({ rules: { enableStickyAim: true } });
+    const shooter = w.getAircraft(1);
+    const target = w.getAircraft(2);
+    shooter.pos = { x: 0, y: 900, z: 0 };
+    shooter.vel = { x: 0, y: 0, z: -120 };
+    shooter.quat = Quat.identity();
+    target.pos = { x: 2, y: 902, z: -dist };
+    target.vel = { x: 0, y: 0, z: -120 };
+    return w._computeStickyAim(shooter, {});
+  };
+  const sticky250 = stickyAtDist(250);
+  const sticky500 = stickyAtDist(500);
+  const sticky650 = stickyAtDist(650);
+  assert.ok(sticky250 && sticky250.strength > 0.85, `Expected strong sticky aim at 250m (${sticky250?.strength})`);
+  assert.ok(sticky500 && sticky500.strength > 0.35 && sticky500.strength < sticky250.strength * 0.65, `Expected tapered sticky aim at 500m (${sticky500?.strength} vs ${sticky250?.strength})`);
+  assert.equal(sticky650, null, 'Expected sticky aim to be null beyond 600m');
 
   // 5. Infinite ammo keeps gun ammo full while firing
   const wInf = new WorldState({ rules: { enableInfiniteAmmo: true } });
@@ -2049,17 +2104,16 @@ test('cycleTarget latches and consumes cleanly in InputManager and LocalSimTrans
   }
 });
 
-test('game mode 1 (balloon): 20 shared scramble balloons, gun & ram pop respawn replacement, PvP off, timer ranks by count', () => {
-  const w = new WorldState({ startMode: 'air', rules: { gameMode: 'balloon', matchTimeSec: 2 } });
+test('game mode 1 (balloon): 20 fixed scramble balloons, no respawn, PvP off, balloons_cleared end & draw handling', () => {
+  const w = new WorldState({ startMode: 'air', rules: { gameMode: 'balloon', matchTimeSec: 180 } });
   const p1 = w.getAircraft(1);
   const p2 = w.getAircraft(2);
   assert.equal(w.modeManager.balloons.length, 20);
   assert.ok(w.modeManager.balloons.every((b) => b.alive && b.team === 'scramble' && b.r === 17));
   assert.ok(w.modeManager.balloons.every((b) => !getRunwaySurfaceAt(b.pos.x, b.pos.z)));
 
-  // 1. Shoot balloon #0 -> popped count increments and replacement immediately spawns (keeps 20 active)
+  // 1. Shoot balloon #0 -> popped count increments, balloon stays dead (no respawn), remaining = 19
   const b0 = w.modeManager.balloons[0];
-  const oldId0 = b0.id;
   w.spawnProjectile({
     kind: 'bullet',
     ownerId: p1.id,
@@ -2077,10 +2131,15 @@ test('game mode 1 (balloon): 20 shared scramble balloons, gun & ram pop respawn 
   const pop0 = snap.events.find((e) => e.type === 'balloonPop' && e.method === 'gun');
   assert.ok(pop0, 'expected gun balloonPop event');
   assert.equal(pop0.popped, 1);
+  assert.equal(pop0.remaining, 19);
+  assert.equal(pop0.total, 20);
   assert.equal(snap.mode.players[1].popped, 1);
   assert.equal(snap.mode.players[1].score, 1);
+  assert.equal(snap.mode.balloonsRemaining, 19);
+  assert.equal(snap.mode.balloonsTotal, 20);
   assert.equal(w.modeManager.balloons.length, 20);
-  assert.ok(w.modeManager.balloons[0].id !== oldId0, 'popped balloon slot should immediately respawn a new balloon');
+  assert.equal(w.modeManager.balloons[0].alive, false, 'popped balloon must NOT respawn');
+  assert.equal(w.modeManager.balloons.filter((b) => b.alive).length, 19);
 
   // 2. PvP damage is disabled in balloon mode
   const hpBefore = p2.hp;
@@ -2099,41 +2158,64 @@ test('game mode 1 (balloon): 20 shared scramble balloons, gun & ram pop respawn 
   w.step(SIM_DT, { 1: {}, 2: {} });
   assert.equal(p2.hp, hpBefore, 'PvP damage must be disabled in balloon mode');
 
-  // 3. Ram two more balloons (P1 gets 2 more = 3 total, P2 gets 1 = 1 total)
-  for (let i = 0; i < 2; i++) {
+  // 3. Ram remaining 19 balloons: P1 pops 11 more (total 12), P2 pops 8 (total 8) -> all cleared ends match!
+  for (let i = 1; i <= 11; i++) {
     const b = w.modeManager.balloons[i];
-    const oldId = b.id;
     p1.pos = { ...b.pos };
     p1.vel = { x: 100, y: 0, z: 0 };
     w.modeManager.step(SIM_DT);
-    assert.ok(w.modeManager.balloons[i].id !== oldId);
+    assert.equal(b.alive, false);
   }
-  const bP2 = w.modeManager.balloons[5];
-  p2.pos = { ...bP2.pos };
-  p2.vel = { x: 100, y: 0, z: 0 };
-  w.modeManager.step(SIM_DT);
-  assert.equal(w.modeManager.balloons.length, 20);
+  for (let i = 12; i < 20; i++) {
+    const b = w.modeManager.balloons[i];
+    p2.pos = { ...b.pos };
+    p2.vel = { x: 100, y: 0, z: 0 };
+    w.modeManager.step(SIM_DT);
+    assert.equal(b.alive, false);
+  }
+  assert.equal(w.modeManager.balloons.filter((b) => b.alive).length, 0);
 
-  // 4. Time expires -> ranks strictly by popped count
-  w.matchElapsed = 2.1;
   w.step(SIM_DT, { 1: {}, 2: {} });
   snap = w.consumeSnapshot();
   assert.equal(snap.match.ended, true);
-  assert.equal(snap.match.result.endReason, 'time');
+  assert.equal(snap.match.result.endReason, 'balloons_cleared');
+  assert.equal(snap.match.result.winner, p1.name);
   assert.equal(snap.match.result.mvpId, p1.id);
-  assert.equal(snap.match.result.players[0].popped, 3);
-  assert.equal(snap.match.result.players[0].modeStatText, '3個');
-  assert.equal(snap.match.result.players[1].popped, 1);
+  assert.equal(snap.match.result.players[0].popped, 12);
+  assert.equal(snap.match.result.players[0].modeStatText, '12個');
+  assert.equal(snap.match.result.players[1].popped, 8);
+  assert.equal(snap.mode.balloonsRemaining, 0);
 
-  // 5. Reset restores clean state with 20 active balloons
+  // 4. Reset restores all 20 balloons to alive: true
   w.resetMatch();
   const resetSnap = w.consumeSnapshot();
   assert.equal(resetSnap.match.ended, false);
   assert.equal(resetSnap.mode.players[1].popped, 0);
   assert.equal(resetSnap.mode.balloons.length, 20);
+  assert.ok(w.modeManager.balloons.every((b) => b.alive));
+  assert.equal(resetSnap.mode.balloonsRemaining, 20);
+
+  // 5. 10-10 tie produces winner === 'DRAW'
+  for (let i = 0; i < 10; i++) {
+    const b = w.modeManager.balloons[i];
+    p1.pos = { ...b.pos };
+    p1.vel = { x: 100, y: 0, z: 0 };
+    w.modeManager.step(SIM_DT);
+  }
+  for (let i = 10; i < 20; i++) {
+    const b = w.modeManager.balloons[i];
+    p2.pos = { ...b.pos };
+    p2.vel = { x: 100, y: 0, z: 0 };
+    w.modeManager.step(SIM_DT);
+  }
+  w.step(SIM_DT, { 1: {}, 2: {} });
+  const tieSnap = w.consumeSnapshot();
+  assert.equal(tieSnap.match.ended, true);
+  assert.equal(tieSnap.match.result.endReason, 'balloons_cleared');
+  assert.equal(tieSnap.match.result.winner, 'DRAW');
 });
 
-test('game mode 2 (king_hunt): gold king, infinite ammo for king only, FFA non-king PvP damage, crown transfer on parachute & RTB, hold-time ranking', () => {
+test('game mode 2 (king_hunt / ACE HUNT): vacant start, first-kill ACE, infinite ammo for ACE only, FFA damage, parachute/RTB transfer, self-crash vacancy, hold-time ranking', () => {
   const w = new WorldState({ startMode: 'air', rules: { gameMode: 'king_hunt', matchTimeSec: 5, downedMode: 'parachute' } });
   const p3 = w.addSlot({ team: 'blue', controller: 'human', aircraftType: 'mustang', name: 'P3-ALLY' });
   assert.ok(p3);
@@ -2141,21 +2223,50 @@ test('game mode 2 (king_hunt): gold king, infinite ammo for king only, FFA non-k
   const p2 = w.getAircraft(2); // red
   w.resetMatch();
 
-  // Force deterministic initial king = P1
-  w.modeManager.kingId = p1.id;
-  assert.equal(w.modeManager.hasInfiniteAmmo(p1), true, 'king must have infinite ammo');
-  assert.equal(w.modeManager.hasInfiniteAmmo(p2), false, 'non-king must NOT have infinite ammo');
-  assert.equal(w.modeManager.hasInfiniteAmmo(p3), false, 'non-king must NOT have infinite ammo');
+  // 1. Starts vacant — nobody gets ACE points during takeoff and nobody has infinite ammo
+  assert.equal(w.modeManager.kingId, null, 'ACE must start vacant on match reset');
+  assert.equal(w.modeManager.hasInfiniteAmmo(p1), false);
+  assert.equal(w.modeManager.hasInfiniteAmmo(p2), false);
+  assert.equal(w.modeManager.hasInfiniteAmmo(p3), false);
+  for (let i = 0; i < 60; i++) w.modeManager.step(SIM_DT);
+  const startSnap = w.consumeSnapshot();
+  assert.equal(startSnap.mode.kingId, null);
+  assert.equal(startSnap.mode.players[p1.id].kingTime, 0);
+  assert.equal(startSnap.mode.players[p2.id].kingTime, 0);
+  assert.equal(startSnap.mode.players[p3.id].kingTime, 0);
 
-  // King weapon ammo stays intact while firing
+  // 2. First kill crowns P1 as ACE and fully restores HP, ammo, part damage, engine & smoke
+  p1.hp = 35;
+  p1.weapons[0].ammo = 10;
+  p1.partDamage = { engine: 0.7, tail: 0.6, wingLeft: 0.5, wingRight: 0.4, fuselage: 0.5 };
+  p1.engineDamaged = true;
+  p1.engineFailed = true;
+  p1.smokeLevel = 0.9;
+  p1.smokeType = 'fire';
+  w.destroyAircraft(p2, p1.id, 'shot_down');
+  assert.equal(w.modeManager.kingId, p1.id, 'first kill must crown the killer as ACE');
+  assert.equal(p1.hp, p1.maxHp, 'claiming ACE must fully restore HP');
+  assert.equal(p1.weapons[0].ammo, p1.weapons[0].maxAmmo, 'claiming ACE must fully restore ammo');
+  assert.deepEqual(p1.partDamage, { engine: 0, tail: 0, wingLeft: 0, wingRight: 0, fuselage: 0 }, 'claiming ACE must clear all partDamage');
+  assert.equal(p1.engineDamaged, false);
+  assert.equal(p1.engineFailed, false);
+  assert.equal(p1.smokeLevel, 0);
+  assert.equal(p1.smokeType, 'none');
+  const firstEvt = w.consumeSnapshot().events.find((e) => e.type === 'kingChanged');
+  assert.ok(firstEvt && firstEvt.kingId === p1.id && firstEvt.prevKingId === null);
+  assert.equal(w.modeManager.hasInfiniteAmmo(p1), true, 'ACE must have infinite ammo');
+  assert.equal(w.modeManager.hasInfiniteAmmo(p2), false, 'non-ACE must NOT have infinite ammo');
+  assert.equal(w.modeManager.hasInfiniteAmmo(p3), false, 'non-ACE must NOT have infinite ammo');
+
+  // ACE weapon ammo stays intact while firing
   const p1AmmoBefore = p1.weapons[0].ammo;
   p1.weapons[0].tryFire(p1, w);
-  assert.equal(p1.weapons[0].ammo, p1AmmoBefore, 'king ammo should not decrement');
-  const p2AmmoBefore = p2.weapons[0].ammo;
-  p2.weapons[0].tryFire(p2, w);
-  assert.ok(p2.weapons[0].ammo < p2AmmoBefore, 'non-king ammo should decrement');
+  assert.equal(p1.weapons[0].ammo, p1AmmoBefore, 'ACE ammo should not decrement');
+  const p3AmmoBefore = p3.weapons[0].ammo;
+  p3.weapons[0].tryFire(p3, w);
+  assert.ok(p3.weapons[0].ammo < p3AmmoBefore, 'non-ACE ammo should decrement');
 
-  // FFA damage: same-team P3 can damage P1!
+  // 3. FFA damage: same-team P3 can damage P1!
   const hpBefore = p1.hp;
   w.spawnProjectile({
     kind: 'bullet',
@@ -2176,21 +2287,44 @@ test('game mode 2 (king_hunt): gold king, infinite ammo for king only, FFA non-k
   for (let i = 0; i < 60; i++) w.modeManager.step(SIM_DT);
   assert.ok(w.consumeSnapshot().mode.players[p1.id].kingTime >= 0.9);
 
-  // Crown transfer on parachute knockdown: P3 knocks down King P1 -> P3 becomes King
+  // Respawn P2 cleanly so it can contest ACE
+  w.resetAircraft(p2, true);
+
+  // Crown transfer on parachute knockdown: P3 knocks down ACE P1 -> P3 becomes ACE and gets full restore
+  p3.hp = 40;
+  p3.weapons[0].ammo = 5;
   w.destroyAircraft(p1, p3.id, 'shot_down');
   assert.equal(w.modeManager.kingId, p3.id);
+  assert.equal(p3.hp, p3.maxHp, 'taking ACE crown must fully restore HP');
+  assert.equal(p3.weapons[0].ammo, p3.weapons[0].maxAmmo, 'taking ACE crown must fully restore ammo');
   const kcEvt = w.consumeSnapshot().events.find((e) => e.type === 'kingChanged');
   assert.ok(kcEvt && kcEvt.kingId === p3.id && kcEvt.prevKingId === p1.id);
 
-  // Crown transfer on RTB knockdown: P2 knocks down King P3 -> P2 becomes King
+  // Crown transfer on RTB knockdown: P2 knocks down ACE P3 -> P2 becomes ACE
   w.setRules({ downedMode: 'rtb' });
   p3.hp = 10;
   w.applyDamage(p3, p2.id, 30, 'fuselage', { ...p3.pos });
   assert.equal(p3.rtbMode, true);
   assert.equal(w.modeManager.kingId, p2.id);
 
-  // P2 holds crown for 2s -> ranks #1 ahead of P1 (~1s) and P3 (0s)
+  // 4. P2 holds crown for 2s, then self-crashes -> ACE becomes vacant (no points accrue)
   for (let i = 0; i < 120; i++) w.modeManager.step(SIM_DT);
+  const p2TimeAtCrash = w.consumeSnapshot().mode.players[p2.id].kingTime;
+  assert.ok(p2TimeAtCrash >= 1.9);
+  w.destroyAircraft(p2, null, 'crash');
+  assert.equal(w.modeManager.kingId, null, 'self-crash of ACE must vacate the crown');
+  const vacateEvt = w.consumeSnapshot().events.find((e) => e.type === 'kingChanged');
+  assert.ok(vacateEvt && vacateEvt.kingId === null && vacateEvt.prevKingId === p2.id);
+  for (let i = 0; i < 60; i++) w.modeManager.step(SIM_DT);
+  assert.equal(w.consumeSnapshot().mode.players[p2.id].kingTime, p2TimeAtCrash, 'no points should accrue while ACE is vacant');
+
+  // Re-claim ACE on next kill after respawn
+  w.resetAircraft(p1, true);
+  w.resetAircraft(p2, true);
+  w.destroyAircraft(p1, p2.id, 'shot_down');
+  assert.equal(w.modeManager.kingId, p2.id, 'next kill while vacant must reclaim ACE');
+
+  // Timeout ranks #1 P2 (~2s) ahead of P1 (~1s) and P3 (0s)
   w.matchElapsed = 5.1;
   w.step(SIM_DT, { 1: {}, 2: {}, 3: {} });
   const endSnap = w.consumeSnapshot();
@@ -2200,7 +2334,7 @@ test('game mode 2 (king_hunt): gold king, infinite ammo for king only, FFA non-k
   assert.ok(endSnap.match.result.players[0].modeStatText.endsWith('秒'));
 });
 
-test('server max 6 slots and kickSlot / kickAll disconnect clients cleanly for tournament rotation', async () => {
+test('server max 8 slots and kickSlot / kickAll disconnect clients cleanly for tournament rotation', async () => {
   const srv = await createGameServer({ port: 0, enableSdl: false, enableDiscovery: false });
   const port = srv.port;
 
@@ -2229,10 +2363,10 @@ test('server max 6 slots and kickSlot / kickAll disconnect clients cleanly for t
     admin.send(JSON.stringify({ type: 'hello', role: 'lobby' }));
     const wMsg = await welcome;
     assert.equal(wMsg.capabilities.kick, true);
-    assert.equal(wMsg.capabilities.maxSlots, 6);
+    assert.equal(wMsg.capabilities.maxSlots, 8);
 
-    // Join 6 lobby players (fills all 6 slots)
-    for (let i = 0; i < 6; i++) {
+    // Join 8 lobby players (fills all 8 slots)
+    for (let i = 0; i < 8; i++) {
       const pws = await openWs();
       pWsList.push(pws);
       pws.send(JSON.stringify({ type: 'hello', role: 'lobby' }));
@@ -2241,14 +2375,14 @@ test('server max 6 slots and kickSlot / kickAll disconnect clients cleanly for t
       await joined;
     }
 
-    // 7th player receives lobbyFull
+    // 9th player receives lobbyFull
     const extra = await openWs();
     pWsList.push(extra);
     extra.send(JSON.stringify({ type: 'hello', role: 'lobby' }));
     const fullP = waitMsg(extra, (m) => m.type === 'lobbyFull');
-    extra.send(JSON.stringify({ type: 'joinLobby', name: 'P7', aircraftType: 'zero' }));
+    extra.send(JSON.stringify({ type: 'joinLobby', name: 'P9', aircraftType: 'zero' }));
     const fullMsg = await fullP;
-    assert.equal(fullMsg.maxSlots, 6);
+    assert.equal(fullMsg.maxSlots, 8);
 
     // Admin kicks slot 1 -> client gets kicked event & close code 4001, admin stays alive
     const p1 = pWsList[0];
@@ -2261,7 +2395,7 @@ test('server max 6 slots and kickSlot / kickAll disconnect clients cleanly for t
     assert.equal(admin.readyState, WebSocket.OPEN);
 
     // Admin calls kickAll -> remaining players receive kicked event
-    const remaining = pWsList.slice(1, 6);
+    const remaining = pWsList.slice(1, 8);
     const allKicked = Promise.all(remaining.map((c) => waitMsg(c, (m) => m.type === 'kicked')));
     admin.send(JSON.stringify({ type: 'kickAll' }));
     await allKicked;
@@ -2323,7 +2457,7 @@ test('game mode 3 (landing_challenge): landplane & seaplane stop grading advance
   assert.equal(w.aircraft[0].aircraftType, 'p38');
 });
 
-test('game mode 4 (balloon_low): 20 low-altitude (10m-100m AGL) scramble balloons, pop & respawn, AI lowAltFloor, count ranking', () => {
+test('game mode 4 (balloon_low): 20 fixed low-altitude (10m-100m AGL) balloons, no respawn, AI lowAltFloor, timer & balloons_cleared end', () => {
   const w = new WorldState({ startMode: 'air', rules: { gameMode: 'balloon_low', matchTimeSec: 2 } });
   const p1 = w.getAircraft(1);
   assert.equal(w.modeManager.balloons.length, 20);
@@ -2343,17 +2477,16 @@ test('game mode 4 (balloon_low): 20 low-altitude (10m-100m AGL) scramble balloon
   const aiObj = w.modeManager.getAiObjective(p1);
   assert.ok(aiObj && aiObj.kind === 'balloon' && aiObj.lowAltFloor === 32);
 
-  // Pop & respawn keeps 20 low balloons
+  // Pop decrements alive count to 19 (no respawn)
   const target = w.modeManager.balloons[0];
-  const oldId = target.id;
   p1.pos = { ...target.pos };
   p1.vel = { x: 100, y: 0, z: 0 };
   w.modeManager.step(SIM_DT);
   assert.equal(w.modeManager.balloons.length, 20);
-  assert.ok(w.modeManager.balloons[0].id !== oldId);
-  assert.equal(w.modeManager.balloons[0].team, 'low');
+  assert.equal(w.modeManager.balloons[0].alive, false, 'popped low balloon must NOT respawn');
+  assert.equal(w.modeManager.balloons.filter((b) => b.alive).length, 19);
 
-  // Time limit ranks by popped count
+  // Time limit still ends match when not all 20 are popped
   w.matchElapsed = 2.1;
   w.step(SIM_DT, { 1: {}, 2: {} });
   const snapEnd = w.consumeSnapshot();
@@ -2363,6 +2496,23 @@ test('game mode 4 (balloon_low): 20 low-altitude (10m-100m AGL) scramble balloon
   assert.equal(snapEnd.match.result.players[0].popped, 1);
   assert.equal(snapEnd.match.result.players[0].score, 1);
   assert.equal(snapEnd.match.result.players[0].modeStatText, '1個');
+  assert.equal(snapEnd.mode.balloonsRemaining, 19);
+
+  // Reset and pop all 20 low balloons -> balloons_cleared
+  w.resetMatch();
+  for (let i = 0; i < 20; i++) {
+    const b = w.modeManager.balloons[i];
+    p1.pos = { ...b.pos };
+    p1.vel = { x: 100, y: 0, z: 0 };
+    w.modeManager.step(SIM_DT);
+  }
+  w.step(SIM_DT, { 1: {}, 2: {} });
+  const clearSnap = w.consumeSnapshot();
+  assert.equal(clearSnap.match.ended, true);
+  assert.equal(clearSnap.match.result.endReason, 'balloons_cleared');
+  assert.equal(clearSnap.match.result.mvpId, p1.id);
+  assert.equal(clearSnap.match.result.players[0].popped, 20);
+  assert.equal(clearSnap.mode.balloonsRemaining, 0);
 });
 
 test('game mode 5 (boss_b29): 3-plane non-overlapping column (#3 lead + 2x#4), rear-most spawn/respawn, turret burst/cooldown, armor vs weakspots, +50% HP/ammo resupply, Co-op win & MVP', () => {
@@ -2653,4 +2803,229 @@ test('damageMode uniform (balanced) scales speed/power/controls symmetrically be
   const rClean = Quat.toEulerYawPitchRoll(wCleanR.getAircraft(1).quat).roll;
   const rHit = Quat.toEulerYawPitchRoll(hAc.quat).roll;
   assert.ok(Math.abs(rHit - rClean) < 0.01, `Uniform damage must remain roll-symmetric (${rHit.toFixed(4)} vs ${rClean.toFixed(4)})`);
+});
+
+test('Me 263-only airborne airbrake, fireGun (X) trigger, and Start menu latch/consume', async () => {
+  // 1. Me 263 engages airborne airbrake and decelerates faster; Mustang does NOT
+  const runAirbrakeCheck = (typeId, useBrake) => {
+    const w = new WorldState({ startMode: 'air' });
+    w.setAircraftType(1, typeId);
+    const ac = w.getAircraft(1);
+    ac.pos = { x: 0, y: 1200, z: 0 };
+    ac.vel = { x: 0, y: 0, z: -200 };
+    ac.airspeed = 200;
+    ac.throttle = 0.0;
+    ac.throttleCmd = 0.0;
+    runTicks(w, 60 * 2, () => ({ 1: { brake: useBrake, throttleTarget: 0 }, 2: {} }));
+    return ac;
+  };
+  const meClean = runAirbrakeCheck('me263', false);
+  const meBrk = runAirbrakeCheck('me263', true);
+  assert.equal(meBrk.hasAirbrake, true);
+  assert.equal(meBrk.airbrake, true);
+  assert.ok(meBrk.airspeed < meClean.airspeed - 12, `Me 263 airbrake must decelerate sharply (${meBrk.airspeed.toFixed(1)} vs ${meClean.airspeed.toFixed(1)})`);
+
+  const p51Clean = runAirbrakeCheck('mustang', false);
+  const p51Brk = runAirbrakeCheck('mustang', true);
+  assert.equal(p51Brk.hasAirbrake, false);
+  assert.equal(p51Brk.airbrake, false);
+  assert.ok(Math.abs(p51Brk.airspeed - p51Clean.airspeed) < 0.05, `Piston aircraft must not have airborne airbrake (${p51Brk.airspeed.toFixed(2)} vs ${p51Clean.airspeed.toFixed(2)})`);
+
+  // 2. fireGun (X button) fires primary machine gun just like firePrimary (RT)
+  const wGun = new WorldState({ startMode: 'air' });
+  const gAc = wGun.getAircraft(1);
+  const ammoBefore = gAc.weapons[0].ammo;
+  wGun.step(SIM_DT, { 1: { fireGun: true }, 2: {} });
+  assert.ok(gAc.weapons[0].ammo < ammoBefore, 'fireGun must fire weapons[0]');
+
+  // 3. toggleMenu latches and consumes cleanly in InputManager & LocalSimTransport
+  const im = new InputManager();
+  im.ingestRemoteInput(1, { source: 'gamepad', toggleMenu: true, menuRight: true });
+  im.ingestRemoteInput(1, { source: 'gamepad', toggleMenu: false, menuRight: false });
+  const p1 = im.poll([1], [1]);
+  assert.equal(p1[1].toggleMenu, true, 'toggleMenu edge must stay latched until polled');
+  assert.equal(p1[1].menuRight, true, 'menuRight edge must stay latched until polled');
+  assert.equal(p1[1].respawn, false, 'Start menu must not trigger instant respawn');
+  const p2 = im.poll([1], [1]);
+  assert.equal(p2[1].toggleMenu, false, 'toggleMenu edge must clear after poll');
+  im.close();
+
+  const sim = new LocalSimTransport({ startMode: 'air' });
+  const msgs = [];
+  sim.addEventListener('message', (ev) => msgs.push(JSON.parse(ev.data)));
+  try {
+    sim.send(JSON.stringify({ type: 'hello', role: 'player', slotId: 1 }));
+    sim.send(JSON.stringify({ type: 'input', playerId: 1, source: 'gamepad', toggleMenu: true }));
+    await new Promise((r) => setTimeout(r, 90));
+    assert.ok(msgs.some((m) => m.type === 'state' && m.uiActions?.[1]?.toggleMenu === true), 'expected uiActions[1].toggleMenu');
+  } finally {
+    sim.close();
+  }
+});
+
+test('wingman AI tactic supports formation escort, leader-six rescue, target split, and high cover', () => {
+  const w = new WorldState({ startMode: 'air', rules: { gameMode: 'dogfight' } });
+  assert.equal(
+    w.applyCustomSlots([
+      { aircraftType: 'mustang', controller: 'human', aiSkill: 'normal', aiTactic: 'auto' }, // #1 blue leader
+      { aircraftType: 'zero', controller: 'ai', aiSkill: 'normal', aiTactic: 'auto' }, // #2 red enemy 1
+      { aircraftType: 'spitfire', controller: 'ai', aiSkill: 'normal', aiTactic: 'wingman' }, // #3 blue wingman
+      { aircraftType: 'fw190', controller: 'ai', aiSkill: 'normal', aiTactic: 'auto' }, // #4 red enemy 2
+    ]),
+    true
+  );
+  const leader = w.getAircraft(1);
+  const red1 = w.getAircraft(2);
+  const wing = w.getAircraft(3);
+  const red2 = w.getAircraft(4);
+  assert.equal(wing.aiTactic, 'wingman');
+  assert.equal(selectWingmanLeader(wing, w)?.id, leader.id);
+
+  const faceNegZ = { x: 0, y: 0, z: 0, w: 1 };
+  const place = (ac, x, y, z, q = faceNegZ, speed = 120) => {
+    ac.pos = { x, y, z };
+    ac.quat = { ...q };
+    ac.vel = { x: 0, y: 0, z: -speed };
+    ac.airspeed = speed;
+    ac.agl = Math.max(100, y - getTerrainHeight(x, z));
+    ac.onGround = false;
+    ac.gearPos = 0;
+    ac.gearTarget = 0;
+    ac.alive = true;
+    ac.rtbMode = false;
+    ac.stallFactor = 0;
+    ac.alpha = 0;
+  };
+
+  // 1. Formation escort when all enemies are far away (> 1,150m)
+  place(leader, 0, 1000, 0);
+  place(wing, -220, 1020, 260);
+  place(red1, 0, 1000, -1800);
+  place(red2, 1600, 1000, -1800);
+  const formIn = computeAiInput(wing, null, w, SIM_DT);
+  assert.equal(wing.aiWingmanRole, 'formation');
+  assert.equal(formIn.firePrimary, false);
+
+  // 2. Leader-six rescue takes priority over a closer enemy near the wingman
+  place(leader, 0, 1000, 0);
+  place(wing, 250, 1000, 200);
+  place(red1, 0, 1000, 320, faceNegZ); // 320m behind leader pointing straight at leader (-Z)
+  place(red2, 320, 1000, 50, faceNegZ); // closer to wingman than red1, not threatening leader
+  computeAiInput(wing, null, w, SIM_DT);
+  assert.equal(wing.aiWingmanRole, 'rescue');
+
+  // 3. Target split when leader is chasing red1 and red2 is nearby
+  place(leader, 0, 1000, 0, faceNegZ);
+  place(wing, 180, 1000, 120, faceNegZ);
+  place(red1, 0, 1000, -350, faceNegZ); // directly ahead of leader
+  place(red2, 600, 1000, -400, faceNegZ); // separate target
+  computeAiInput(wing, null, w, SIM_DT);
+  assert.equal(wing.aiWingmanRole, 'split');
+
+  // 4. High cover (no double-fire) when only red1 is alive and leader is already within 650m behind it
+  red2.alive = false;
+  place(leader, 0, 1000, 0, faceNegZ);
+  place(wing, 220, 1180, -300, faceNegZ);
+  place(red1, 0, 1000, -350, faceNegZ);
+  const coverIn = computeAiInput(wing, null, w, SIM_DT);
+  assert.equal(wing.aiWingmanRole, 'high_cover');
+  assert.equal(coverIn.firePrimary, false);
+});
+
+test('evasive target AI tactic never fires, breaks defensively when approached, and stays alive', () => {
+  const w = new WorldState({ startMode: 'air', rules: { gameMode: 'dogfight' } });
+  assert.equal(
+    w.applyCustomSlots([
+      { aircraftType: 'mustang', controller: 'human', aiSkill: 'normal', aiTactic: 'auto' },
+      { aircraftType: 'zero', controller: 'ai', aiSkill: 'normal', aiTactic: 'evasive' },
+    ]),
+    true
+  );
+  const attacker = w.getAircraft(1);
+  const target = w.getAircraft(2);
+  assert.equal(target.aiTactic, 'evasive');
+  assert.equal(target.passiveTarget, false);
+
+  const faceNegZ = { x: 0, y: 0, z: 0, w: 1 };
+  target.pos = { x: 0, y: 1000, z: 0 };
+  target.quat = { ...faceNegZ };
+  target.vel = { x: 0, y: 0, z: -120 };
+  target.airspeed = 120;
+  target.agl = 540;
+  target.onGround = false;
+  target.gearPos = 0;
+  target.gearTarget = 0;
+
+  // Enemy directly in front within 400m -> must STILL NOT fire, and must maneuver defensively
+  attacker.pos = { x: 0, y: 1000, z: -380 };
+  attacker.quat = { ...faceNegZ };
+  attacker.vel = { x: 0, y: 0, z: -120 };
+  const evIn = computeAiInput(target, attacker, w, SIM_DT);
+  assert.equal(evIn.firePrimary, false, 'evasive target must never fire');
+  assert.equal(evIn.zoom, false, 'evasive target must not zoom to aim');
+  assert.ok(evIn.throttleTarget >= 1.0, `evasive target should push power during break, got ${evIn.throttleTarget}`);
+  assert.ok(Math.abs(evIn.roll) > 0.2 || Math.abs(evIn.pitch) > 0.2, `evasive target must break defensively (${evIn.roll.toFixed(2)}, ${evIn.pitch.toFixed(2)})`);
+
+  // 120-tick pursuit simulation: 0 shots fired, remains alive & numerically stable
+  const ammoStart = target.weapons[0].ammo;
+  for (let i = 0; i < 120; i++) {
+    const tIn = computeAiInput(target, attacker, w, SIM_DT);
+    w.step(SIM_DT, { 1: { pitch: 0, roll: 0, throttleTarget: 0.9 }, 2: tIn });
+  }
+  assert.equal(target.weapons[0].ammo, ammoStart, 'evasive target must fire 0 rounds over 120 ticks');
+  assert.equal(target.alive, true, 'evasive target must remain alive and clear of terrain');
+  assert.ok(Number.isFinite(target.pos.x) && Number.isFinite(target.pos.y) && Number.isFinite(target.pos.z));
+});
+
+test('game mode 6 (deathmatch): FFA PvP damage, kill-limit ranking, 8-aircraft 4-runway spread, AI FFA targeting', () => {
+  const w = new WorldState({ startMode: 'runway', rules: { gameMode: 'deathmatch', killLimit: 2, matchTimeSec: 300 } });
+  w.applyPreset('4v4');
+  assert.equal(w.aircraft.length, 8);
+
+  // 8 aircraft spread evenly across 4 neutral compass airbases (2 each; seaplane uses parallel sea lane)
+  const regionCounts = {};
+  for (const ac of w.aircraft) {
+    const rw = getRunwaySurfaceAt(ac.pos.x, ac.pos.z)?.island?.id || getSeaplaneZoneAt(ac.pos.x, ac.pos.z)?.id;
+    assert.ok(rw, `expected ${ac.name} to spawn on a runway or seaplane lane`);
+    const region = rw.split('_')[1];
+    regionCounts[region] = (regionCounts[region] || 0) + 1;
+  }
+  assert.deepEqual(regionCounts, { north: 2, east: 2, south: 2, west: 2 }, `expected 2 per compass airbase, got ${JSON.stringify(regionCounts)}`);
+
+  // AI targets nearest other aircraft even if same team label
+  const a1 = w.getAircraft(1); // blue
+  const a2 = w.getAircraft(2); // blue (same team label!)
+  const a5 = w.getAircraft(5); // red
+  a1.pos = { x: 0, y: 900, z: 0 };
+  a2.pos = { x: 180, y: 900, z: 0 };
+  a5.pos = { x: 1600, y: 900, z: 0 };
+  a1.onGround = false; a2.onGround = false; a5.onGround = false;
+  assert.equal(selectBestTarget(a1, w)?.id, a2.id, 'FFA AI must target nearest aircraft regardless of team label');
+
+  // Same-team PvP damage works and killLimit ends match ranked by kills
+  const hpBefore = a2.hp;
+  w.spawnProjectile({
+    kind: 'bullet',
+    ownerId: a1.id,
+    ownerTeam: a1.team,
+    pos: { x: a2.pos.x, y: a2.pos.y, z: a2.pos.z + 2 },
+    prevPos: { x: a2.pos.x, y: a2.pos.y, z: a2.pos.z - 2 },
+    vel: { x: 0, y: 0, z: -800 },
+    life: 1.0,
+    drag: 0,
+    damage: 40,
+    tracer: true,
+  });
+  w.step(SIM_DT, {});
+  assert.ok(a2.hp < hpBefore, 'same-team PvP damage must apply in deathmatch');
+
+  a1.kills = 2;
+  a5.kills = 1;
+  w.step(SIM_DT, {});
+  const snap = w.consumeSnapshot();
+  assert.equal(snap.match.ended, true);
+  assert.equal(snap.match.result.endReason, 'kill_limit');
+  assert.equal(snap.match.result.winnerType, 'player');
+  assert.equal(snap.match.result.mvpId, a1.id);
+  assert.equal(snap.match.result.players[0].kills, 2);
 });

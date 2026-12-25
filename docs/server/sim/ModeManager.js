@@ -29,14 +29,14 @@ const B29_HITBOXES = [
 
 // 3 defensive turrets (dorsal, ventral, tail) — high accuracy & crisp tracking while preserving nose blind spot
 const B29_TURRETS = [
-  { offset: { x: 0, y: 2.8, z: -2.5 }, minLocalY: -0.15, maxLocalY: 1.0, minLocalZ: -0.48, range: 860, interval: 0.20, damage: 6.5, spread: 0.016 },
-  { offset: { x: 0, y: -2.4, z: 3.0 }, minLocalY: -1.0, maxLocalY: 0.20, minLocalZ: -0.48, range: 840, interval: 0.22, damage: 6.5, spread: 0.018 },
-  { offset: { x: 0, y: 1.0, z: 15.2 }, minLocalY: -0.80, maxLocalY: 0.80, minLocalZ: 0.25, range: 900, interval: 0.16, damage: 7.5, spread: 0.014 },
+  { offset: { x: 0, y: 2.8, z: -2.5 }, minLocalY: -0.15, maxLocalY: 1.0, minLocalZ: -0.48, range: 720, interval: 0.20, damage: 6.5, spread: 0.016 },
+  { offset: { x: 0, y: -2.4, z: 3.0 }, minLocalY: -1.0, maxLocalY: 0.20, minLocalZ: -0.48, range: 700, interval: 0.22, damage: 6.5, spread: 0.018 },
+  { offset: { x: 0, y: 1.0, z: 15.2 }, minLocalY: -0.80, maxLocalY: 0.80, minLocalZ: 0.25, range: 750, interval: 0.16, damage: 7.5, spread: 0.014 },
 ];
 const B29_TURRET_BURST_SEC = 2.6;
 const B29_TURRET_COOLDOWN_SEC = 1.8;
 
-// 3-plane non-overlapping single-file B-29 column around Mt. Kurogane orbit (0.65 rad ≈ 1,149m chord > 900m turret range)
+// 3-plane non-overlapping single-file B-29 column around Mt. Kurogane orbit (0.65 rad ≈ 1,149m chord > 750m turret range)
 // Lead Flagship (#1) uses #3-tier strength; trailing #2 & #3 use #4-tier strength
 const B29_COLUMN_SPECS = [
   { id: 1, label: 'B-29 #1 旗艦', angleOffset: 0, radialOffset: 0, altOffset: 0, hpMul: 1.20, turretDmgMul: 0.92, turretIntMul: 1.12, turretSpreadMul: 1.15, isFlagship: true },
@@ -281,7 +281,8 @@ export class ModeManager {
       this.balloons = [];
     }
     if (id === 'king_hunt') {
-      this.kingId = this._pickFallbackKing(null);
+      // ACE starts vacant so nobody accumulates points during takeoff; first kill claims the crown
+      this.kingId = null;
     } else if (id === 'boss_b29') {
       const nPlayers = Math.max(1, (this.world.aircraft || []).length);
       const baseMaxHp = 1200 + nPlayers * 650;
@@ -324,15 +325,49 @@ export class ModeManager {
     return this.spec.defaultTimeSec || 0;
   }
 
+  _fullRestoreAircraft(ac) {
+    if (!ac) return;
+    ac.hp = ac.maxHp;
+    ac.partDamage = { engine: 0, tail: 0, wingLeft: 0, wingRight: 0, fuselage: 0 };
+    ac.engineDamaged = false;
+    ac.engineFailed = false;
+    ac.overheatWear = 0;
+    if (typeof ac.engineTemp === 'number' && ac.engineTemp > 80) ac.engineTemp = 75;
+    ac.smokeLevel = 0;
+    ac.smokeType = 'none';
+    for (const w of ac.weapons || []) {
+      w.ammo = w.maxAmmo;
+    }
+  }
+
   onAircraftDowned(target, attackerId) {
-    if (this.modeId !== 'king_hunt' || !target || target.id !== this.kingId) return;
+    if (this.modeId !== 'king_hunt' || !target) return;
     const attacker = attackerId && attackerId !== target.id ? this.world.getAircraft(attackerId) : null;
-    if (attacker && attacker.alive && !attacker.rtbMode) {
-      this.kingId = attacker.id;
-      const aps = this._ensurePlayerState(attacker);
+    const eligibleKiller = attacker && attacker.alive && !attacker.rtbMode ? attacker : null;
+
+    if (this.kingId == null) {
+      if (!eligibleKiller) return;
+      this.kingId = eligibleKiller.id;
+      this._fullRestoreAircraft(eligibleKiller);
+      this.world.emitEvent({
+        type: 'kingChanged',
+        kingId: this.kingId,
+        kingName: eligibleKiller.name || '',
+        prevKingId: null,
+        killerId: eligibleKiller.id,
+      });
+      return;
+    }
+
+    if (target.id !== this.kingId) return;
+    if (eligibleKiller) {
+      this.kingId = eligibleKiller.id;
+      this._fullRestoreAircraft(eligibleKiller);
+      const aps = this._ensurePlayerState(eligibleKiller);
       aps.kingKills = (aps.kingKills || 0) + 1;
     } else {
-      this.kingId = this._pickFallbackKing(target.id);
+      // Self-crash or ineligible killer vacates the crown until the next kill
+      this.kingId = null;
     }
     const newKing = this.kingId != null ? this.world.getAircraft(this.kingId) : null;
     this.world.emitEvent({
@@ -340,7 +375,7 @@ export class ModeManager {
       kingId: this.kingId,
       kingName: newKing?.name || '',
       prevKingId: target.id,
-      killerId: attackerId || null,
+      killerId: eligibleKiller?.id || null,
     });
   }
 
@@ -380,6 +415,9 @@ export class ModeManager {
 
   _awardScrambleBalloon(ac, balloonIdx, method) {
     const balloon = this.balloons[balloonIdx];
+    if (!balloon || !balloon.alive) return;
+    balloon.alive = false;
+    const remaining = this.balloons.filter((b) => b.alive).length;
     const ps = this._ensurePlayerState(ac);
     ps.popped = (ps.popped || 0) + 1;
     ps.score = ps.popped;
@@ -390,14 +428,10 @@ export class ModeManager {
       team: balloon.team,
       method,
       popped: ps.popped,
+      remaining,
+      total: this.balloons.length,
       pos: [balloon.pos.x, balloon.pos.y, balloon.pos.z],
     });
-    const others = this.balloons.filter((_, idx) => idx !== balloonIdx);
-    this.balloons[balloonIdx] = this._spawnScrambleBalloon(
-      this.modeId === 'balloon_low',
-      balloon.pos,
-      others
-    );
   }
 
   handleProjectileBalloonHit(projectile, owner) {
@@ -522,7 +556,7 @@ export class ModeManager {
 
   step(dt) {
     const id = this.modeId;
-    if (id === 'dogfight') return;
+    if (id === 'dogfight' || id === 'deathmatch') return;
 
     if (id === 'boss_b29' && this.bosses.length > 0) {
       this.formationAngle += (76 / 1800) * dt;
@@ -617,29 +651,22 @@ export class ModeManager {
     }
 
     if (id === 'king_hunt') {
-      let kingAc = this.kingId != null ? this.world.getAircraft(this.kingId) : null;
-      if (!kingAc) {
-        this.kingId = this._pickFallbackKing(null);
-        kingAc = this.kingId != null ? this.world.getAircraft(this.kingId) : null;
-      }
-      if (kingAc) {
-        if (kingAc.alive && !kingAc.rtbMode) {
+      if (this.kingId != null) {
+        const kingAc = this.world.getAircraft(this.kingId);
+        if (kingAc && kingAc.alive && !kingAc.rtbMode) {
           const ps = this._ensurePlayerState(kingAc);
           ps.kingTime = (ps.kingTime || 0) + dt;
           ps.score = Number(ps.kingTime.toFixed(1));
         } else {
-          const prevId = kingAc.id;
-          this.kingId = this._pickFallbackKing(prevId);
-          if (this.kingId !== prevId) {
-            const newKing = this.world.getAircraft(this.kingId);
-            this.world.emitEvent({
-              type: 'kingChanged',
-              kingId: this.kingId,
-              kingName: newKing?.name || '',
-              prevKingId: prevId,
-              killerId: null,
-            });
-          }
+          const prevId = this.kingId;
+          this.kingId = null;
+          this.world.emitEvent({
+            type: 'kingChanged',
+            kingId: null,
+            kingName: '',
+            prevKingId: prevId,
+            killerId: null,
+          });
         }
       }
       return;
@@ -745,6 +772,10 @@ export class ModeManager {
     const id = this.modeId;
     if (id === 'dogfight') return null;
 
+    if (isScrambleMode(id) && this.balloons.length > 0 && this.balloons.every((b) => !b.alive)) {
+      return { endReason: 'balloons_cleared' };
+    }
+
     if (id === 'boss_b29' && this.bosses.length > 0 && this.bosses.every((b) => !b.alive)) {
       return { endReason: 'boss_defeated' };
     }
@@ -757,6 +788,13 @@ export class ModeManager {
       }
     }
 
+    if (id === 'deathmatch') {
+      const killLimit = this.world.rules?.killLimit || 0;
+      if (killLimit > 0 && this.world.aircraft.some((ac) => ac.kills >= killLimit)) {
+        return { endReason: 'kill_limit' };
+      }
+    }
+
     const timeLimit = this.getEffectiveTimeLimit();
     if (timeLimit > 0 && this.world.matchElapsed >= timeLimit) {
       return { endReason: 'time' };
@@ -766,7 +804,7 @@ export class ModeManager {
 
   getAiObjective(ac) {
     const id = this.modeId;
-    if (id === 'dogfight' || id === 'king_hunt') return null;
+    if (id === 'dogfight' || id === 'king_hunt' || id === 'deathmatch') return null;
     const ps = this._ensurePlayerState(ac);
 
     if (isScrambleMode(id)) {
@@ -856,6 +894,7 @@ export class ModeManager {
       const kingKills = ps.kingKills || 0;
       const bossDamage = Math.round(ps.bossDamage || 0);
       const isFinisher = Boolean(ps.isFinisher);
+      const dmScore = Math.max(0, Math.round(ac.kills * 1000 - ac.deaths * 300 + Math.round(ac.damageDealt || 0) * 2 + accuracy * 10));
       return {
         id: ac.id,
         name: ac.name,
@@ -873,7 +912,9 @@ export class ModeManager {
         kingKills,
         bossDamage,
         isFinisher,
-        score: isScrambleMode(id) ? popped : (id === 'king_hunt' ? kingTime : (id === 'boss_b29' ? bossDamage : Math.round(ps.score || 0))),
+        score: id === 'deathmatch'
+          ? dmScore
+          : (isScrambleMode(id) ? popped : (id === 'king_hunt' ? kingTime : (id === 'boss_b29' ? bossDamage : Math.round(ps.score || 0)))),
         progress: ps.progress ?? 0,
         total: ps.total ?? 0,
         finishTime: ps.finishTime ?? null,
@@ -882,6 +923,13 @@ export class ModeManager {
     });
 
     players.sort((a, b) => {
+      if (id === 'deathmatch') {
+        if (b.kills !== a.kills) return b.kills - a.kills;
+        if (b.score !== a.score) return b.score - a.score;
+        if (b.damageDealt !== a.damageDealt) return b.damageDealt - a.damageDealt;
+        if (a.deaths !== b.deaths) return a.deaths - b.deaths;
+        return a.id - b.id;
+      }
       if (isScrambleMode(id)) {
         if (b.popped !== a.popped) return b.popped - a.popped;
         return a.id - b.id;
@@ -900,12 +948,16 @@ export class ModeManager {
     });
 
     const isCoop = id === 'boss_b29';
+    const isTie = (isScrambleMode(id) && players.length >= 2 && players[0].popped === players[1].popped) ||
+      (id === 'king_hunt' && players.length >= 2 && players[0].kingTime === players[1].kingTime && players[0].kills === players[1].kills);
     return {
       modeId: id,
       modeName: spec.name,
       isTeamMode: spec.isTeamMode,
       winnerType: isCoop ? 'coop' : 'player',
-      winner: isCoop ? (endReason === 'boss_defeated' ? 'win' : 'lose') : (players[0]?.name || 'DRAW'),
+      winner: isCoop
+        ? (endReason === 'boss_defeated' ? 'win' : 'lose')
+        : (isTie ? 'DRAW' : (players[0]?.name || 'DRAW')),
       endReason,
       elapsedSec: Math.round(this.world.matchElapsed),
       teams: this.world.getTeamScores(),
@@ -920,7 +972,13 @@ export class ModeManager {
     const players = {};
     for (const ac of this.world.aircraft) {
       const ps = this._ensurePlayerState(ac);
-      if (isScrambleMode(id)) {
+      if (id === 'deathmatch') {
+        players[ac.id] = {
+          kills: ac.kills,
+          deaths: ac.deaths,
+          score: ac.kills,
+        };
+      } else if (isScrambleMode(id)) {
         players[ac.id] = {
           popped: ps.popped || 0,
           score: ps.popped || 0,
@@ -1014,6 +1072,8 @@ export class ModeManager {
         p: [Math.round(b.pos.x), Math.round(b.pos.y), Math.round(b.pos.z)],
         a: b.alive ? 1 : 0,
       })),
+      balloonsRemaining: isScrambleMode(id) ? this.balloons.filter((b) => b.alive).length : null,
+      balloonsTotal: isScrambleMode(id) ? this.balloons.length : null,
       teamScores: null,
       players,
     };

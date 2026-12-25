@@ -11,7 +11,7 @@
     <header class="launcher-header">
       <div>
         <h1>BATTLE STATION : WING - <span id="header-server-name">Lobby</span></h1>
-        <p class="subtitle">全9機種フライトシム対戦 — クライアントモード / サーバモード / 画面分割 / LAN自動探索</p>
+        <p class="subtitle">全10機種フライトシム対戦 — クライアントモード / サーバモード / 画面分割 / LAN自動探索</p>
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <span id="header-port-pill" class="status-pill">PORT --</span>
@@ -107,9 +107,9 @@
               <input id="q-allow-assist" type="checkbox" checked>
               <span>敵味方マーカー表示</span>
             </label>
-            <label class="config-field config-field-check" style="padding-top:4px;">
+            <label class="config-field config-field-check" style="padding-top:4px;" title="敵に照準を近づけると機首が安定し、狙いやすくなります（400m以内で最大）">
               <input id="q-sticky-aim" type="checkbox" checked>
-              <span>スティッキーエイム（照準吸着）</span>
+              <span>照準アシスト（照準の吸着）</span>
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;">
               <input id="q-allow-lead" type="checkbox" checked>
@@ -131,9 +131,9 @@
               <input id="q-large-hitbox" type="checkbox" checked>
               <span>機銃判定拡大（1.45倍）</span>
             </label>
-            <label class="config-field config-field-check" style="padding-top:4px;">
+            <label class="config-field config-field-check" style="padding-top:4px;" title="発射した機銃弾がわずかに目標方向へ補正されます（400m以内で最大）">
               <input id="q-bullet-magnet" type="checkbox" checked>
-              <span>射線吸着（軽い誘導）</span>
+              <span>弾道アシスト（弾道の誘導）</span>
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;">
               <input id="q-infinite-ammo" type="checkbox" checked>
@@ -149,9 +149,10 @@
               <span>ゲームモード</span>
               <select id="q-game-mode">
                 <option value="dogfight">ドッグファイト（チーム戦）</option>
+                <option value="deathmatch">デスマッチ（全員敵）</option>
                 <option value="balloon">風船割り</option>
                 <option value="balloon_low">風船割り（低空）</option>
-                <option value="king_hunt">キング狩り（王冠争奪）</option>
+                <option value="king_hunt">エースハント（ポイント制デスマッチ）</option>
                 <option value="boss_b29">B-29 迎撃戦（Co-opボス）</option>
                 <option value="landing_challenge">離着陸チャレンジ（ソロ）</option>
               </select>
@@ -175,7 +176,7 @@
               <span>HP 0 時の挙動</span>
               <select id="q-downed-mode">
                 <option value="parachute">爆発 &amp; パラシュート（リスポーン）</option>
-                <option value="rtb" selected>自動操縦で強制着陸（修復）</option>
+                <option value="rtb" selected>自動着陸（修理して再開）</option>
               </select>
             </label>
             <label class="config-field">
@@ -295,23 +296,26 @@
       <!-- 4. Controls Guide (always visible, including GitHub Pages) -->
       <section class="grid-2">
         <div class="card">
-          <h2>操作説明（Xbox Bluetooth コントローラー）</h2>
+          <h2>操作説明（Xbox / Switch プロコン）</h2>
           <table class="controls-table">
-            <thead><tr><th>操作</th><th>入力</th></tr></thead>
+            <thead><tr><th>操作</th><th>Xbox（Switch プロコン）</th></tr></thead>
             <tbody>
               <tr><td>ピッチ（下に引くと上昇） / ロール</td><td>左スティック（LT中は精密エイム）</td></tr>
               <tr><td>コックピット見回し</td><td>右スティック</td></tr>
               <tr><td>視点切替（コックピット / 後方）</td><td>R3（右スティック押し込み）</td></tr>
-              <tr><td>ラダー（ヨー左右）</td><td>LB / RB</td></tr>
-              <tr><td>強ホイールブレーキ（地上）</td><td>LB + RB 同時押し（IDLE時自動緩減速）</td></tr>
-              <tr><td>スロットル（長押し連続・100%止＋再押しWEP）</td><td>B・A / 十字キー 上・下</td></tr>
-              <tr><td>ランディングギア出し入れ</td><td>十字キー 右</td></tr>
+              <tr><td>ラダー（ヨー左右）</td><td>LB / RB（L / R）</td></tr>
+              <tr><td>強ブレーキ（地上）／エアブレーキ（Me 263空中）</td><td>LB + RB 同時押し（L + R）</td></tr>
+              <tr><td>スロットル アップ / ダウン（100%止＋WEP）</td><td>Y / A（上 X / 下 B）</td></tr>
+              <tr><td>機銃トリガー（常時機銃）</td><td>X（左 Y）</td></tr>
+              <tr><td>選択中兵装トリガー / 照準ズーム</td><td>RT / LT（ZR / ZL）</td></tr>
+              <tr><td>チャフ・フレア（将来予約）</td><td>B（右 A）</td></tr>
+              <tr><td>ギア出し入れ</td><td>十字キー 下</td></tr>
               <tr><td>ターゲット切替（ロック対象変更）</td><td>十字キー 左</td></tr>
-              <tr><td>フラップ</td><td>完全オート（離着陸・旋回自動）</td></tr>
-              <tr><td>機銃発射 / 照準ズーム</td><td>RT / LT</td></tr>
-              <tr><td>リスポーン</td><td>Menu（Start）</td></tr>
+              <tr><td>武器変更（将来予約）</td><td>十字キー 右</td></tr>
+              <tr><td>メニュー（終了 / 脱出 / キャンセル）</td><td>Start（+）</td></tr>
             </tbody>
           </table>
+          <p class="muted" style="margin-top:8px;">※ Switch プロコンは物理位置基準で自動マッピングされます。十字キー 上 / L3 / Back（-）は空きです。</p>
         </div>
 
         <div class="card">
@@ -324,13 +328,13 @@
               <tr><td>スロットル 切替</td><td>Shift / Ctrl</td></tr>
               <tr><td>機銃発射 / ズーム</td><td>Space / Z</td></tr>
               <tr><td>視点 / 簡易HUD / リスポーン</td><td>V / U / R</td></tr>
-              <tr><td>ターゲット切替</td><td>T</td></tr>
-              <tr><td>ギア / ブレーキ</td><td>G / Q+E同時 (or B)</td></tr>
+              <tr><td>ターゲット切替 / メニュー</td><td>T / Esc</td></tr>
+              <tr><td>ギア / ブレーキ（Me 263空中エアブレーキ）</td><td>G / Q+E同時 (or B)</td></tr>
             </tbody>
           </table>
           <p class="muted" style="margin-top:12px;">
-            ・スマホは横持ち専用バーチャル操縦桿（左スティック操縦、右スライダースロットル、FIRE / AIM / TGT（ターゲット切替） / GEAR / BRK）に対応しています。<br>
-            ・HP 0 時の挙動は「爆発＆パラシュート」か「自動操縦で強制着陸（修復）」から選べます。
+            ・スマホは横持ち専用バーチャル操縦桿（左スティック操縦、左スライダースロットル、FIRE / AIM / TGT / GEAR / BRK（Me 263空中は AIRBRK） / VIEW / MENU）に対応しています。<br>
+            ・HP 0 時の挙動は「爆発＆パラシュート」か「自動着陸（修理して再開）」から選べます。
           </p>
         </div>
       </section>
@@ -360,9 +364,10 @@
             <span>ゲームモード</span>
             <select id="cfg-game-mode">
               <option value="dogfight">ドッグファイト（チーム戦）</option>
+              <option value="deathmatch">デスマッチ（全員敵）</option>
               <option value="balloon">風船割り</option>
               <option value="balloon_low">風船割り（低空）</option>
-              <option value="king_hunt">キング狩り（王冠争奪）</option>
+              <option value="king_hunt">エースハント（ポイント制デスマッチ）</option>
               <option value="boss_b29">B-29 迎撃戦（Co-opボス）</option>
             </select>
           </label>
@@ -382,6 +387,7 @@
               <option value="1v1">1 vs 1</option>
               <option value="2v2">2 vs 2（AI僚機）</option>
               <option value="3v3">3 vs 3（乱戦）</option>
+              <option value="4v4">4 vs 4（最大8機）</option>
             </select>
           </label>
           <label class="config-field">
@@ -411,9 +417,9 @@
               <input id="cfg-allow-assist" type="checkbox" checked>
               <span>敵味方マーカー表示</span>
             </label>
-            <label class="config-field config-field-check" style="padding-top:4px;">
+            <label class="config-field config-field-check" style="padding-top:4px;" title="敵に照準を近づけると機首が安定し、狙いやすくなります（400m以内で最大）">
               <input id="cfg-sticky-aim" type="checkbox">
-              <span>スティッキーエイム（照準吸着）</span>
+              <span>照準アシスト（照準の吸着）</span>
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;">
               <input id="cfg-allow-lead" type="checkbox" checked>
@@ -435,9 +441,9 @@
               <input id="cfg-large-hitbox" type="checkbox" checked>
               <span>機銃判定拡大（1.45倍）</span>
             </label>
-            <label class="config-field config-field-check" style="padding-top:4px;">
+            <label class="config-field config-field-check" style="padding-top:4px;" title="発射した機銃弾がわずかに目標方向へ補正されます（400m以内で最大）">
               <input id="cfg-bullet-magnet" type="checkbox">
-              <span>射線吸着（軽い誘導）</span>
+              <span>弾道アシスト（弾道の誘導）</span>
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;">
               <input id="cfg-infinite-ammo" type="checkbox">
@@ -459,7 +465,7 @@
               <span>HP 0 時の挙動</span>
               <select id="cfg-downed-mode">
                 <option value="parachute">爆発 &amp; パラシュート（リスポーンカウント）</option>
-                <option value="rtb" selected>自動操縦で強制着陸（修復して復帰）</option>
+                <option value="rtb" selected>自動着陸（修理して再開）</option>
               </select>
             </label>
             <label class="config-field" style="padding-top:4px;">
@@ -496,7 +502,7 @@
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
           <h2 style="margin:0;">接続プレイヤーのチーム分け</h2>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-            <span class="muted" id="server-slot-count" style="margin-right:4px;">0 / 6 枠</span>
+            <span class="muted" id="server-slot-count" style="margin-right:4px;">0 / 8 枠</span>
             <span class="muted" id="server-ready-summary" style="margin-right:6px;">準備完了: 0 / 0 人</span>
             <button type="button" class="btn btn-sm" id="btn-kick-all" style="color:#ffbe8a;border-color:#8a5a32;">全員退席</button>
             <button type="button" class="btn btn-sm btn-p1" id="btn-balance-teams">バランス自動振分</button>
@@ -504,6 +510,7 @@
             <button type="button" class="btn btn-sm" id="preset-1v1">1 vs 1</button>
             <button type="button" class="btn btn-sm" id="preset-2v2">2 vs 2</button>
             <button type="button" class="btn btn-sm" id="preset-3v3">3 vs 3</button>
+            <button type="button" class="btn btn-sm" id="preset-4v4">4 vs 4</button>
           </div>
         </div>
 
@@ -569,6 +576,7 @@
       { id: 'zero', label: 'A6M Zero（535km/h / 20mm×2+7.7mm×2 / WEP無）' },
       { id: 'spitfire', label: 'Spitfire Mk.IX（650km/h / 20mm×2+7.7mm×4 / WEP有）' },
       { id: 'fw190', label: 'Fw 190A-8（680km/h / 20mm×4 / WEP有）' },
+      { id: 'bf109', label: 'Bf 109 K-4（710km/h / 20mm×1+13mm×2 / WEP有）' },
       { id: 'mustang', label: 'P-51D Mustang（700km/h / 12.7mm×6 / WEP有）' },
       { id: 'me263', label: 'Me 263 V1（1000km/h / 30mm×2 / WEP有）' },
       { id: 'shinden', label: 'J7W1 震電（765km/h / 30mm×4 / WEP有）' },
@@ -587,16 +595,27 @@
       { id: 'auto', label: '戦法: 機体おまかせ' },
       { id: 'dogfight', label: '戦法: 格闘旋回' },
       { id: 'bnz', label: '戦法: 一撃離脱' },
-      { id: 'aggressive', label: '戦法: 好戦' },
-      { id: 'passive', label: '戦法: 標的' },
+      { id: 'aggressive', label: '戦法: アグレッシブ' },
+      { id: 'wingman', label: '戦法: 僚機（協調・カバー）' },
+      { id: 'evasive', label: '戦法: ターゲット（無反撃・回避あり）' },
+      { id: 'passive', label: '戦法: ターゲット（無反撃・無回避）' },
     ];
     const AI_SKILL_LABEL = { rookie: '初級', normal: '中級', veteran: '上級', ace: 'エース' };
-    const AI_TACTIC_LABEL = { auto: '機体おまかせ', dogfight: '格闘旋回', bnz: '一撃離脱', aggressive: '好戦', passive: '標的' };
+    const AI_TACTIC_LABEL = {
+      auto: '機体おまかせ',
+      dogfight: '格闘旋回',
+      bnz: '一撃離脱',
+      aggressive: 'アグレッシブ',
+      wingman: '僚機（協調・カバー）',
+      evasive: 'ターゲット（回避あり）',
+      passive: 'ターゲット（無回避）',
+    };
     const GAME_MODE_LABELS = {
       dogfight: 'ドッグファイト',
+      deathmatch: 'デスマッチ',
       balloon: '風船割り',
       balloon_low: '風船割り（低空）',
-      king_hunt: 'キング狩り',
+      king_hunt: 'エースハント',
       boss_b29: 'B-29 迎撃戦',
       landing_challenge: '離着陸チャレンジ（ソロ）',
     };
@@ -721,7 +740,7 @@
     fillAircraftSelect(qAcEls[0], false, 'p38');
     fillAircraftSelect(qAcEls[1], false, 'zero');
     fillAircraftSelect(qAcEls[2], true, 'spitfire');
-    fillAircraftSelect(qAcEls[3], true, 'fw190');
+    fillAircraftSelect(qAcEls[3], true, 'bf109');
     fillAircraftSelect(lanAircraftSelect, false, 'p38');
 
     function fillSelectOptions(sel, opts, defaultVal) {
@@ -864,7 +883,7 @@
     }
 
     function downedModeLabel(mode) {
-      if (mode === 'rtb' || mode === 'auto') return '自動着陸修復';
+      if (mode === 'rtb' || mode === 'auto') return '自動着陸（修理して再開）';
       return '爆発&パラ';
     }
 
@@ -881,9 +900,9 @@
       const dmgTxt = damageModeLabel(r);
       const glocTxt = r.enableGloc !== false ? 'G-LOC ON' : 'G-LOC OFF';
       const assistTxt = r.allowAssist !== false ? 'マーカーON' : 'マーカーOFF';
-      const stickyTxt = r.enableStickyAim ? 'エイム吸着ON' : 'エイム吸着OFF';
+      const stickyTxt = r.enableStickyAim ? '照準アシストON' : '照準アシストOFF';
       const hitTxt = r.enableLargeHitbox !== false ? '判定大' : '判定標準';
-      const magTxt = r.enableBulletMagnetism ? '誘導ON' : '誘導OFF';
+      const magTxt = r.enableBulletMagnetism ? '弾道アシストON' : '弾道アシストOFF';
       const ammoTxt = r.enableInfiniteAmmo ? '弾∞' : '弾有限';
       const timeTxt = (r.matchTimeSec || 0) > 0 ? `${Math.round(r.matchTimeSec / 60)}分` : '無制限';
       const klTxt = (r.killLimit || 0) > 0 ? `目標${r.killLimit}` : '';
@@ -902,8 +921,8 @@
         { text: `ダメージ: ${damageModeLabel(rules)}`, cls: (rules.damageMode || (rules.enablePartDamage === false ? 'smoke' : 'part')) === 'smoke' ? 'off' : 'on' },
         { text: `HP0: ${downedModeLabel(rules.downedMode)}`, cls: 'accent' },
         { text: rules.enableLargeHitbox !== false ? '機銃判定拡大: ON' : '機銃判定拡大: OFF', cls: rules.enableLargeHitbox !== false ? 'on' : 'off' },
-        { text: rules.enableStickyAim ? 'エイム吸着: ON' : 'エイム吸着: OFF', cls: rules.enableStickyAim ? 'on' : 'off' },
-        { text: rules.enableBulletMagnetism ? '射線誘導: ON' : '射線誘導: OFF', cls: rules.enableBulletMagnetism ? 'on' : 'off' },
+        { text: rules.enableStickyAim ? '照準アシスト: ON' : '照準アシスト: OFF', cls: rules.enableStickyAim ? 'on' : 'off' },
+        { text: rules.enableBulletMagnetism ? '弾道アシスト: ON' : '弾道アシスト: OFF', cls: rules.enableBulletMagnetism ? 'on' : 'off' },
         { text: rules.enableInfiniteAmmo ? '機銃弾: 無制限' : '機銃弾: 有限', cls: rules.enableInfiniteAmmo ? 'accent' : 'off' },
         { text: rules.enableGloc !== false ? 'G-LOC: ON' : 'G-LOC: OFF', cls: rules.enableGloc !== false ? 'on' : 'off' },
         { text: rules.allowAssist !== false ? 'マーカー: ON' : 'マーカー: OFF', cls: rules.allowAssist !== false ? 'on' : 'off' },
@@ -1549,6 +1568,7 @@
     document.getElementById('preset-1v1').addEventListener('click', () => send({ type: 'applyPreset', preset: '1v1', keepDemo: allAi }));
     document.getElementById('preset-2v2').addEventListener('click', () => send({ type: 'applyPreset', preset: '2v2', keepDemo: allAi }));
     document.getElementById('preset-3v3').addEventListener('click', () => send({ type: 'applyPreset', preset: '3v3', keepDemo: allAi }));
+    document.getElementById('preset-4v4').addEventListener('click', () => send({ type: 'applyPreset', preset: '4v4', keepDemo: allAi }));
     document.getElementById('add-blue-ai').addEventListener('click', () => send({ type: 'addSlot', team: 'blue', controller: 'ai' }));
     document.getElementById('add-blue-human').addEventListener('click', () => send({ type: 'addSlot', team: 'blue', controller: 'human' }));
     document.getElementById('add-red-ai').addEventListener('click', () => send({ type: 'addSlot', team: 'red', controller: 'ai' }));
@@ -1692,8 +1712,8 @@
       if (sig === lastSlotSignature) return;
       lastSlotSignature = sig;
 
-      const isFull = aircraft.length >= 6;
-      if (serverSlotCount) serverSlotCount.textContent = `${aircraft.length} / 6 枠`;
+      const isFull = aircraft.length >= 8;
+      if (serverSlotCount) serverSlotCount.textContent = `${aircraft.length} / 8 枠`;
       if (btnAddBlueAi) btnAddBlueAi.disabled = isFull;
       if (btnAddBlueHuman) btnAddBlueHuman.disabled = isFull;
       if (btnAddRedAi) btnAddRedAi.disabled = isFull;
@@ -1806,7 +1826,7 @@
           updateLobbyButtons();
           mySlotStatus.textContent = '管理者により退席しました（再参加可能です）';
         } else if (msg.type === 'lobbyFull') {
-          mySlotStatus.textContent = msg.message || '満員です（最大6枠）';
+          mySlotStatus.textContent = msg.message || '満員です（最大8枠）';
         } else if (msg.type === 'serverRestarting') {
           wsStatus.textContent = 'サーバ再起動中...';
           wsStatus.className = 'status-pill';

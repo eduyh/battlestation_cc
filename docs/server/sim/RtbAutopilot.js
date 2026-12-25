@@ -84,6 +84,7 @@ export function stepRtbAutopilot(ac, world, dt) {
   ac.firing = false;
   ac.repairing = false;
   ac.braking = false;
+  ac.airbrake = false;
   ac.stallFactor = 0;
   ac.buffet = 0;
   ac.blackout = 0;

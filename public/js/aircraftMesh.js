@@ -551,14 +551,24 @@ function buildPropellerAssembly({
   }
   const spinnerGeo = new THREE.LatheGeometry(spinnerPts, 24);
   spinnerGeo.rotateX(-Math.PI / 2);
-  const spinnerMat = spinnerStyle === 'spiral'
+  const isSpiralSpinner = spinnerStyle === 'spiral' || spinnerStyle === 'bf109_spiral';
+  const spinnerMat = isSpiralSpinner
     ? new THREE.MeshStandardMaterial({ map: createSpiralSpinnerTexture(), roughness: 0.38, metalness: 0.25 })
     : matNose;
   const spinner = new THREE.Mesh(spinnerGeo, spinnerMat);
   spinner.position.z = -0.04;
   group.add(spinner);
 
-  if (spinnerStyle !== 'spiral') {
+  // Signature Bf 109 K-4 central motor-cannon bore through spinner tip
+  if (spinnerStyle === 'bf109_spiral') {
+    const boreGeo = new THREE.CylinderGeometry(0.055, 0.055, 0.08, 12);
+    boreGeo.rotateX(Math.PI / 2);
+    const bore = new THREE.Mesh(boreGeo, matDark);
+    bore.position.z = -spinnerLen - 0.01;
+    group.add(bore);
+  }
+
+  if (!isSpiralSpinner) {
     const spinnerBandGeo = new THREE.CylinderGeometry(spinnerRadius * 0.90, spinnerRadius * 0.995, spinnerLen * 0.17, 24, 1, true);
     spinnerBandGeo.rotateX(Math.PI / 2);
     const spinnerBand = new THREE.Mesh(
@@ -660,15 +670,17 @@ function buildExteriorCanopy(canopyStyle, matCanopy, matDark) {
   const canopyRadius = canopyStyle === 'malcolm' ? 0.425 : canopyStyle === 'lightning' ? 0.42 : 0.415;
   const canopyLenScale = canopyStyle === 'greenhouse' ? 2.32
     : canopyStyle === 'angular' ? 2.02
-      : canopyStyle === 'shinden' ? 2.28
-        : canopyStyle === 'lightning' ? 2.18
-          : canopyStyle === 'komet_bubble' ? 2.10
-            : 2.15;
+      : canopyStyle === 'erla_haube' ? 2.06
+        : canopyStyle === 'shinden' ? 2.28
+          : canopyStyle === 'lightning' ? 2.18
+            : canopyStyle === 'komet_bubble' ? 2.10
+              : 2.15;
   const canopyHeightScale = canopyStyle === 'malcolm' ? 1.06
     : canopyStyle === 'angular' ? 0.90
-      : canopyStyle === 'shinden' ? 0.92
-        : canopyStyle === 'komet_bubble' ? 0.88
-          : 0.98;
+      : canopyStyle === 'erla_haube' ? 0.93
+        : canopyStyle === 'shinden' ? 0.92
+          : canopyStyle === 'komet_bubble' ? 0.88
+            : 0.98;
   const canopyGeo = new THREE.SphereGeometry(canopyRadius, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.54);
   canopyGeo.scale(0.94, canopyHeightScale, canopyLenScale);
   const canopy = new THREE.Mesh(canopyGeo, matCanopy);
@@ -697,6 +709,20 @@ function buildExteriorCanopy(canopyStyle, matCanopy, matDark) {
     const slab = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.28, 0.08), matDark);
     slab.position.set(0, 0.72, 0.34);
     exteriorCanopyGroup.add(slab);
+  } else if (canopyStyle === 'erla_haube') {
+    // Bf 109 K-4 Erla Haube: minimal clear-view hood + angled Galland-Panzer armor headrest
+    const extRibMat = new THREE.MeshStandardMaterial({ color: 0x242b33, roughness: 0.55, metalness: 0.38 });
+    const frontBow = new THREE.Mesh(new THREE.TorusGeometry(0.375, 0.015, 6, 16, Math.PI), extRibMat);
+    frontBow.position.set(0, 0.59, -0.28);
+    exteriorCanopyGroup.add(frontBow);
+    const rearBow = new THREE.Mesh(new THREE.TorusGeometry(0.375, 0.018, 6, 16, Math.PI), extRibMat);
+    rearBow.position.set(0, 0.58, 0.44);
+    rearBow.rotation.x = -0.22;
+    exteriorCanopyGroup.add(rearBow);
+    const armorHeadrest = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.26, 0.05), matDark);
+    armorHeadrest.position.set(0, 0.73, 0.33);
+    armorHeadrest.rotation.x = -0.18;
+    exteriorCanopyGroup.add(armorHeadrest);
   } else if (canopyStyle === 'lightning') {
     const extRibMat = new THREE.MeshStandardMaterial({ color: 0x263029, roughness: 0.58, metalness: 0.35 });
     for (const rz of [-0.30, 0.22]) {
@@ -2079,6 +2105,28 @@ export function createAircraftMesh(colorScheme = 'blue', aircraftType = 'mustang
       root.add(radInlet);
     }
 
+    if (vis.hasBf109Details) {
+      // Port-side DB 605 supercharger intake scoop
+      const scoop = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.82, 10), matBody);
+      scoop.rotation.x = Math.PI / 2;
+      scoop.position.set(-0.54, -0.05, -1.78);
+      root.add(scoop);
+      const scoopMouth = new THREE.Mesh(new THREE.CircleGeometry(0.105, 10), matDark);
+      scoopMouth.rotation.y = Math.PI;
+      scoopMouth.position.set(-0.54, -0.05, -2.20);
+      root.add(scoopMouth);
+
+      // Slim twin underwing radiators
+      for (const side of [-1, 1]) {
+        const rad = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.22, 1.02), matBody);
+        rad.position.set(side * 1.48, -0.22, 0.14);
+        root.add(rad);
+        const inlet = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.16, 0.08), matDark);
+        inlet.position.set(side * 1.48, -0.22, -0.38);
+        root.add(inlet);
+      }
+    }
+
     const mast = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.58, 0.12), matDark);
     mast.position.set(0, 0.72, 1.38);
     mast.rotation.x = -0.22;
@@ -2115,19 +2163,43 @@ export function createAircraftMesh(colorScheme = 'blue', aircraftType = 'mustang
     navTail.position.set(0, 0.24, 5.02);
     root.add(navTail);
 
-    const barrelPositions = [-2.25, 2.25, -2.85, 2.85];
-    for (const bx of barrelPositions) {
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.55, 8), matDark);
-      barrel.rotation.x = Math.PI / 2;
-      barrel.position.set(bx, -0.04, -1.16);
-      root.add(barrel);
+    if (vis.hasBf109Details) {
+      // Centerline spinner motor-cannon flash + twin upper-cowling MG 131 troughs
+      const noseFlash = new THREE.Mesh(new THREE.ConeGeometry(0.18, 1.05, 7), flashMat);
+      noseFlash.rotation.x = -Math.PI / 2;
+      noseFlash.position.set(0, -0.02, -3.98);
+      noseFlash.visible = false;
+      root.add(noseFlash);
+      muzzleFlashes.push(noseFlash);
 
-      const flash = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.85, 6), flashMat);
-      flash.rotation.x = -Math.PI / 2;
-      flash.position.set(bx, -0.04, -1.7);
-      flash.visible = false;
-      root.add(flash);
-      muzzleFlashes.push(flash);
+      for (const bx of [-0.18, 0.18]) {
+        const cowlBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.42, 8), matDark);
+        cowlBarrel.rotation.x = Math.PI / 2;
+        cowlBarrel.position.set(bx, 0.25, -2.50);
+        root.add(cowlBarrel);
+
+        const flash = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.68, 6), flashMat);
+        flash.rotation.x = -Math.PI / 2;
+        flash.position.set(bx, 0.25, -3.02);
+        flash.visible = false;
+        root.add(flash);
+        muzzleFlashes.push(flash);
+      }
+    } else {
+      const barrelPositions = [-2.25, 2.25, -2.85, 2.85];
+      for (const bx of barrelPositions) {
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.55, 8), matDark);
+        barrel.rotation.x = Math.PI / 2;
+        barrel.position.set(bx, -0.04, -1.16);
+        root.add(barrel);
+
+        const flash = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.85, 6), flashMat);
+        flash.rotation.x = -Math.PI / 2;
+        flash.position.set(bx, -0.04, -1.7);
+        flash.visible = false;
+        root.add(flash);
+        muzzleFlashes.push(flash);
+      }
     }
 
     const aileronGeo = new THREE.BoxGeometry(1.78, 0.085, 0.34);
@@ -2151,10 +2223,11 @@ export function createAircraftMesh(colorScheme = 'blue', aircraftType = 'mustang
       flapPivots.push(piv);
     }
 
+    const gearX = vis.hasBf109Details ? 1.04 : 1.62;
     const gearLeftPivot = new THREE.Group();
-    gearLeftPivot.position.set(-1.62, -0.18, -0.58);
+    gearLeftPivot.position.set(-gearX, -0.18, -0.58);
     const gearRightPivot = new THREE.Group();
-    gearRightPivot.position.set(1.62, -0.18, -0.58);
+    gearRightPivot.position.set(gearX, -0.18, -0.58);
     function buildMainLeg(pivot, side) {
       const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.04, 1.48, 8), matStrut);
       leg.position.y = -0.74;
@@ -2191,9 +2264,16 @@ export function createAircraftMesh(colorScheme = 'blue', aircraftType = 'mustang
     root.add(tailGearPivot);
 
     updateGear = (gPos) => {
-      const retractRad = (1 - gPos) * (Math.PI * 0.51);
-      gearLeftPivot.rotation.z = retractRad;
-      gearRightPivot.rotation.z = -retractRad;
+      if (vis.hasBf109Details) {
+        // Bf 109 narrow splayed stance (±0.14 rad extended) folding cleanly outward into wings
+        const retractRad = (1 - gPos) * (Math.PI * 0.44);
+        gearLeftPivot.rotation.z = -0.14 - retractRad;
+        gearRightPivot.rotation.z = 0.14 + retractRad;
+      } else {
+        const retractRad = (1 - gPos) * (Math.PI * 0.51);
+        gearLeftPivot.rotation.z = retractRad;
+        gearRightPivot.rotation.z = -retractRad;
+      }
       const showLegs = gPos > 0.03;
       gearLeftPivot.visible = showLegs;
       gearRightPivot.visible = showLegs;
@@ -2278,27 +2358,6 @@ export function createAircraftMesh(colorScheme = 'blue', aircraftType = 'mustang
   const origStripe = { color: matStripe.color.clone(), emissive: matStripe.emissive.clone(), emissiveIntensity: matStripe.emissiveIntensity, metalness: matStripe.metalness, roughness: matStripe.roughness };
   const origControl = { color: matControl.color.clone(), emissive: matControl.emissive.clone(), emissiveIntensity: matControl.emissiveIntensity, metalness: matControl.metalness, roughness: matControl.roughness };
 
-  const kingHaloGroup = new THREE.Group();
-  const crownGoldMat = new THREE.MeshStandardMaterial({
-    color: 0xffe46b,
-    emissive: 0xffb300,
-    emissiveIntensity: 0.72,
-    metalness: 0.96,
-    roughness: 0.12,
-  });
-  const crownRing = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.13, 8, 24), crownGoldMat);
-  crownRing.rotation.x = Math.PI / 2;
-  kingHaloGroup.add(crownRing);
-  const spikeGeo = new THREE.ConeGeometry(0.24, 0.72, 4);
-  for (let i = 0; i < 4; i++) {
-    const a = (i * Math.PI) / 2;
-    const sp = new THREE.Mesh(spikeGeo, crownGoldMat);
-    sp.position.set(Math.cos(a) * 1.15, 0.36, Math.sin(a) * 1.15);
-    kingHaloGroup.add(sp);
-  }
-  kingHaloGroup.position.set(0, 2.65, 0);
-  kingHaloGroup.visible = false;
-  root.add(kingHaloGroup);
   let isKingGold = false;
 
   return {
@@ -2323,7 +2382,6 @@ export function createAircraftMesh(colorScheme = 'blue', aircraftType = 'mustang
       const want = Boolean(enabled);
       if (want === isKingGold) return;
       isKingGold = want;
-      kingHaloGroup.visible = want;
       if (want) {
         matBody.map = null;
         matBody.color.setHex(0xffd24a);
@@ -2372,10 +2430,6 @@ export function createAircraftMesh(colorScheme = 'blue', aircraftType = 'mustang
       matBody.needsUpdate = true;
     },
     updateVisuals(state, dt, isSelfCockpit = false) {
-      if (isKingGold) {
-        kingHaloGroup.rotation.y += dt * 1.8;
-        kingHaloGroup.position.y = 2.65 + Math.sin(performance.now() * 0.004) * 0.18;
-      }
       const ang = state.propAngle || 0;
       const rpm = state.rpm || 1200;
       const rpmNorm = Math.min(1, Math.max(0, (rpm - 550) / 1900));

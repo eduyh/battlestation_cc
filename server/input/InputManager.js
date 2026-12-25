@@ -12,16 +12,24 @@ function emptyInput(source = 'none') {
     lookX: 0,
     lookY: 0,
     firePrimary: false,
+    fireGun: false,
     fireSecondary: false,
     zoom: false,
     throttleStepUp: false,
     throttleStepDown: false,
     throttleHoldUp: false,
     throttleHoldDown: false,
+    deployCountermeasure: false,
     toggleView: false,
+    toggleMenu: false,
+    menuLeft: false,
+    menuRight: false,
+    menuConfirm: false,
+    menuCancel: false,
     respawn: false,
     toggleGear: false,
     cycleTarget: false,
+    cycleWeapon: false,
     brake: false,
     assistEnabled: true,
   };
@@ -76,16 +84,24 @@ export class InputManager {
       lookX: clamp1(msg.lookX),
       lookY: clamp1(msg.lookY),
       firePrimary: Boolean(msg.firePrimary),
+      fireGun: Boolean(msg.fireGun),
       fireSecondary: Boolean(msg.fireSecondary),
       zoom: Boolean(msg.zoom),
       throttleStepUp: Boolean(msg.throttleStepUp),
       throttleStepDown: Boolean(msg.throttleStepDown),
       throttleHoldUp: Boolean(msg.throttleHoldUp),
       throttleHoldDown: Boolean(msg.throttleHoldDown),
+      deployCountermeasure: Boolean(msg.deployCountermeasure),
       toggleView: Boolean(msg.toggleView),
+      toggleMenu: Boolean(msg.toggleMenu),
+      menuLeft: Boolean(msg.menuLeft),
+      menuRight: Boolean(msg.menuRight),
+      menuConfirm: Boolean(msg.menuConfirm),
+      menuCancel: Boolean(msg.menuCancel),
       respawn: Boolean(msg.respawn),
       toggleGear: Boolean(msg.toggleGear),
       cycleTarget: Boolean(msg.cycleTarget),
+      cycleWeapon: Boolean(msg.cycleWeapon),
       brake: Boolean(msg.brake),
       assistEnabled: msg.assistEnabled !== false,
       receivedAt: now,
@@ -98,9 +114,16 @@ export class InputManager {
     const prev = store.get(slotId);
     if (prev && !prev._consumed) {
       sanitized.toggleView = sanitized.toggleView || prev.toggleView;
+      sanitized.toggleMenu = sanitized.toggleMenu || prev.toggleMenu;
+      sanitized.menuLeft = sanitized.menuLeft || prev.menuLeft;
+      sanitized.menuRight = sanitized.menuRight || prev.menuRight;
+      sanitized.menuConfirm = sanitized.menuConfirm || prev.menuConfirm;
+      sanitized.menuCancel = sanitized.menuCancel || prev.menuCancel;
       sanitized.respawn = sanitized.respawn || prev.respawn;
       sanitized.toggleGear = sanitized.toggleGear || prev.toggleGear;
       sanitized.cycleTarget = sanitized.cycleTarget || prev.cycleTarget;
+      sanitized.cycleWeapon = sanitized.cycleWeapon || prev.cycleWeapon;
+      sanitized.deployCountermeasure = sanitized.deployCountermeasure || prev.deployCountermeasure;
       sanitized.throttleStepUp = sanitized.throttleStepUp || prev.throttleStepUp;
       sanitized.throttleStepDown = sanitized.throttleStepDown || prev.throttleStepDown;
     }
@@ -147,9 +170,12 @@ export class InputManager {
         chosen = { ...sdlIn };
         if (kbFresh) {
           chosen.toggleView = chosen.toggleView || kb.toggleView;
+          chosen.toggleMenu = chosen.toggleMenu || kb.toggleMenu;
           chosen.respawn = chosen.respawn || kb.respawn;
           chosen.toggleGear = chosen.toggleGear || kb.toggleGear;
           chosen.cycleTarget = chosen.cycleTarget || kb.cycleTarget;
+          chosen.cycleWeapon = chosen.cycleWeapon || kb.cycleWeapon;
+          chosen.deployCountermeasure = chosen.deployCountermeasure || kb.deployCountermeasure;
           chosen.throttleStepUp = chosen.throttleStepUp || kb.throttleStepUp;
           chosen.throttleStepDown = chosen.throttleStepDown || kb.throttleStepDown;
           chosen.throttleHoldUp = chosen.throttleHoldUp || kb.throttleHoldUp;
@@ -160,9 +186,12 @@ export class InputManager {
         chosen = { ...bg };
         if (kbFresh) {
           chosen.toggleView = chosen.toggleView || kb.toggleView;
+          chosen.toggleMenu = chosen.toggleMenu || kb.toggleMenu;
           chosen.respawn = chosen.respawn || kb.respawn;
           chosen.toggleGear = chosen.toggleGear || kb.toggleGear;
           chosen.cycleTarget = chosen.cycleTarget || kb.cycleTarget;
+          chosen.cycleWeapon = chosen.cycleWeapon || kb.cycleWeapon;
+          chosen.deployCountermeasure = chosen.deployCountermeasure || kb.deployCountermeasure;
           chosen.throttleStepUp = chosen.throttleStepUp || kb.throttleStepUp;
           chosen.throttleStepDown = chosen.throttleStepDown || kb.throttleStepDown;
           chosen.throttleHoldUp = chosen.throttleHoldUp || kb.throttleHoldUp;
@@ -177,18 +206,32 @@ export class InputManager {
 
       if (bg) {
         bg.toggleView = false;
+        bg.toggleMenu = false;
+        bg.menuLeft = false;
+        bg.menuRight = false;
+        bg.menuConfirm = false;
+        bg.menuCancel = false;
         bg.respawn = false;
         bg.toggleGear = false;
         bg.cycleTarget = false;
+        bg.cycleWeapon = false;
+        bg.deployCountermeasure = false;
         bg.throttleStepUp = false;
         bg.throttleStepDown = false;
         bg._consumed = true;
       }
       if (kb) {
         kb.toggleView = false;
+        kb.toggleMenu = false;
+        kb.menuLeft = false;
+        kb.menuRight = false;
+        kb.menuConfirm = false;
+        kb.menuCancel = false;
         kb.respawn = false;
         kb.toggleGear = false;
         kb.cycleTarget = false;
+        kb.cycleWeapon = false;
+        kb.deployCountermeasure = false;
         kb.throttleStepUp = false;
         kb.throttleStepDown = false;
         kb._consumed = true;
@@ -202,7 +245,7 @@ export class InputManager {
         roll: Number(chosen.roll.toFixed(2)),
         pitch: Number(chosen.pitch.toFixed(2)),
         yaw: Number(chosen.yaw.toFixed(2)),
-        fire: chosen.firePrimary,
+        fire: chosen.firePrimary || chosen.fireGun,
         zoom: chosen.zoom,
         power: sdlDev?.power || null,
         rawAxes: sdlDev?.axes || null,

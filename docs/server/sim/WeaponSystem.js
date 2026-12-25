@@ -3,6 +3,12 @@ import { getGameModeSpec } from '../../shared/gameModes.js';
 import { GRAVITY, GUN_CONFIG, HITBOXES } from './constants.js';
 import { Quat, Vec3, clamp, pointToSegmentDistanceSq } from './math.js';
 
+function assistRangeFactor(dist, fullRange, zeroRange) {
+  if (dist <= fullRange) return 1;
+  if (dist >= zeroRange) return 0;
+  return (zeroRange - dist) / (zeroRange - fullRange);
+}
+
 /**
  * Abstract weapon slot base class so future armament (e.g. MissileWeapon)
  * can be attached to aircraft.weapons without changing WorldState or FlightModel.
@@ -82,6 +88,7 @@ export class MachineGunWeapon extends WeaponBase {
     // Scan forward cone for dynamic convergence & soft bullet magnetism (player only)
     const ownerFwd = Quat.rotateVec({ x: 0, y: 0, z: -1 }, owner.quat);
     let bestLeadWorld = null;
+    let bestAssistFactor = 0;
     let bestDot = 0.95; // ~18 deg cone
     const modeSpec = getGameModeSpec(world.rules?.gameMode);
     const isFfa = !modeSpec.isTeamMode && Boolean(modeSpec.pvpDamage);
@@ -91,10 +98,11 @@ export class MachineGunWeapon extends WeaponBase {
       if (!isFfa && owner.team && cand.team === owner.team) continue;
       const toCand = Vec3.sub(cand.pos, owner.pos);
       const dist = Vec3.length(toCand);
-      if (dist < 55 || dist > 850) continue;
+      if (dist < 55 || dist > 600) continue;
       const dot = Vec3.dot(ownerFwd, Vec3.scale(toCand, 1 / dist));
       if (dot > bestDot) {
         bestDot = dot;
+        bestAssistFactor = assistRangeFactor(dist, 400, 600);
         const tHit = clamp(dist / cfg.muzzleSpeed, 0, 1.8);
         bestLeadWorld = {
           x: cand.pos.x + (cand.vel.x - owner.vel.x) * tHit,
@@ -108,10 +116,11 @@ export class MachineGunWeapon extends WeaponBase {
         if (!b.alive) continue;
         const toB = Vec3.sub(b.pos, owner.pos);
         const dist = Vec3.length(toB);
-        if (dist >= 55 && dist <= 1000) {
+        if (dist >= 55 && dist <= 720) {
           const dot = Vec3.dot(ownerFwd, Vec3.scale(toB, 1 / dist));
           if (dot > bestDot) {
             bestDot = dot;
+            bestAssistFactor = assistRangeFactor(dist, 550, 720);
             const tHit = clamp(dist / cfg.muzzleSpeed, 0, 1.8);
             bestLeadWorld = {
               x: b.pos.x + (b.vel.x - owner.vel.x) * tHit,
@@ -123,12 +132,15 @@ export class MachineGunWeapon extends WeaponBase {
       }
     }
 
-    const dynamicConvDist = bestLeadWorld
-      ? clamp(Vec3.length(Vec3.sub(bestLeadWorld, owner.pos)), 120, 650)
+    const targetDist = bestLeadWorld
+      ? clamp(Vec3.length(Vec3.sub(bestLeadWorld, owner.pos)), 120, 600)
       : cfg.convergenceDistance;
+    const dynamicConvDist =
+      cfg.convergenceDistance + (targetDist - cfg.convergenceDistance) * bestAssistFactor;
     const convergenceLocal = { x: 0, y: 0, z: -dynamicConvDist };
     const useMagnetism =
       Boolean(bestLeadWorld) &&
+      bestAssistFactor > 0 &&
       world.rules?.enableBulletMagnetism !== false &&
       owner.controller === 'human';
     let firedAny = false;
@@ -154,7 +166,7 @@ export class MachineGunWeapon extends WeaponBase {
         const leadDir = Vec3.normalize(Vec3.sub(bestLeadWorld, worldPos));
         const ang = Math.acos(clamp(Vec3.dot(worldDir, leadDir), -1, 1));
         if (ang <= 0.061) {
-          const pull = 0.58 * (1 - (ang / 0.061) * 0.45);
+          const pull = 0.58 * bestAssistFactor * (1 - (ang / 0.061) * 0.45);
           worldDir = Vec3.normalize({
             x: worldDir.x + (leadDir.x - worldDir.x) * pull,
             y: worldDir.y + (leadDir.y - worldDir.y) * pull,

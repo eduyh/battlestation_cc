@@ -29,6 +29,10 @@ export class SdlGamepadProvider {
 
   async _loadSdl() {
     try {
+      // Force physical Xbox-style button positions (e.g. Switch Pro Controller matches W3C Gamepad API)
+      if (process.env.SDL_GAMECONTROLLER_USE_BUTTON_LABELS == null) {
+        process.env.SDL_GAMECONTROLLER_USE_BUTTON_LABELS = '0';
+      }
       const mod = await import('@kmamal/sdl');
       const sdl = mod.default ?? mod;
       if (!sdl?.controller) {
@@ -183,17 +187,25 @@ export class SdlGamepadProvider {
         yaw,
         lookX: applyDeadzoneAndCurve(rawRX, 0.1, 1.3),
         lookY: -applyDeadzoneAndCurve(rawRY, 0.1, 1.3),
-        firePrimary: rt > 0.25,
-        fireSecondary: false, // reserved for future missiles (X / Y)
-        zoom: lt > 0.25,
-        throttleStepUp: justPressed('b') || justPressed('dpadUp'),
-        throttleStepDown: justPressed('a') || justPressed('dpadDown'),
-        throttleHoldUp: pressed('b') || pressed('dpadUp'),
-        throttleHoldDown: pressed('a') || pressed('dpadDown'),
+        firePrimary: rt > 0.25, // RT: selected weapon trigger (currently MG)
+        fireGun: pressed('x'), // X: dedicated machine gun trigger
+        fireSecondary: false, // reserved for future missiles
+        zoom: lt > 0.25, // LT: aim / zoom
+        throttleStepUp: justPressed('y'), // Y: throttle up
+        throttleStepDown: justPressed('a'), // A: throttle down
+        throttleHoldUp: pressed('y'),
+        throttleHoldDown: pressed('a'),
+        deployCountermeasure: justPressed('b'), // B: chaff / flare (reserved)
         toggleView: justPressed('rightStick'), // R3 press: cockpit / chase toggle
-        respawn: justPressed('start'),
-        toggleGear: justPressed('dpadRight'),
-        cycleTarget: justPressed('dpadLeft'),
+        toggleMenu: justPressed('start'), // Start (+): open Start menu
+        respawn: false, // respawn triggered from Start menu
+        toggleGear: justPressed('dpadDown'), // D-Pad Down: landing gear toggle
+        cycleTarget: justPressed('dpadLeft'), // D-Pad Left: target cycle
+        cycleWeapon: justPressed('dpadRight'), // D-Pad Right: weapon cycle (reserved)
+        menuLeft: justPressed('dpadLeft') || justPressed('dpadUp'),
+        menuRight: justPressed('dpadRight') || justPressed('dpadDown'),
+        menuConfirm: justPressed('a'),
+        menuCancel: justPressed('b'),
         brake,
       };
 

@@ -13,12 +13,139 @@ const SKILL_PROFILES = {
 
 function resolveEffectiveTactic(ac, spec) {
   if (ac.passiveTarget || ac.aiTactic === 'passive') return 'passive';
-  if (ac.aiTactic === 'dogfight' || ac.aiTactic === 'bnz' || ac.aiTactic === 'aggressive') {
+  if (ac.aiTactic === 'dogfight' || ac.aiTactic === 'bnz' || ac.aiTactic === 'aggressive' || ac.aiTactic === 'wingman' || ac.aiTactic === 'evasive') {
     return ac.aiTactic;
   }
   // 'auto': match aircraft historical strength
-  if (spec.id === 'zero' || spec.id === 'savoia' || spec.id === 'spitfire') return 'dogfight';
-  return 'bnz';
+  return spec.aiDefaultTactic || 'bnz';
+}
+
+/**
+ * Select the formation leader for a wingman AI on the same team.
+ * Priority: lowest-id human teammate > lowest-id non-wingman AI > lowest-id earlier wingman AI.
+ */
+export function selectWingmanLeader(ac, world) {
+  if (!ac?.team || !Array.isArray(world?.aircraft)) return null;
+  const mates = world.aircraft.filter(
+    (other) => other.id !== ac.id && other.team === ac.team && other.alive && !other.rtbMode
+  );
+  if (mates.length === 0) return null;
+
+  const humans = mates.filter((m) => m.controller === 'human').sort((a, b) => a.id - b.id);
+  if (humans.length > 0) return humans[0];
+
+  const combatAis = mates.filter((m) => m.aiTactic !== 'wingman' && m.aiTactic !== 'passive' && m.aiTactic !== 'evasive').sort((a, b) => a.id - b.id);
+  if (combatAis.length > 0) return combatAis[0];
+
+  const earlierWingmen = mates.filter((m) => m.id < ac.id).sort((a, b) => a.id - b.id);
+  return earlierWingmen[0] || null;
+}
+
+function getHorizontalBasis(quat) {
+  const fwdRaw = Quat.rotateVec({ x: 0, y: 0, z: -1 }, quat);
+  const fLen = Math.hypot(fwdRaw.x, fwdRaw.z);
+  const fwd = fLen > 0.01 ? { x: fwdRaw.x / fLen, y: 0, z: fwdRaw.z / fLen } : { x: 0, y: 0, z: -1 };
+  const right = { x: -fwd.z, y: 0, z: fwd.x };
+  return { fwd, right };
+}
+
+function computeWingmanPlan(ac, leader, world, sideBias) {
+  const enemies = world.aircraft.filter(
+    (e) => e.alive && !e.rtbMode && e.team && e.team !== ac.team && e.id !== ac.id
+  );
+  const { fwd: lFwd, right: lRight } = getHorizontalBasis(leader.quat);
+  const leaderFwd3 = Quat.rotateVec({ x: 0, y: 0, z: -1 }, leader.quat);
+
+  // Collision guard if wingman drifts too close to leader
+  const toLeader = Vec3.sub(leader.pos, ac.pos);
+  const leaderDist = Vec3.length(toLeader);
+  if (leaderDist < 60) {
+    const breakPos = {
+      x: leader.pos.x + lRight.x * sideBias * 120,
+      y: Math.max(leader.pos.y + 35, getTerrainHeight(leader.pos.x, leader.pos.z) + 220),
+      z: leader.pos.z + lRight.z * sideBias * 120,
+    };
+    return { role: 'formation', targetEnemy: null, aimPos: breakPos, desiredSpeed: leader.airspeed, suppressFire: true };
+  }
+
+  // State A: Leader-Six Rescue — peel off enemies close behind leader pointing toward them
+  let threat = null;
+  let threatDist = 650;
+  for (const e of enemies) {
+    const toL = Vec3.sub(leader.pos, e.pos);
+    const d = Vec3.length(toL);
+    if (d > threatDist || d < 1) continue;
+    const eFwd = Quat.rotateVec({ x: 0, y: 0, z: -1 }, e.quat);
+    const dotToLeader = Vec3.dot(eFwd, Vec3.scale(toL, 1 / d));
+    if (dotToLeader > 0.65) {
+      threat = e;
+      threatDist = d;
+    }
+  }
+  if (threat) {
+    return { role: 'rescue', targetEnemy: threat, aimPos: null, desiredSpeed: null, suppressFire: false };
+  }
+
+  // State B: Target Split / High Cover — avoid dogpiling the leader's current target
+  let leaderTarget = null;
+  let leaderTargetDist = 900;
+  for (const e of enemies) {
+    const toE = Vec3.sub(e.pos, leader.pos);
+    const d = Vec3.length(toE);
+    if (d > leaderTargetDist || d < 1) continue;
+    const dotFromLeader = Vec3.dot(leaderFwd3, Vec3.scale(toE, 1 / d));
+    if (dotFromLeader > 0.60) {
+      leaderTarget = e;
+      leaderTargetDist = d;
+    }
+  }
+  if (leaderTarget) {
+    let otherEnemy = null;
+    let otherDist = 1600;
+    for (const e of enemies) {
+      if (e === leaderTarget) continue;
+      const d = Vec3.length(Vec3.sub(e.pos, ac.pos));
+      if (d < otherDist) {
+        otherEnemy = e;
+        otherDist = d;
+      }
+    }
+    if (otherEnemy) {
+      return { role: 'split', targetEnemy: otherEnemy, aimPos: null, desiredSpeed: null, suppressFire: false };
+    }
+    if (leaderTargetDist < 650) {
+      const cx = leaderTarget.pos.x + lRight.x * sideBias * 220;
+      const cz = leaderTarget.pos.z + lRight.z * sideBias * 220;
+      const cy = clamp(leaderTarget.pos.y + 190, getTerrainHeight(cx, cz) + 220, 1900);
+      return {
+        role: 'high_cover',
+        targetEnemy: leaderTarget,
+        aimPos: { x: cx, y: cy, z: cz },
+        desiredSpeed: null,
+        suppressFire: true,
+      };
+    }
+  }
+
+  // State C: Rotte Formation Escort when no enemies are close
+  const anyNearLeader = enemies.some((e) => Vec3.length(Vec3.sub(e.pos, leader.pos)) < 1150);
+  const anyNearSelf = enemies.some((e) => Vec3.length(Vec3.sub(e.pos, ac.pos)) < 850);
+  if (!anyNearLeader && !anyNearSelf) {
+    const sx = leader.pos.x + lRight.x * sideBias * 115 - lFwd.x * 85 + leader.vel.x * 0.65;
+    const sz = leader.pos.z + lRight.z * sideBias * 115 - lFwd.z * 85 + leader.vel.z * 0.65;
+    const sy = Math.max(leader.pos.y + 45 + leader.vel.y * 0.4, getTerrainHeight(sx, sz) + 220);
+    const slotErr = Vec3.dot(Vec3.sub({ x: sx, y: sy, z: sz }, ac.pos), lFwd);
+    const desiredSpeed = clamp(leader.airspeed + slotErr * 0.25, 65, 220);
+    return {
+      role: 'formation',
+      targetEnemy: null,
+      aimPos: { x: sx, y: sy, z: sz },
+      desiredSpeed,
+      suppressFire: true,
+    };
+  }
+
+  return null;
 }
 
 function emptyAiInput(name) {
@@ -90,7 +217,7 @@ export function computeAiInput(ac, enemyArg, world, dt = 1 / 60) {
   const activeModeId = world.rules?.gameMode || 'dogfight';
   const modeSpec = getGameModeSpec(activeModeId);
   const isFfa = !modeSpec.isTeamMode && Boolean(modeSpec.pvpDamage);
-  const enemy = enemyArg && enemyArg.alive && (isFfa || enemyArg.team !== ac.team)
+  let enemy = enemyArg && enemyArg.alive && (isFfa || enemyArg.team !== ac.team)
     ? enemyArg
     : selectBestTarget(ac, world);
 
@@ -99,9 +226,20 @@ export function computeAiInput(ac, enemyArg, world, dt = 1 / 60) {
   const euler = Quat.toEulerYawPitchRoll(ac.quat);
 
   const spec = getAircraftSpec(ac.aircraftType);
+  const stallMs = (spec.vStallLandKmh || 115) / 3.6;
+  const takeoffMs = (spec.vTakeoffKmh || 175) / 3.6;
+  const lowSpeedThresh = spec.isSeaplane
+    ? Math.max(30, stallMs * 1.32)
+    : Math.max(54, stallMs * 1.55);
+  const safeClimbSpeed = spec.isSeaplane
+    ? Math.max(44, takeoffMs * 1.28)
+    : Math.max(66, takeoffMs * 1.25);
+  const climbPitchTarget = spec.aiClimbPitchRad ?? (spec.isSeaplane ? 0.16 : 0.28);
+  const climbPitchGain = spec.isSeaplane ? 1.8 : 2.2;
   const skill = SKILL_PROFILES[ac.aiSkill] || SKILL_PROFILES.normal;
   const tactic = resolveEffectiveTactic(ac, spec);
   const isPassive = tactic === 'passive';
+  const isEvasive = tactic === 'evasive';
   const modeObj = world.modeManager?.getAiObjective?.(ac) || null;
 
   // --- 0. Automated Runway / Water Takeoff & Climb-Out Sequence ---
@@ -136,8 +274,10 @@ export function computeAiInput(ac, enemyArg, world, dt = 1 / 60) {
     input.toggleGear = true;
   }
   if (ac.agl < 135 && ac.pos.y < 165 && (!modeObj?.lowAltFloor || ac.agl < 24 || ac.gearPos > 0.5 || ac.airspeed < 55)) {
+    const speedMargin = clamp((ac.airspeed - lowSpeedThresh) / Math.max(10, safeClimbSpeed - lowSpeedThresh), 0, 1);
+    const targetPitch = climbPitchTarget * (0.35 + 0.65 * speedMargin);
     input.roll = clamp(-euler.roll * 1.6, -1, 1);
-    input.pitch = clamp(0.45 - euler.pitch * 0.6, 0.15, 0.75);
+    input.pitch = clamp((targetPitch - euler.pitch) * climbPitchGain - ac.omega.x * 0.25, -0.35, 0.65);
     input.throttleTarget = spec.hasWep !== false ? CFG.wepMultiplier : 1.0;
     return input;
   }
@@ -163,19 +303,23 @@ export function computeAiInput(ac, enemyArg, world, dt = 1 / 60) {
   const pred1Floor = modeObj?.lowAltFloor ? 28 : 230;
   const pred2Floor = modeObj?.lowAltFloor ? 24 : 200;
   if (ac.pos.y < terrainFloor || agl < aglFloor || predAgl1 < pred1Floor || predAgl2 < pred2Floor) {
-    // Roll wings level and pull firmly upward with full power to clear terrain ridges
+    // Roll wings level and climb at a speed-aware target pitch (avoids stall porpoising on lower-powered planes)
+    const urgentClear = agl < 110 || predAgl1 < 90 || ac.vel.y < -15;
+    const speedMargin = clamp((ac.airspeed - lowSpeedThresh) / Math.max(10, safeClimbSpeed - lowSpeedThresh), 0, 1);
+    const avoidPitch = urgentClear
+      ? (spec.isSeaplane ? 0.24 : 0.36)
+      : (ac.airspeed < lowSpeedThresh + 5 && agl > 60 ? 0.05 : climbPitchTarget * (0.35 + 0.65 * speedMargin));
     input.roll = clamp(-euler.roll * 1.8, -1, 1);
-    input.pitch = clamp(0.8 - euler.pitch * 0.65, 0.35, 1.0);
+    input.pitch = clamp((avoidPitch - euler.pitch) * climbPitchGain - ac.omega.x * 0.25, -0.35, 0.85);
     input.yaw = 0;
-    input.throttleTarget = ac.engineTemp > 102 ? 1.0 : CFG.wepMultiplier;
+    input.throttleTarget = spec.hasWep === false || ac.engineTemp > 102 ? 1.0 : CFG.wepMultiplier;
     return input;
   }
 
   // --- 2. Stall / Low-energy recovery ---
-  const lowSpeedThresh = spec.isSeaplane ? 40 : 56;
   if (ac.stallFactor > 0.08 || ac.airspeed < lowSpeedThresh || ac.alpha > 0.21) {
     input.roll = clamp(-euler.roll * 1.2, -0.75, 0.75);
-    input.pitch = -0.35;
+    input.pitch = clamp((-0.14 - euler.pitch) * 1.8 - ac.omega.x * 0.2, -0.55, 0.15);
     input.yaw = clamp(-ac.beta * 1.8, -0.8, 0.8);
     input.throttleTarget = spec.hasWep === false || ac.engineTemp > 103 ? 1.0 : CFG.wepMultiplier;
     return input;
@@ -193,8 +337,21 @@ export function computeAiInput(ac, enemyArg, world, dt = 1 / 60) {
     modeTargetPos = aimPos;
   }
 
+  let wingmanPlan = null;
+  if (tactic === 'wingman' && !modeTargetPos && modeSpec.isTeamMode) {
+    const leader = selectWingmanLeader(ac, world);
+    if (leader) {
+      wingmanPlan = computeWingmanPlan(ac, leader, world, sideBias);
+      if (wingmanPlan?.targetEnemy) enemy = wingmanPlan.targetEnemy;
+    }
+  }
+  ac.aiWingmanRole = wingmanPlan?.role || null;
+
   if (modeTargetPos) {
     // Guided toward active game mode objective (balloon / race gate / landing / low-alt orbit)
+  } else if (wingmanPlan?.aimPos) {
+    aimPos = wingmanPlan.aimPos;
+    distToEnemy = enemy ? Vec3.length(Vec3.sub(enemy.pos, ac.pos)) : Vec3.length(Vec3.sub(aimPos, ac.pos));
   } else if (isPassive) {
     // Harmless test-flight target drone: smooth steady orbit around central island, never fires
     const orbitAngle = world.simTime * 0.08 + ac.id * 1.3;
@@ -203,6 +360,41 @@ export function computeAiInput(ac, enemyArg, world, dt = 1 / 60) {
       y: 850,
       z: Math.sin(orbitAngle) * 1200,
     };
+  } else if (isEvasive) {
+    // Unarmed evasive target: patrols smoothly until approached, then breaks & weaves defensively
+    if (distFromCenter > 3800) {
+      aimPos = { x: 0, y: 900 + sideBias * 60, z: 0 };
+    } else if (enemy && enemy.alive) {
+      const toEnemy = Vec3.sub(enemy.pos, ac.pos);
+      distToEnemy = Vec3.length(toEnemy);
+      if (distToEnemy < 1100) {
+        const breakSign = Math.sin(world.simTime * 0.7 + ac.id * 1.9) >= 0 ? 1 : -1;
+        const hLen = Math.hypot(toEnemy.x, toEnemy.z);
+        const horiz = hLen > 1 ? { x: toEnemy.x / hLen, y: 0, z: toEnemy.z / hLen } : { x: 0, y: 0, z: -1 };
+        const perp = { x: -horiz.z * breakSign, y: 0, z: horiz.x * breakSign };
+        const latDist = distToEnemy < 520 ? 420 : 450;
+        const awayDist = distToEnemy < 520 ? 180 : 220;
+        const weaveAlt = Math.cos(world.simTime * 1.1 + ac.id) * (distToEnemy < 520 ? 140 : 80);
+        const tx = ac.pos.x + perp.x * latDist - horiz.x * awayDist;
+        const tz = ac.pos.z + perp.z * latDist - horiz.z * awayDist;
+        const minAlt = getTerrainHeight(tx, tz) + 240;
+        aimPos = { x: tx, y: clamp(ac.pos.y + weaveAlt, minAlt, 1650), z: tz };
+      } else {
+        const orbitAngle = world.simTime * 0.10 + ac.id * 1.3;
+        aimPos = {
+          x: Math.cos(orbitAngle) * 1300,
+          y: 880,
+          z: Math.sin(orbitAngle) * 1300,
+        };
+      }
+    } else {
+      const orbitAngle = world.simTime * 0.10 + ac.id * 1.3;
+      aimPos = {
+        x: Math.cos(orbitAngle) * 1300,
+        y: 880,
+        z: Math.sin(orbitAngle) * 1300,
+      };
+    }
   } else if (distFromCenter > 4600) {
     // Turn back toward central volcano island
     aimPos = { x: 0, y: 920 + sideBias * 60, z: 0 };
@@ -320,8 +512,10 @@ export function computeAiInput(ac, enemyArg, world, dt = 1 / 60) {
     const rollScale = d.z > 0.2 ? 0.95 : 1.15;
     rollCmd = clamp(desiredBank * rollScale, -1, 1);
 
-    // Preserve corner energy: ease off hard pull if speed drops below ~260 km/h
-    const energyFactor = clamp((ac.airspeed - 60) / 30, 0.35, 1.0);
+    // Preserve corner energy scaled to each aircraft's speed band
+    const cornerFloor = spec.isSeaplane ? 38 : 60;
+    const cornerSpan = spec.isSeaplane ? 18 : 30;
+    const energyFactor = clamp((ac.airspeed - cornerFloor) / cornerSpan, 0.35, 1.0);
     const dmgAgility = (ac.smokeLevel || 0) > 0.35 ? 0.85 : 1.0;
     const pullAlignment = clamp((d.y + 0.35) / 0.85, 0, 1);
     const turnDemand = (d.z > 0 ? 0.9 : Math.max(pullAlignment, 0.25)) * dmgAgility * skill.turnScale;
@@ -398,14 +592,24 @@ export function computeAiInput(ac, enemyArg, world, dt = 1 / 60) {
       ac.aiThrottleTimer = 1.0;
     }
   }
-  if (modeTargetPos && modeObj?.throttleBoost) {
+  if (isEvasive && !modeTargetPos) {
+    const canEvasiveWep =
+      skill.useWep && (spec.propulsion === 'rocket' ? !ac.rocketFuelEmpty : (spec.hasWep !== false && !ac.wepEmpty && ac.engineTemp < 102));
+    input.throttleTarget = distToEnemy < 1100 ? (canEvasiveWep ? (spec.wepMultiplier || CFG.wepMultiplier) : 1.0) : 0.78;
+  } else if (modeTargetPos && modeObj?.throttleBoost) {
     input.throttleTarget = ac.engineTemp > 106 ? 1.0 : (spec.wepMultiplier || CFG.wepMultiplier);
+  } else if (wingmanPlan?.desiredSpeed != null && !isRocket) {
+    const spdErr = wingmanPlan.desiredSpeed - ac.airspeed;
+    input.throttleTarget = clamp(0.76 + spdErr * 0.015, 0.35, canUseWep && ac.engineTemp < 98 ? (spec.wepMultiplier || CFG.wepMultiplier) : 1.0);
   } else {
     input.throttleTarget = ac.aiDesiredThrottle;
   }
 
   // --- 6. Guns firing solution ---
-  if (modeTargetPos) {
+  if (isEvasive || wingmanPlan?.suppressFire) {
+    input.firePrimary = false;
+    input.zoom = false;
+  } else if (modeTargetPos) {
     const hasAmmo = (ac.weapons?.[0]?.ammo ?? 0) > 0;
     input.firePrimary = Boolean(modeObj?.shouldFire) && hasAmmo && distToEnemy >= 60 && distToEnemy <= 720 && d.z < -0.985;
     input.zoom = Boolean(modeObj?.shouldFire) && distToEnemy < 520 && d.z < -0.95;

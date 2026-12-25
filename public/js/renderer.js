@@ -69,9 +69,14 @@ export class FlightRenderer {
     this.tracerMatRed = new THREE.MeshBasicMaterial({ color: 0xff8a65 });
     this.bulletMatDim = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.35 });
 
-    // Particles for smoke & explosions
+    // Particles for smoke & explosions (object-pooled to avoid GC/shader churn)
     this.particles = [];
+    this.particlePool = [];
     this.particleGeo = new THREE.IcosahedronGeometry(1, 0);
+    this.mobileQuality = false;
+    this.maxParticles = 240;
+    this.particleRateScale = 1.0;
+    this.puffScaleBoost = 1.0;
 
     this.viewMode = 'cockpit'; // 'cockpit' | 'chase'
     this.lookYaw = 0;
@@ -112,6 +117,54 @@ export class FlightRenderer {
     this.renderer.setSize(this.viewportWidth, this.viewportHeight, false);
   }
 
+  setMobileQuality(enabled) {
+    this.mobileQuality = Boolean(enabled);
+    this.maxParticles = this.mobileQuality ? 110 : 240;
+    this.particleRateScale = this.mobileQuality ? 0.62 : 1.0;
+    this.puffScaleBoost = this.mobileQuality ? 1.18 : 1.0;
+  }
+
+  _acquireParticleMesh(color, opacity) {
+    let mesh = this.particlePool.pop();
+    if (!mesh) {
+      const mat = new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity,
+        depthWrite: false,
+      });
+      mesh = new THREE.Mesh(this.particleGeo, mat);
+      this.scene.add(mesh);
+    } else {
+      mesh.material.color.setHex(color);
+      mesh.material.opacity = opacity;
+    }
+    mesh.visible = true;
+    return mesh;
+  }
+
+  _releaseParticle(idx) {
+    const pt = this.particles[idx];
+    if (!pt) return;
+    pt.mesh.visible = false;
+    this.particlePool.push(pt.mesh);
+    this.particles.splice(idx, 1);
+  }
+
+  _ensureParticleBudget(allowPriority = false) {
+    if (this.particles.length < this.maxParticles) return true;
+    if (!allowPriority) return false;
+    // Evict oldest ambient particle so high-impact bursts always show without exceeding budget
+    const ambientIdx = this.particles.findIndex((p) => !p.priority);
+    if (ambientIdx >= 0) {
+      this._releaseParticle(ambientIdx);
+      return true;
+    }
+    if (this.particles.length < this.maxParticles + 16) return true;
+    this._releaseParticle(0);
+    return true;
+  }
+
   resize(width = null, height = null) {
     const vv = window.visualViewport;
     const w = Math.max(1, Math.floor(width || vv?.width || window.innerWidth));
@@ -132,20 +185,17 @@ export class FlightRenderer {
   }
 
   spawnExplosion(pos) {
-    for (let i = 0; i < 26; i++) {
-      const isFire = i < 14;
+    const total = this.mobileQuality ? 14 : 24;
+    const fireCount = this.mobileQuality ? 8 : 13;
+    for (let i = 0; i < total; i++) {
+      if (!this._ensureParticleBudget(true)) break;
+      const isFire = i < fireCount;
       const baseOpacity = isFire ? 0.95 : 0.75;
-      const mat = new THREE.MeshBasicMaterial({
-        color: isFire ? (i % 2 === 0 ? 0xffae34 : 0xff4e2a) : 0x222222,
-        transparent: true,
-        opacity: baseOpacity,
-        depthWrite: false,
-      });
-      const mesh = new THREE.Mesh(this.particleGeo, mat);
+      const color = isFire ? (i % 2 === 0 ? 0xffae34 : 0xff4e2a) : 0x222222;
+      const mesh = this._acquireParticleMesh(color, baseOpacity);
       mesh.position.set(pos[0], pos[1], pos[2]);
-      const scale = isFire ? 2.5 + Math.random() * 4.5 : 3.5 + Math.random() * 5.5;
+      const scale = (isFire ? 2.5 + Math.random() * 4.5 : 3.5 + Math.random() * 5.5) * this.puffScaleBoost;
       mesh.scale.setScalar(scale);
-      this.scene.add(mesh);
       this.particles.push({
         mesh,
         vel: new THREE.Vector3(
@@ -155,20 +205,22 @@ export class FlightRenderer {
         ),
         life: 0,
         maxLife: isFire ? 0.75 + Math.random() * 0.4 : 1.6 + Math.random() * 1.1,
-        grow: isFire ? 3.0 : 5.5,
+        grow: (isFire ? 3.0 : 5.5) * this.puffScaleBoost,
         baseOpacity,
         currentOpacity: baseOpacity,
+        priority: true,
       });
     }
   }
 
   spawnHitSpark(pos) {
-    for (let i = 0; i < 6; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color: 0xffd56b, transparent: true, opacity: 1, depthWrite: false });
-      const mesh = new THREE.Mesh(this.particleGeo, mat);
+    const count = this.mobileQuality ? 4 : 6;
+    const sparkBoost = this.mobileQuality ? 1.15 : 1.0;
+    for (let i = 0; i < count; i++) {
+      if (!this._ensureParticleBudget(true)) break;
+      const mesh = this._acquireParticleMesh(0xffd56b, 1);
       mesh.position.set(pos[0], pos[1], pos[2]);
-      mesh.scale.setScalar(0.55 + Math.random() * 0.6);
-      this.scene.add(mesh);
+      mesh.scale.setScalar((0.55 + Math.random() * 0.6) * sparkBoost);
       this.particles.push({
         mesh,
         vel: new THREE.Vector3(
@@ -178,9 +230,10 @@ export class FlightRenderer {
         ),
         life: 0,
         maxLife: 0.25 + Math.random() * 0.15,
-        grow: 0.5,
+        grow: 0.5 * sparkBoost,
         baseOpacity: 1.0,
         currentOpacity: 1.0,
+        priority: true,
       });
     }
   }
@@ -191,17 +244,12 @@ export class FlightRenderer {
       : team === 'red'
         ? [0xff4f4f, 0xffb347, 0xffffff]
         : [0xffd24d, 0xff9f1c, 0xffffff];
-    for (let i = 0; i < 22; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        color: palette[i % palette.length],
-        transparent: true,
-        opacity: 0.95,
-        depthWrite: false,
-      });
-      const mesh = new THREE.Mesh(this.particleGeo, mat);
+    const count = this.mobileQuality ? 12 : 20;
+    for (let i = 0; i < count; i++) {
+      if (!this._ensureParticleBudget(true)) break;
+      const mesh = this._acquireParticleMesh(palette[i % palette.length], 0.95);
       mesh.position.set(pos[0], pos[1], pos[2]);
-      mesh.scale.setScalar(2.0 + Math.random() * 2.8);
-      this.scene.add(mesh);
+      mesh.scale.setScalar((2.0 + Math.random() * 2.8) * this.puffScaleBoost);
       this.particles.push({
         mesh,
         vel: new THREE.Vector3(
@@ -211,9 +259,10 @@ export class FlightRenderer {
         ),
         life: 0,
         maxLife: 0.55 + Math.random() * 0.45,
-        grow: 2.2,
+        grow: 2.2 * this.puffScaleBoost,
         baseOpacity: 0.95,
         currentOpacity: 0.95,
+        priority: true,
       });
     }
   }
@@ -576,7 +625,7 @@ export class FlightRenderer {
           for (let i = 0; i < engOffsets.length; i++) {
             const eHealth = engs[i] ?? 1;
             if (eHealth >= 0.6) continue;
-            const chance = eHealth < 0.25 ? 0.55 : 0.28;
+            const chance = (eHealth < 0.25 ? 0.55 : 0.28) * this.particleRateScale;
             if (Math.random() > chance) continue;
             const [ex, ey, ez] = engOffsets[i];
             const wp = new THREE.Vector3(ex, ey, ez + 2.5).applyQuaternion(entry.interpQuat).add(entry.interpPos);
@@ -659,7 +708,7 @@ export class FlightRenderer {
   }
 
   _spawnSmokePuff(pos, smokeType = 'dark', intensity = 1) {
-    if (this.particles.length > 260) return;
+    if (!this._ensureParticleBudget(false)) return;
     let color = 0x1e1e1e;
     let baseOpacity = 0.5;
     let grow = 3.4;
@@ -684,17 +733,12 @@ export class FlightRenderer {
       maxLife = 1.45;
       scale = 1.9 + Math.random() * 1.2;
     }
+    scale *= this.puffScaleBoost;
+    grow *= this.puffScaleBoost;
     baseOpacity = Math.min(0.85, baseOpacity * (0.65 + 0.35 * Math.min(1, intensity)));
-    const mat = new THREE.MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: baseOpacity,
-      depthWrite: false,
-    });
-    const mesh = new THREE.Mesh(this.particleGeo, mat);
+    const mesh = this._acquireParticleMesh(color, baseOpacity);
     mesh.position.set(pos[0], pos[1], pos[2]);
     mesh.scale.setScalar(scale);
-    this.scene.add(mesh);
     this.particles.push({
       mesh,
       vel: new THREE.Vector3((Math.random() - 0.5) * 4, 3 + Math.random() * 4, (Math.random() - 0.5) * 4),
@@ -703,55 +747,47 @@ export class FlightRenderer {
       grow,
       baseOpacity,
       currentOpacity: baseOpacity,
+      priority: false,
     });
   }
 
   _spawnRocketTrail(pos, quatArr, throttle, ownerId) {
-    if (this.particles.length > 260) return;
-    const q = new THREE.Quaternion(quatArr[0], quatArr[1], quatArr[2], quatArr[3]);
-    const nozzleOffset = new THREE.Vector3(0, 0.02, 3.85).applyQuaternion(q);
+    if (!this._ensureParticleBudget(false)) return;
+    this.tempQuat.set(quatArr[0], quatArr[1], quatArr[2], quatArr[3]);
+    this.tempVec.set(0, 0.02, 3.85).applyQuaternion(this.tempQuat);
     const baseOpacity = throttle > 1.0 ? 0.20 : 0.15;
-    const mat = new THREE.MeshBasicMaterial({
-      color: throttle > 1.0 ? 0xffdfb0 : 0xeef5fa,
-      transparent: true,
-      opacity: baseOpacity,
-      depthWrite: false,
-    });
-    const mesh = new THREE.Mesh(this.particleGeo, mat);
-    mesh.position.set(pos[0] + nozzleOffset.x, pos[1] + nozzleOffset.y, pos[2] + nozzleOffset.z);
-    mesh.scale.setScalar(0.18 + Math.min(1.35, throttle) * 0.12);
-    this.scene.add(mesh);
+    const color = throttle > 1.0 ? 0xffdfb0 : 0xeef5fa;
+    const boost = this.mobileQuality ? 1.12 : 1.0;
+    const mesh = this._acquireParticleMesh(color, baseOpacity);
+    mesh.position.set(pos[0] + this.tempVec.x, pos[1] + this.tempVec.y, pos[2] + this.tempVec.z);
+    mesh.scale.setScalar((0.18 + Math.min(1.35, throttle) * 0.12) * boost);
     this.particles.push({
       mesh,
       vel: new THREE.Vector3((Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.2, (Math.random() - 0.5) * 1.2),
       life: 0,
       maxLife: 0.45 + Math.random() * 0.20,
-      grow: 0.75,
+      grow: 0.75 * boost,
       baseOpacity,
       currentOpacity: baseOpacity,
       fadePower: 1.5,
       isRocketTrail: true,
       ownerId,
+      priority: false,
     });
   }
 
   _spawnWaterSpray(pos, vel = [0, 0, 0]) {
-    if (this.particles.length > 260) return;
-    for (const side of [-1, 1]) {
-      const mat = new THREE.MeshBasicMaterial({
-        color: Math.random() > 0.35 ? 0xf2fbff : 0x9ce8f5,
-        transparent: true,
-        opacity: 0.62,
-        depthWrite: false,
-      });
-      const mesh = new THREE.Mesh(this.particleGeo, mat);
+    const sides = this.mobileQuality ? [Math.random() < 0.5 ? -1 : 1] : [-1, 1];
+    for (const side of sides) {
+      if (!this._ensureParticleBudget(false)) return;
+      const color = Math.random() > 0.35 ? 0xf2fbff : 0x9ce8f5;
+      const mesh = this._acquireParticleMesh(color, 0.62);
       mesh.position.set(
         pos[0] + side * (1.2 + Math.random() * 0.6),
         0.55 + Math.random() * 0.35,
         pos[2] + (Math.random() - 0.5) * 1.4
       );
-      mesh.scale.setScalar(0.55 + Math.random() * 0.45);
-      this.scene.add(mesh);
+      mesh.scale.setScalar((0.55 + Math.random() * 0.45) * this.puffScaleBoost);
       this.particles.push({
         mesh,
         vel: new THREE.Vector3(
@@ -761,9 +797,10 @@ export class FlightRenderer {
         ),
         life: 0,
         maxLife: 0.55 + Math.random() * 0.35,
-        grow: 2.2,
+        grow: 2.2 * this.puffScaleBoost,
         baseOpacity: 0.62,
         currentOpacity: 0.62,
+        priority: false,
       });
     }
   }
@@ -866,7 +903,7 @@ export class FlightRenderer {
 
       if (ac.alive) {
         const smokeLv = ac.smokeLevel ?? ((ac.engineDamaged || ac.hp < ac.maxHp * 0.45) ? 0.6 : 0);
-        if (smokeLv > 0.08 && Math.random() < 0.14 + smokeLv * 0.44) {
+        if (smokeLv > 0.08 && Math.random() < (0.14 + smokeLv * 0.44) * this.particleRateScale) {
           this._spawnSmokePuff(ac.pos, ac.smokeType || 'dark', smokeLv);
         }
       }
@@ -886,10 +923,10 @@ export class FlightRenderer {
       } else if (para) {
         para.visible = false;
       }
-      if (ac.alive && ac.onGround && ac.onWater && ac.airspeed > 4 && Math.random() < 0.55) {
+      if (ac.alive && ac.onGround && ac.onWater && ac.airspeed > 4 && Math.random() < 0.55 * this.particleRateScale) {
         this._spawnWaterSpray(ac.pos, ac.vel);
       }
-      if (ac.alive && ac.isRocket && !ac.rocketFuelEmpty && (ac.throttle || 0) > 0.05 && Math.random() < 0.45) {
+      if (ac.alive && ac.isRocket && !ac.rocketFuelEmpty && (ac.throttle || 0) > 0.05 && Math.random() < 0.45 * this.particleRateScale) {
         this._spawnRocketTrail(ac.pos, ac.quat, ac.throttle || 0, ac.id);
       }
     }
@@ -924,9 +961,7 @@ export class FlightRenderer {
       const pt = this.particles[i];
       pt.life += dt;
       if (pt.life >= pt.maxLife) {
-        this.scene.remove(pt.mesh);
-        pt.mesh.material.dispose();
-        this.particles.splice(i, 1);
+        this._releaseParticle(i);
         continue;
       }
       const t = pt.life / pt.maxLife;
@@ -1088,9 +1123,9 @@ export class FlightRenderer {
 
       // Use locked target if still alive and opposing; in king_hunt prefer the King by default
       const mode = snapshot.mode;
-      const isFfa = mode?.id === 'king_hunt';
+      const isFfa = mode?.id === 'king_hunt' || mode?.id === 'deathmatch';
       const isBossRaid = mode?.id === 'boss_b29';
-      const kingId = isFfa ? mode.kingId : null;
+      const kingId = mode?.id === 'king_hunt' ? mode.kingId : null;
       let enemy = null;
       let bestEnemyDistSq = Infinity;
       if (self && !isBossRaid) {

@@ -69,6 +69,7 @@ export function stepAircraft(ac, input, dt, options = {}) {
     ac.gearPos = moveToward(ac.gearPos ?? 0, ac.gearTarget ?? 0, dt / 2.2);
   }
   ac.braking = Boolean(input.brake);
+  ac.airbrake = !ac.onGround && Boolean(spec.hasAirbrake) && Boolean(input.brake);
   ac.inWaterZone = Boolean(getSeaplaneZoneAt(ac.pos.x, ac.pos.z));
 
   // --- Continuous Throttle with 100% MIL detent + re-press WEP & 5-Min WEP Reserve ---
@@ -237,7 +238,7 @@ export function stepAircraft(ac, input, dt, options = {}) {
     ac.flapStage = 1; // Takeoff / Combat
   } else if (((ac.gearTarget ?? 0) > 0.5 || (ac.gearPos ?? 0) > 0.5) && airspeed < 65) {
     ac.flapStage = 2; // Landing
-  } else if (airspeed < 88 && (Math.abs(alpha) > 0.11 || ac.elevator > 0.45)) {
+  } else if (spec.hasCombatFlaps !== false && airspeed < 88 && (Math.abs(alpha) > 0.11 || ac.elevator > 0.45)) {
     ac.flapStage = 1; // Combat turn assist
   } else {
     ac.flapStage = 0; // Retracted for cruise / high speed
@@ -270,6 +271,7 @@ export function stepAircraft(ac, input, dt, options = {}) {
   const stallDrag = CFG.stallDragFactor * stallFactor * stallFactor;
   const flapDrag = 0.060 * flapPos;
   const gearDrag = 0.038 * gearPos;
+  const airbrakeDrag = ac.airbrake ? 0.085 : 0;
   // Windmilling propeller braking drag (skipped for clean-gliding rockets!)
   const propBrakeDrag =
     !isRocket && !ac.onGround && ac.throttle < 0.40 && airspeed > 32
@@ -284,7 +286,7 @@ export function stepAircraft(ac, input, dt, options = {}) {
     ? 0.007 * (pd.wingLeft + pd.wingRight + pd.fuselage + pd.tail)
     : (uniformDamageEnabled ? 0.004 * uniformLoss : 0);
   const baseCd0 = spec.cd0 ?? CFG.cd0;
-  const cd = baseCd0 + damageDrag + propBrakeDrag + waveDrag + flapDrag + gearDrag + inducedDrag + stallDrag + 0.35 * beta * beta;
+  const cd = baseCd0 + damageDrag + propBrakeDrag + waveDrag + flapDrag + gearDrag + airbrakeDrag + inducedDrag + stallDrag + 0.35 * beta * beta;
 
   const liftMag = qDyn * spec.wingArea * cl;
   const dragMag = qDyn * spec.wingArea * cd;
@@ -517,7 +519,7 @@ export function stepAircraft(ac, input, dt, options = {}) {
     const adverseYaw = -0.10 * ac.aileron * clamp(controlQNorm, 0.1, 1.5);
     const yawDamp = -CFG.yawDamping * dampBoost * ac.omega.y * clamp(controlQNorm, 0.3, 2.2);
 
-    const stickyCatch = stickyAim && (input.zoom || input.firePrimary) && stickyAim.strength > 0.25;
+    const stickyCatch = stickyAim && (input.zoom || input.firePrimary || input.fireGun) && stickyAim.strength > 0.25;
     const stickyPitchNudge = stickyCatch && stickyAim.leadLocal
       ? clamp(stickyAim.leadLocal.y * 1.4, -0.35, 0.35) * stickyAim.strength * controlQNorm
       : 0;

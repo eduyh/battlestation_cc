@@ -199,6 +199,21 @@ const COCKPIT_THEMES = {
     canopyStyle: 'angular',
     upperHoodLip: true,
   },
+  bf109: {
+    interiorHex: 0x2a3139, // Luftwaffe RLM 66 dark blue-grey
+    frameHex: 0x1f252c,
+    panelBg: '#1c2228',
+    subBg: '#272f37',
+    labelColor: '#e2e6e9',
+    needleColor: '#f2da46',
+    bezelRings: { asi: '#e0b83a', alt: '#e6eaee', oil: '#b0713b' },
+    stickStyle: 'standard',
+    sightStyle: 'revi16b',
+    labels: { asi: 'FAHRT', alt: 'HÖHE', vsi: 'STEIG', rpm: 'U/MIN', oil: 'ÖL', g: 'G' },
+    hasWepLamp: true,
+    canopyStyle: 'erla_haube',
+    upperHoodLip: false,
+  },
   p38: {
     interiorHex: 0x3b4d38, // USAAF twin-engine cockpit green
     frameHex: 0x1d2320,
@@ -855,6 +870,48 @@ function renderPanelCanvas(ctx, state, theme = COCKPIT_THEMES.mustang, aircraftT
     drawOIL(ctx, 640, 382, 68, temp, theme, glassDials);
     drawGMeter(ctx, 812, 382, 64, gLoad, theme, glassDials);
     drawStatusBlock(ctx, 918, 288, state, theme);
+  } else if (aircraftType === 'bf109') {
+    // Compact arched Luftwaffe Bf 109 K-4 Gerätebrett with MW-50 accent strip
+    ctx.fillStyle = theme.subBg;
+    ctx.strokeStyle = '#3f4a56';
+    ctx.lineWidth = 2.5;
+    ctx.fillRect(28, 30, 968, 456);
+    ctx.strokeRect(28, 30, 968, 456);
+
+    ctx.fillStyle = '#2d353e';
+    ctx.strokeStyle = '#53606d';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(58, 268);
+    ctx.lineTo(58, 128);
+    ctx.quadraticCurveTo(512, -10, 966, 128);
+    ctx.lineTo(966, 268);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Thin yellow MW-50 accent bar along the upper panel edge
+    ctx.fillStyle = '#e0b83a';
+    ctx.fillRect(422, 264, 180, 6);
+
+    drawPanelScrews(ctx, [
+      [74, 138], [512, 54], [950, 138],
+      [74, 254], [950, 254],
+    ]);
+
+    // Arched upper row: ASI, AI, ALT, VSI
+    drawASI(ctx, 200, 168, 78, airspeedKmh, theme, glassDials, aircraftType);
+    drawAI(ctx, 412, 138, 84, pitchDeg, rollDeg, glassDials);
+    drawALT(ctx, 622, 138, 82, altM, theme, glassDials);
+    drawVSI(ctx, 824, 168, 74, climbRate, theme, glassDials);
+
+    // Lower compact row: HDG, SLIP, RPM, OIL, G, STATUS
+    drawHDG(ctx, 118, 378, 68, headingDeg, glassDials);
+    drawSlip(ctx, 286, 380, 62, betaDeg, glassDials);
+    drawRPM(ctx, 458, 380, 68, rpm, theme, glassDials);
+    drawOIL(ctx, 636, 380, 68, temp, theme, glassDials);
+    drawGMeter(ctx, 804, 380, 62, gLoad, theme, glassDials);
+    drawStatusBlock(ctx, 908, 288, state, theme);
   } else if (aircraftType === 'p38') {
     // USAAF P-38L twin-engine panel with dual L/R RPM sub-marks
     ctx.fillStyle = theme.subBg;
@@ -1613,6 +1670,36 @@ function buildCanopyFrame(canopyStyle, matFrame, matInterior, matPaneGlass) {
     armorSlab.position.set(0, 0.72, 0.36);
     armorSlab.rotation.x = -0.18;
     g.add(armorSlab);
+  } else if (canopyStyle === 'erla_haube') {
+    // Bf 109 K-4 Erla Haube: crisp angled clear-view windscreen, wide open sides, single rear bow & Galland-Panzer
+    const eTL = new THREE.Vector3(-0.18, 0.96, -0.34);
+    const eTR = new THREE.Vector3(0.18, 0.96, -0.34);
+    g.add(createStrut(FL, eTL, 0.017, 0.019, matFrame));
+    g.add(createStrut(FR, eTR, 0.017, 0.019, matFrame));
+    g.add(createStrut(eTL, eTR, 0.017, 0.019, matFrame));
+    g.add(createStrut(BL, eTL, 0.014, 0.016, matFrame));
+    g.add(createStrut(BR, eTR, 0.014, 0.016, matFrame));
+    g.add(createQuadPane(FL, FR, eTR, eTL, matPaneGlass));
+    g.add(createQuadPane(BL, FL, eTL, BL, matPaneGlass));
+    g.add(createQuadPane(FR, BR, BR, eTR, matPaneGlass));
+
+    g.add(createTubeArch([
+      new THREE.Vector3(-0.40, 0.59, 0.48),
+      new THREE.Vector3(-0.27, 0.85, 0.46),
+      new THREE.Vector3(0, 0.93, 0.45),
+      new THREE.Vector3(0.27, 0.85, 0.46),
+      new THREE.Vector3(0.40, 0.59, 0.48),
+    ], 0.013, matFrame));
+
+    // Galland-Panzer angled armor headrest with clear upper armored glass block
+    const armorBase = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.22, 0.055), matFrame);
+    armorBase.position.set(0, 0.68, 0.36);
+    armorBase.rotation.x = -0.18;
+    g.add(armorBase);
+    const armorGlass = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.03), matPaneGlass);
+    armorGlass.position.set(0, 0.83, 0.33);
+    armorGlass.rotation.x = -0.18;
+    g.add(armorGlass);
   } else {
     // Fw 190A-8: heavy angular RLM 66 straight-segmented frames & thick slanted German armored headrest
     const aTL = new THREE.Vector3(-0.21, 0.985, -0.34);

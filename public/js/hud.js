@@ -164,7 +164,7 @@ export class FlightHud {
       ctx.textAlign = 'center';
       ctx.fillStyle = AMBER;
       ctx.font = `bold ${Math.round(16 * uiScale)}px sans-serif`;
-      ctx.fillText('AUTO-LANDING (RTB) — 強制着陸で帰還中', w / 2, by + 24 * uiScale);
+      ctx.fillText('AUTO-LANDING (RTB) — 自動着陸で帰還中（修理して再開）', w / 2, by + 24 * uiScale);
       ctx.fillStyle = '#eef4fa';
       ctx.font = `bold ${Math.round(14 * uiScale)}px monospace`;
       ctx.fillText(phaseMap[self.rtbPhase] || '帰還中', w / 2, by + 46 * uiScale);
@@ -244,9 +244,11 @@ export class FlightHud {
         ? 'TIME UP!'
         : reason === 'boss_defeated'
           ? 'MISSION CLEAR!'
-          : reason === 'landing_complete'
-            ? 'FINISH!'
-            : 'MATCH SET!';
+          : reason === 'balloons_cleared'
+            ? 'ALL CLEARED!'
+            : reason === 'landing_complete'
+              ? 'FINISH!'
+              : 'MATCH SET!';
       const textAlpha = Math.min(1, p * 3.0);
       const popScale = 1 + 0.08 * (1 - p);
       ctx.save();
@@ -331,7 +333,7 @@ export class FlightHud {
       ctx.beginPath();
       ctx.arc(0, 0, 2.4, 0, Math.PI * 2);
       ctx.fill();
-    } else if (aircraftType === 'fw190' || aircraftType === 'me263') {
+    } else if (aircraftType === 'fw190' || aircraftType === 'bf109' || aircraftType === 'me263') {
       // Luftwaffe Revi 16B: vivid amber, crisp German ring + horizontal & downward crosshair (open top half)
       const col = 'rgba(255, 178, 38, 0.95)';
       ctx.strokeStyle = col;
@@ -508,6 +510,46 @@ export class FlightHud {
     ctx.restore();
   }
 
+  _drawLeadPipper(ctx, sx, sy, lx, ly, inEffectiveRange, radius = 10) {
+    ctx.save();
+    if (inEffectiveRange) {
+      ctx.strokeStyle = 'rgba(255, 210, 64, 0.96)';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.arc(lx, ly, radius, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(255, 210, 64, 0.96)';
+      ctx.beginPath();
+      ctx.arc(lx, ly, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(255, 210, 64, 0.78)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(lx, ly);
+      ctx.setLineDash([4, 4]);
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = 'rgba(220, 232, 245, 0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(lx, ly, Math.max(4, radius - 1.5), 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(220, 232, 245, 0.32)';
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(lx, ly);
+      ctx.setLineDash([4, 4]);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
   _drawContactMarker(ctx, w, h, contact, leadScreen) {
     const { screen, dist, isFriendly, isPrimary, isKing, name } = contact;
     if (!screen) return;
@@ -557,19 +599,10 @@ export class FlightHud {
         ctx.fillStyle = '#ffe680';
         ctx.font = 'bold 12px monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(`👑 KING ${name} ${dist}m`, screen.x, cy - 14);
+        ctx.fillText(`👑 ACE ${name} ${dist}m`, screen.x, cy - 14);
 
-        if (isPrimary && leadScreen && leadScreen.inFront && dist < 950) {
-          ctx.strokeStyle = 'rgba(255, 225, 95, 0.95)';
-          ctx.lineWidth = 1.8;
-          ctx.beginPath();
-          ctx.arc(leadScreen.x, leadScreen.y, 11, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.moveTo(screen.x, screen.y);
-          ctx.lineTo(leadScreen.x, leadScreen.y);
-          ctx.setLineDash([4, 4]);
-          ctx.stroke();
+        if (isPrimary && leadScreen && leadScreen.inFront && dist < 650) {
+          this._drawLeadPipper(ctx, screen.x, screen.y, leadScreen.x, leadScreen.y, dist <= 400, 11);
         }
       } else if (isFriendly) {
         // Blue diamond for teammates (prevents friendly confusion in dogfights)
@@ -598,17 +631,8 @@ export class FlightHud {
         ctx.textAlign = 'center';
         ctx.fillText(`${isPrimary ? '[TGT] ' : ''}${name} ${dist}m`, screen.x, screen.y - r - 6);
 
-        if (isPrimary && leadScreen && leadScreen.inFront && dist < 950) {
-          ctx.strokeStyle = 'rgba(255, 225, 95, 0.92)';
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.arc(leadScreen.x, leadScreen.y, 10, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.moveTo(screen.x, screen.y);
-          ctx.lineTo(leadScreen.x, leadScreen.y);
-          ctx.setLineDash([4, 4]);
-          ctx.stroke();
+        if (isPrimary && leadScreen && leadScreen.inFront && dist < 650) {
+          this._drawLeadPipper(ctx, screen.x, screen.y, leadScreen.x, leadScreen.y, dist <= 400, 10);
         }
       }
       ctx.restore();
@@ -648,7 +672,7 @@ export class FlightHud {
         ctx.fillStyle = '#ffe680';
         ctx.font = 'bold 11px monospace';
         ctx.textAlign = 'center';
-        ctx.fillText(`👑 KING ${dist}m`, ax, ay + 20);
+        ctx.fillText(`👑 ACE ${dist}m`, ax, ay + 20);
         ctx.restore();
       } else {
         ctx.fillStyle = 'rgba(255, 160, 150, 0.92)';
@@ -750,7 +774,7 @@ export class FlightHud {
     } else if (mode && mode.id === 'boss_b29') {
       const ps = mode.players?.[self.id];
       ctx.fillText(`${roleTag} ${self.name}${aiBadge}  与ダメ:${ps?.bossDamage ?? 0}`, 10, 40);
-    } else if (mode && mode.id !== 'dogfight') {
+    } else if (mode && mode.id !== 'dogfight' && mode.id !== 'deathmatch') {
       const ps = mode.players?.[self.id];
       ctx.fillText(`${roleTag} ${self.name}${aiBadge}  PT:${ps?.score ?? 0}`, 10, 40);
     } else {
@@ -822,15 +846,19 @@ export class FlightHud {
       statusText = '';
     } else if ((mode.id === 'balloon' || mode.id === 'balloon_low') && ps) {
       const topPopped = Math.max(0, ...Object.values(mode.players || {}).map((p) => p.popped || 0));
-      statusText = `風船 ${ps.popped ?? 0}個  |  TOP ${topPopped}個`;
+      const totalB = mode.balloonsTotal ?? (mode.balloons?.length || 20);
+      const remB = mode.balloonsRemaining ?? (mode.balloons || []).filter((b) => b.a).length;
+      statusText = `残風船 ${remB}/${totalB}  |  自分 ${ps.popped ?? 0}個  |  TOP ${topPopped}個`;
     } else if (mode.id === 'king_hunt' && ps) {
       const topTime = Math.max(0, ...Object.values(mode.players || {}).map((p) => p.kingTime || 0));
       if (self.id === mode.kingId) {
-        statusText = `👑 YOU ARE KING!  ${(ps.kingTime ?? 0).toFixed(1)}s  [弾数∞]`;
+        statusText = `👑 YOU ARE ACE!  ${(ps.kingTime ?? 0).toFixed(1)}s  [弾数∞]`;
+      } else if (mode.kingId == null) {
+        statusText = `👑 ACE不在（最初の撃墜で獲得！）  |  自分 ${(ps.kingTime ?? 0).toFixed(1)}s  |  TOP ${topTime.toFixed(1)}s`;
       } else {
-        const kingAc = mode.kingId != null ? (this._lastAircraftList || []).find((a) => a.id === mode.kingId) : null;
-        const kingName = kingAc?.name || `P${mode.kingId ?? '-'}`;
-        statusText = `👑 KING: ${kingName}  |  自分 ${(ps.kingTime ?? 0).toFixed(1)}s  |  TOP ${topTime.toFixed(1)}s`;
+        const aceAc = (this._lastAircraftList || []).find((a) => a.id === mode.kingId);
+        const aceName = aceAc?.name || `P${mode.kingId}`;
+        statusText = `👑 ACE: ${aceName}  |  自分 ${(ps.kingTime ?? 0).toFixed(1)}s  |  TOP ${topTime.toFixed(1)}s`;
       }
     } else if (mode.id === 'landing_challenge' && ps) {
       const legTxt = ps.progress >= ps.total ? 'COMPLETE!' : `LEG ${ps.progress + 1}/${ps.total} → ${ps.targetBaseName || ''}`;
@@ -876,17 +904,8 @@ export class FlightHud {
             ctx.textAlign = 'center';
             ctx.fillText(`${t.label}  ${t.dist}m`, s.x, s.y - r - 7);
 
-            if (allowLead && t.leadScreen && t.leadScreen.inFront && t.dist < 1100) {
-              ctx.strokeStyle = 'rgba(255, 225, 95, 0.94)';
-              ctx.lineWidth = 1.8;
-              ctx.beginPath();
-              ctx.arc(t.leadScreen.x, t.leadScreen.y, 12, 0, Math.PI * 2);
-              ctx.stroke();
-              ctx.beginPath();
-              ctx.moveTo(s.x, s.y);
-              ctx.lineTo(t.leadScreen.x, t.leadScreen.y);
-              ctx.setLineDash([4, 4]);
-              ctx.stroke();
+            if (allowLead && t.leadScreen && t.leadScreen.inFront && t.dist < 800) {
+              this._drawLeadPipper(ctx, s.x, s.y, t.leadScreen.x, t.leadScreen.y, t.dist <= 550, 12);
             }
           } else {
             const r = 17;
@@ -947,17 +966,8 @@ export class FlightHud {
           ctx.textAlign = 'center';
           ctx.fillText(`B-29  ${dist}m`, screen.x, screen.y - r - 7);
 
-          if (allowLead && leadScreen && leadScreen.inFront && dist < 1100) {
-            ctx.strokeStyle = 'rgba(255, 225, 95, 0.94)';
-            ctx.lineWidth = 1.8;
-            ctx.beginPath();
-            ctx.arc(leadScreen.x, leadScreen.y, 12, 0, Math.PI * 2);
-            ctx.stroke();
-            ctx.beginPath();
-            ctx.moveTo(screen.x, screen.y);
-            ctx.lineTo(leadScreen.x, leadScreen.y);
-            ctx.setLineDash([4, 4]);
-            ctx.stroke();
+          if (allowLead && leadScreen && leadScreen.inFront && dist < 800) {
+            this._drawLeadPipper(ctx, screen.x, screen.y, leadScreen.x, leadScreen.y, dist <= 550, 12);
           }
         } else {
           ctx.strokeStyle = col;
@@ -1431,10 +1441,10 @@ export class FlightHud {
     ctx.textBaseline = 'middle';
     ctx.fillText('N', nx, ny);
 
-    // Aircraft blips (allies blue, enemies red, King radiant gold star/double-ring)
-    const isFfaRadar = mode?.id === 'king_hunt';
+    // Aircraft blips (directional arrowheads + heading ticks; allies blue, enemies red, King gold)
+    const isFfaRadar = mode?.id === 'king_hunt' || mode?.id === 'deathmatch';
     const isCoopRadar = mode?.id === 'boss_b29';
-    const kingIdRadar = isFfaRadar ? mode.kingId : null;
+    const kingIdRadar = mode?.id === 'king_hunt' ? mode.kingId : null;
     for (const ac of aircraft) {
       if (!ac.alive || ac.id === self.id) continue;
       let p = toRadar(ac.pos?.[0] || 0, ac.pos?.[2] || 0);
@@ -1455,19 +1465,19 @@ export class FlightHud {
 
       if (isKingBlip) {
         ctx.beginPath();
-        ctx.arc(p.x, p.y, 7.6, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, 8.8, 0, Math.PI * 2);
         ctx.strokeStyle = 'rgba(255, 224, 112, 0.95)';
         ctx.lineWidth = 1.6;
         ctx.stroke();
         ctx.beginPath();
-        ctx.arc(p.x, p.y, 5.2, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, 6.2, 0, Math.PI * 2);
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
         ctx.lineWidth = 1.0;
         ctx.stroke();
       } else if (isPrimary) {
         ctx.beginPath();
-        ctx.arc(p.x, p.y, 6.2, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.arc(p.x, p.y, 8.5, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
         ctx.lineWidth = 1.3;
         ctx.stroke();
       }
@@ -1475,18 +1485,39 @@ export class FlightHud {
       if (!clamped) {
         const otherHdg = ((ac.headingDeg || 0) * Math.PI) / 180;
         const relAng = otherHdg - hdgRad;
+        const s = isKingBlip ? 1.18 : 1.0;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(relAng);
+        // Forward heading leader tick
         ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x + Math.sin(relAng) * 7, p.y - Math.cos(relAng) * 7);
+        ctx.moveTo(0, -6.2 * s);
+        ctx.lineTo(0, (isPrimary ? -11.5 : -9.5) * s);
         ctx.strokeStyle = blipCol;
-        ctx.lineWidth = isKingBlip ? 1.8 : 1.4;
+        ctx.lineWidth = isPrimary ? 1.7 : 1.3;
+        ctx.stroke();
+        // Directional fighter arrowhead
+        ctx.beginPath();
+        ctx.moveTo(0, -6.2 * s);
+        ctx.lineTo(4.6 * s, 4.4 * s);
+        ctx.lineTo(0, 1.8 * s);
+        ctx.lineTo(-4.6 * s, 4.4 * s);
+        ctx.closePath();
+        ctx.fillStyle = blipCol;
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(6, 12, 18, 0.85)';
+        ctx.lineWidth = 1.1;
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, isKingBlip ? 3.8 : 2.8, 0, Math.PI * 2);
+        ctx.fillStyle = blipCol;
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(6, 12, 18, 0.8)';
+        ctx.lineWidth = 0.9;
         ctx.stroke();
       }
-
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, isKingBlip ? 4.2 : (clamped ? 2.6 : 3.6), 0, Math.PI * 2);
-      ctx.fillStyle = blipCol;
-      ctx.fill();
 
       // Altitude difference chevron (> +150m or < -150m)
       if (!clamped) {
@@ -1541,12 +1572,13 @@ export class FlightHud {
     if (!self.onGround && !seaplaneLanding && (self.gearPos ?? 0) < 0.5 && self.agl < 110 && self.climbRate < -8) warnings.push('PULL UP');
     if (enableGloc && self.blackout > 0.45) warnings.push('HIGH-G');
     if (self.outOfBounds) warnings.push('RETURN TO ZONE');
-    if (self.braking && self.onGround) warnings.push('BRAKE');
+    if (self.airbrake) warnings.push('AIRBRAKE');
+    else if (self.braking && self.onGround) warnings.push('BRAKE');
     if (self.repairing) warnings.push('REPAIR / REARM');
 
     if (warnings.length === 0) return;
     const blink = Math.floor(performance.now() / 180) % 2 === 0;
-    if (!blink && warnings[0] !== 'RETURN TO ZONE' && warnings[0] !== 'REPAIR / REARM') return;
+    if (!blink && warnings[0] !== 'RETURN TO ZONE' && warnings[0] !== 'REPAIR / REARM' && warnings[0] !== 'AIRBRAKE') return;
 
     ctx.save();
     ctx.textAlign = 'center';

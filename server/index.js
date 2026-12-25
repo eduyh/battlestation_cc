@@ -944,9 +944,24 @@ export async function createGameServer({
           } else {
             inputs[ac.id] = rawIn;
           }
-          if (!pendingUiActions[ac.id]) pendingUiActions[ac.id] = { toggleView: false, cycleTarget: false };
+          if (!pendingUiActions[ac.id]) {
+            pendingUiActions[ac.id] = {
+              toggleView: false,
+              cycleTarget: false,
+              toggleMenu: false,
+              menuLeft: false,
+              menuRight: false,
+              menuConfirm: false,
+              menuCancel: false,
+            };
+          }
           if (inputs[ac.id].toggleView) pendingUiActions[ac.id].toggleView = true;
           if (inputs[ac.id].cycleTarget) pendingUiActions[ac.id].cycleTarget = true;
+          if (rawIn.toggleMenu || inputs[ac.id].toggleMenu) pendingUiActions[ac.id].toggleMenu = true;
+          if (rawIn.menuLeft || inputs[ac.id].menuLeft) pendingUiActions[ac.id].menuLeft = true;
+          if (rawIn.menuRight || inputs[ac.id].menuRight) pendingUiActions[ac.id].menuRight = true;
+          if (rawIn.menuConfirm || inputs[ac.id].menuConfirm) pendingUiActions[ac.id].menuConfirm = true;
+          if (rawIn.menuCancel || inputs[ac.id].menuCancel) pendingUiActions[ac.id].menuCancel = true;
         }
 
         world.step(SIM_DT, inputs);

@@ -10,6 +10,15 @@ export const GAME_MODES = {
     isTeamMode: true,
     defaultTimeSec: 0,
   },
+  deathmatch: {
+    id: 'deathmatch',
+    name: 'デスマッチ（全員敵）',
+    shortName: 'DEATHMATCH',
+    allowWeapons: true,
+    pvpDamage: true,
+    isTeamMode: false,
+    defaultTimeSec: 300,
+  },
   balloon: {
     id: 'balloon',
     name: '風船割り',
@@ -30,8 +39,8 @@ export const GAME_MODES = {
   },
   king_hunt: {
     id: 'king_hunt',
-    name: 'キング狩り（王冠争奪）',
-    shortName: 'KING HUNT',
+    name: 'エースハント（ポイント制デスマッチ）',
+    shortName: 'ACE HUNT',
     allowWeapons: true,
     pvpDamage: true,
     isTeamMode: false,
