@@ -18,6 +18,46 @@
     <canvas id="gl-canvas"></canvas>
     <div id="g-overlay"></div>
     <canvas id="hud-canvas"></canvas>
+    <div id="spectator-topbar" class="hidden">
+      <span class="spec-badge"><span class="spec-dot"></span>MONITOR</span>
+      <div class="spec-group">
+        <button type="button" class="spec-btn" data-spec-layout="broadcast" id="spec-layout-broadcast" title="基本レイアウト（スコア＋自動＋2カメ）">基本</button>
+        <button type="button" class="spec-btn" data-spec-layout="split4" id="spec-layout-split4" title="4分割（4機同時）">4分割</button>
+        <button type="button" class="spec-btn" data-spec-layout="single" id="spec-layout-single" title="1画面拡大（切替式）">1画面</button>
+      </div>
+      <div class="spec-group" id="spec-page-group">
+        <button type="button" class="spec-btn" id="spec-page-prev" title="前の組へ">◀</button>
+        <span class="spec-page-label" id="spec-page-label">P1-P2</span>
+        <button type="button" class="spec-btn" id="spec-page-next" title="次の組へ">▶</button>
+      </div>
+      <div class="spec-group" id="spec-auto-group">
+        <button type="button" class="spec-btn active" id="spec-auto-toggle" title="自動カメラ切替 ON/OFF">AUTO: ON</button>
+        <button type="button" class="spec-btn" id="spec-auto-next" title="自動カメラを今すぐ次の機体へ">NEXT</button>
+      </div>
+      <span class="spec-spacer"></span>
+      <button type="button" class="spec-btn" id="spec-view-all" title="全カメラ枠の視点を一括切替">全枠: 視点切替</button>
+      <button type="button" class="spec-btn" id="spec-fullscreen" title="フルスクリーン">FS</button>
+    </div>
+    <aside id="spectator-scoreboard" class="hidden">
+      <div class="sb-header">
+        <div class="sb-title-row">
+          <span class="sb-mode-name" id="sb-mode-name">DOGFIGHT</span>
+          <span class="sb-status" id="sb-status">LIVE</span>
+          <span class="sb-timer" id="sb-timer">--:--</span>
+        </div>
+        <div class="sb-sub-bar" id="sb-sub-bar"></div>
+        <div class="sb-boss-bar hidden" id="sb-boss-bar"></div>
+      </div>
+      <div class="sb-table-wrap">
+        <table class="sb-table">
+          <thead>
+            <tr id="sb-thead-row"></tr>
+          </thead>
+          <tbody id="sb-tbody"></tbody>
+        </table>
+      </div>
+      <div class="sb-footer">行クリックで CAM-1 にフォーカス / ⛶ で1画面拡大</div>
+    </aside>
     <div id="pane-controls-layer"></div>
     <div id="touch-controls-layer" class="hidden"></div>
     <div id="rotate-overlay" class="hidden">

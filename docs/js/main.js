@@ -11,7 +11,34 @@ const AIRCRAFT_LIST = AIRCRAFT_TYPE_LIST.map((spec) => [spec.id, getAircraftDrop
 
 const params = new URLSearchParams(window.location.search);
 const splitParam = params.get('split');
-const isSpectatorSingle = !splitParam && params.get('spectate') === '1';
+const spectateParam = (params.get('spectate') || '').trim().toLowerCase();
+const splitTokensRaw = splitParam ? splitParam.split(',').map((t) => t.trim().toLowerCase()).filter(Boolean) : [];
+const isSpecToken = (tok) => tok === 'spec' || tok === 'cam' || /^s\d+$/.test(tok);
+const isSplitAllSpectators = splitTokensRaw.length > 0 && splitTokensRaw.every(isSpecToken);
+const isSpectatorApp = Boolean(
+  (!splitParam && (spectateParam === '1' || spectateParam === 'single' || spectateParam === 'broadcast' || spectateParam === 'split4')) ||
+  isSplitAllSpectators
+);
+const isSpectatorSingle = !splitParam && (spectateParam === '1' || spectateParam === 'single');
+const SPEC_TOPBAR_H = 36;
+const AUTO_SWITCH_SEC = 9.0;
+const AUTO_DEAD_SWITCH_SEC = 1.5;
+
+let spectatorLayout = 'broadcast';
+let prevSpectatorLayout = 'broadcast';
+if (isSpectatorApp) {
+  if (spectateParam === 'broadcast') spectatorLayout = 'broadcast';
+  else if (spectateParam === 'split4') spectatorLayout = 'split4';
+  else if (spectateParam === '1' || spectateParam === 'single') spectatorLayout = 'single';
+  else if (isSplitAllSpectators) spectatorLayout = splitTokensRaw.length >= 3 ? 'split4' : 'broadcast';
+  prevSpectatorLayout = spectatorLayout === 'single' ? 'broadcast' : spectatorLayout;
+}
+let spectatorPairStart = 0;
+let spectatorSplitPage = 0;
+let autoCamEnabled = true;
+let autoCamTimer = 0;
+let lastScoreboardDrawMs = 0;
+let scoreboardRect = { x: 0, y: SPEC_TOPBAR_H, w: 640, h: 360 };
 const parsedPlayer = Number.parseInt(params.get('player') || '1', 10);
 const defaultPlayerId = Number.isInteger(parsedPlayer) && parsedPlayer >= 1 ? parsedPlayer : 1;
 const pilotName = params.get('name') || '';
@@ -111,16 +138,64 @@ function parsePanes() {
   });
 }
 
-const panes = parsePanes();
-const isSplit = panes.length > 1;
-const playerPanes = panes.filter((p) => p.role === 'player');
-const spectatorPanes = panes.filter((p) => p.role === 'spectator');
-const primaryPlayerPane = playerPanes[0] || panes[0];
+function makeSpectatorPane(index, label, slotId, opts = {}) {
+  return {
+    index,
+    role: 'spectator',
+    isAuto: Boolean(opts.isAuto),
+    slotId,
+    explicitTarget: opts.explicitTarget !== undefined ? Boolean(opts.explicitTarget) : !opts.isAuto,
+    viewMode: opts.viewMode || 'cockpit',
+    simpleHud: opts.simpleHud !== undefined ? Boolean(opts.simpleHud) : true,
+    lockedTargetId: null,
+    hitMarkerTimer: 0,
+    paneLabel: label,
+    viewport: { x: 0, y: 0, w: 640, h: 360 },
+    prevBg: {},
+  };
+}
 
-if (isSplit) {
+function buildSpectatorPanes(layoutName, focusSlotId = null, seedSlots = null) {
+  const listIds = seedSlots && seedSlots.length > 0 ? seedSlots : [1, 2, 3, 4, 5, 6, 7, 8];
+  const pickAt = (idx) => listIds[((idx % listIds.length) + listIds.length) % listIds.length];
+  if (layoutName === 'broadcast') {
+    const cam1Id = pickAt(spectatorPairStart);
+    const cam2Id = pickAt(spectatorPairStart + 1);
+    const autoId = pickAt(spectatorPairStart + 2);
+    return [
+      makeSpectatorPane(0, 'AUTO CAM', autoId, { isAuto: true, explicitTarget: false, viewMode: 'chase' }),
+      makeSpectatorPane(1, 'CAM-1', cam1Id, { viewMode: 'cockpit' }),
+      makeSpectatorPane(2, 'CAM-2', cam2Id, { viewMode: 'cockpit' }),
+    ];
+  }
+  if (layoutName === 'split4') {
+    const base = spectatorSplitPage * 4;
+    return [0, 1, 2, 3].map((i) => makeSpectatorPane(i, `CAM-${i + 1}`, pickAt(base + i), { viewMode: 'cockpit' }));
+  }
+  const targetId = focusSlotId != null ? focusSlotId : pickAt(spectatorPairStart);
+  return [makeSpectatorPane(0, 'CAM', targetId, { viewMode: 'cockpit' })];
+}
+
+let panes = isSpectatorApp
+  ? buildSpectatorPanes(
+      spectatorLayout,
+      defaultPlayerId,
+      isSplitAllSpectators
+        ? splitTokensRaw
+            .filter((t) => /^s\d+$/.test(t))
+            .map((t) => Math.max(1, Number.parseInt(t.slice(1), 10)))
+        : null
+    )
+  : parsePanes();
+let isSplit = panes.length > 1;
+let playerPanes = panes.filter((p) => p.role === 'player');
+let spectatorPanes = panes.filter((p) => p.role === 'spectator');
+let primaryPlayerPane = playerPanes[0] || panes[0];
+
+if (isSpectatorApp) {
+  document.title = 'BATTLE STATION : WING - Spectator Monitor';
+} else if (isSplit) {
   document.title = `BATTLE STATION : WING - Split (${panes.map((p) => p.paneLabel).join(' | ')})`;
-} else if (isSpectatorSingle) {
-  document.title = 'BATTLE STATION : WING - Spectator Camera';
 } else {
   document.title = `BATTLE STATION : WING - Slot #${primaryPlayerPane.slotId}${pilotName ? ` (${pilotName})` : ''}`;
 }
@@ -129,6 +204,28 @@ const gameContainer = document.getElementById('game-container');
 const glCanvas = document.getElementById('gl-canvas');
 const hudCanvas = document.getElementById('hud-canvas');
 const paneControlsLayer = document.getElementById('pane-controls-layer');
+const spectatorTopbar = document.getElementById('spectator-topbar');
+const specLayoutBtns = {
+  broadcast: document.getElementById('spec-layout-broadcast'),
+  split4: document.getElementById('spec-layout-split4'),
+  single: document.getElementById('spec-layout-single'),
+};
+const specPagePrev = document.getElementById('spec-page-prev');
+const specPageLabel = document.getElementById('spec-page-label');
+const specPageNext = document.getElementById('spec-page-next');
+const specAutoGroup = document.getElementById('spec-auto-group');
+const specAutoToggle = document.getElementById('spec-auto-toggle');
+const specAutoNext = document.getElementById('spec-auto-next');
+const specViewAll = document.getElementById('spec-view-all');
+const specFullscreen = document.getElementById('spec-fullscreen');
+const spectatorScoreboardEl = document.getElementById('spectator-scoreboard');
+const sbModeNameEl = document.getElementById('sb-mode-name');
+const sbStatusEl = document.getElementById('sb-status');
+const sbTimerEl = document.getElementById('sb-timer');
+const sbSubBarEl = document.getElementById('sb-sub-bar');
+const sbBossBarEl = document.getElementById('sb-boss-bar');
+const sbTheadRowEl = document.getElementById('sb-thead-row');
+const sbTbodyEl = document.getElementById('sb-tbody');
 const miniToolbar = document.getElementById('mini-toolbar');
 const btnFullscreen = document.getElementById('btn-fullscreen');
 const btnTouchPad = document.getElementById('btn-touch-pad');
@@ -402,7 +499,7 @@ const touchControls = new TouchControls(
   document.getElementById('rotate-overlay'),
   document.getElementById('btn-dismiss-rotate')
 );
-let touchEnabled = !isSplit && !isSpectatorSingle && (params.get('touch') === '1' || (params.get('touch') !== '0' && isTouchDevice()));
+let touchEnabled = !isSplit && !isSpectatorApp && (params.get('touch') === '1' || (params.get('touch') !== '0' && isTouchDevice()));
 if (touchEnabled) {
   primaryPlayerPane.simpleHud = true;
   renderer.setMaxPixelRatio(1.0);
@@ -411,7 +508,7 @@ if (touchEnabled) {
 touchControls.setEnabled(touchEnabled);
 touchControls.setMenuCallback(() => togglePauseMenu(primaryPlayerPane.slotId));
 if (btnTouchPad) {
-  btnTouchPad.style.display = isSplit || isSpectatorSingle ? 'none' : 'inline-block';
+  btnTouchPad.style.display = isSplit || isSpectatorApp ? 'none' : 'inline-block';
   btnTouchPad.textContent = touchEnabled ? 'Touch: ON' : 'Touch';
   btnTouchPad.addEventListener('click', () => {
     touchEnabled = !touchEnabled;
@@ -439,7 +536,13 @@ function getVisibleViewport() {
 
 // Audio routing: always centered stereo ('both') across single-screen and split-screen modes
 const audioList = [];
-if (panes.length === 2) {
+if (isSpectatorApp) {
+  const a0 = new FlightAudio(primaryPlayerPane.slotId);
+  a0.setPanMode('both');
+  a0.setEngineScale(0.6);
+  audioList.push(a0);
+  audioPanSelect.value = 'both';
+} else if (panes.length === 2) {
   const a0 = new FlightAudio(panes[0].slotId);
   const a1 = new FlightAudio(panes[1].slotId);
   a0.setPanMode('both');
@@ -466,10 +569,512 @@ function applyToolbarAudioPan() {
   for (const a of audioList) a.setPanMode(nextMode);
 }
 
+function formatClock(sec) {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const mm = Math.floor(s / 60);
+  const ss = String(s % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
+}
+
+function getSortedAircraftIds(snapshot) {
+  const list = snapshot?.aircraft;
+  if (Array.isArray(list) && list.length > 0) {
+    return list.map((a) => a.id).sort((a, b) => a - b);
+  }
+  return [1, 2, 3, 4, 5, 6, 7, 8];
+}
+
+function updateSpectatorTopbarUi() {
+  if (!spectatorTopbar) return;
+  if (!isSpectatorApp) {
+    spectatorTopbar.classList.add('hidden');
+    return;
+  }
+  spectatorTopbar.classList.remove('hidden');
+  for (const [key, btn] of Object.entries(specLayoutBtns)) {
+    btn?.classList.toggle('active', spectatorLayout === key);
+  }
+  if (specAutoGroup) {
+    specAutoGroup.style.display = spectatorLayout === 'broadcast' ? 'inline-flex' : 'none';
+  }
+  if (specAutoToggle) {
+    specAutoToggle.textContent = autoCamEnabled ? 'AUTO: ON' : 'AUTO: 停止';
+    specAutoToggle.classList.toggle('active', autoCamEnabled);
+  }
+  if (specPageLabel) {
+    const ids = getSortedAircraftIds(latestSnapshot);
+    if (spectatorLayout === 'broadcast') {
+      const c1 = panes[1]?.slotId ?? ids[0] ?? 1;
+      const c2 = panes[2]?.slotId ?? ids[1] ?? 2;
+      specPageLabel.textContent = `P${c1}-P${c2}`;
+    } else if (spectatorLayout === 'split4') {
+      const first = panes[0]?.slotId ?? 1;
+      const last = panes[panes.length - 1]?.slotId ?? 4;
+      specPageLabel.textContent = `${first}-${last}`;
+    } else {
+      const c = panes[0]?.slotId ?? 1;
+      specPageLabel.textContent = `P${c}`;
+    }
+  }
+}
+
+function pickAutoCamSlot(snapshot, avoidCurrent = false) {
+  const list = snapshot?.aircraft;
+  if (!Array.isArray(list) || list.length === 0) return null;
+  const autoPane = panes.find((p) => p.isAuto);
+  const otherWatched = new Set(panes.filter((p) => !p.isAuto).map((p) => p.slotId));
+  const modeId = snapshot.mode?.id || 'dogfight';
+  const kingId = snapshot.mode?.kingId;
+  const aliveBosses = (snapshot.mode?.bosses || []).filter((b) => b.alive);
+  const aliveBalloons = (snapshot.mode?.balloons || []).filter((b) => b.a === 1);
+  const isFfa = modeId === 'king_hunt' || modeId === 'deathmatch';
+
+  const dist3 = (p1, p2) => {
+    const dx = p1[0] - p2[0];
+    const dy = p1[1] - p2[1];
+    const dz = p1[2] - p2[2];
+    return Math.sqrt(dx * dx + dy * dy + dz * dz);
+  };
+
+  let bestId = list[0].id;
+  let bestScore = -Infinity;
+  for (const ac of list) {
+    let score = 0;
+    if (!ac.alive) score -= 120;
+    else if (ac.rtbMode) score -= 30;
+    else if (ac.onGround) score -= 15;
+
+    if (avoidCurrent && autoPane && ac.id === autoPane.slotId) score -= 45;
+    if (otherWatched.has(ac.id)) score -= 40;
+
+    if (ac.alive && ac.pos) {
+      if (modeId === 'king_hunt' && ac.id === kingId) {
+        score += 60;
+      } else if (modeId === 'boss_b29' && aliveBosses.length > 0) {
+        let minD = Infinity;
+        for (const b of aliveBosses) {
+          if (b.p) minD = Math.min(minD, dist3(ac.pos, b.p));
+        }
+        if (Number.isFinite(minD)) score += 35 * Math.max(0, 1 - minD / 2200);
+      } else if ((modeId === 'balloon' || modeId === 'balloon_low') && aliveBalloons.length > 0) {
+        let minD = Infinity;
+        for (const b of aliveBalloons) {
+          if (b.p) minD = Math.min(minD, dist3(ac.pos, b.p));
+        }
+        if (Number.isFinite(minD)) score += 30 * Math.max(0, 1 - minD / 1800);
+      } else {
+        let minD = Infinity;
+        for (const other of list) {
+          if (other.id === ac.id || !other.alive || !other.pos) continue;
+          if (!isFfa && (other.team || other.colorScheme) === (ac.team || ac.colorScheme)) continue;
+          minD = Math.min(minD, dist3(ac.pos, other.pos));
+        }
+        if (Number.isFinite(minD)) score += 40 * Math.max(0, 1 - minD / 1800);
+      }
+      score += Math.min(10, (ac.airspeed || 0) / 25);
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestId = ac.id;
+    }
+  }
+  return bestId;
+}
+
+function advanceAutoCamNow(snapshot = latestSnapshot) {
+  const autoPane = panes.find((p) => p.isAuto);
+  if (!autoPane || !snapshot?.aircraft?.length) return;
+  const nextId = pickAutoCamSlot(snapshot, true);
+  if (nextId != null) {
+    autoPane.slotId = nextId;
+    autoCamTimer = 0;
+    syncPaneSelectors(snapshot);
+    renderSpectatorScoreboard(snapshot, true);
+  }
+}
+
+function updateAutoCam(snapshot, dt) {
+  if (!isSpectatorApp || spectatorLayout !== 'broadcast' || !autoCamEnabled) return;
+  if (!snapshot?.aircraft?.length) return;
+  const autoPane = panes.find((p) => p.isAuto);
+  if (!autoPane) return;
+  const cur = snapshot.aircraft.find((a) => a.id === autoPane.slotId);
+  if (!cur) {
+    advanceAutoCamNow(snapshot);
+    return;
+  }
+  const curWeak = !cur.alive || Boolean(cur.rtbMode);
+  autoCamTimer += dt;
+  if ((curWeak && autoCamTimer >= AUTO_DEAD_SWITCH_SEC) || autoCamTimer >= AUTO_SWITCH_SEC) {
+    advanceAutoCamNow(snapshot);
+  }
+}
+
+function stepSpectatorPage(delta) {
+  const ids = getSortedAircraftIds(latestSnapshot);
+  const n = ids.length;
+  if (n === 0) return;
+  const pickAt = (idx) => ids[((idx % n) + n) % n];
+  if (spectatorLayout === 'broadcast') {
+    spectatorPairStart = ((spectatorPairStart + delta * 2) % n + n) % n;
+    if (panes[1]) {
+      panes[1].slotId = pickAt(spectatorPairStart);
+      panes[1].explicitTarget = true;
+    }
+    if (panes[2]) {
+      panes[2].slotId = pickAt(spectatorPairStart + 1);
+      panes[2].explicitTarget = true;
+    }
+  } else if (spectatorLayout === 'split4') {
+    const totalPages = Math.max(1, Math.ceil(n / 4));
+    spectatorSplitPage = ((spectatorSplitPage + delta) % totalPages + totalPages) % totalPages;
+    const base = spectatorSplitPage * 4;
+    for (let i = 0; i < panes.length; i++) {
+      panes[i].slotId = pickAt(base + i);
+      panes[i].explicitTarget = true;
+    }
+  } else if (panes[0]) {
+    const curIdx = Math.max(0, ids.indexOf(panes[0].slotId));
+    panes[0].slotId = pickAt(curIdx + delta);
+    panes[0].explicitTarget = true;
+  }
+  updateSpectatorTopbarUi();
+  if (latestSnapshot) {
+    syncPaneSelectors(latestSnapshot);
+    renderSpectatorScoreboard(latestSnapshot, true);
+  }
+}
+
+function applySpectatorLayout(layoutName, focusSlotId = null) {
+  if (!isSpectatorApp) return;
+  const nextLayout = (layoutName === 'split4' || layoutName === 'single') ? layoutName : 'broadcast';
+  if (spectatorLayout !== 'single' && nextLayout === 'single') {
+    prevSpectatorLayout = spectatorLayout;
+  }
+  const prevCam1 = panes.find((p) => !p.isAuto)?.slotId ?? defaultPlayerId;
+  const prevCam2 = panes.find((p) => p.index === 2)?.slotId ?? null;
+  const prevAuto = panes.find((p) => p.isAuto)?.slotId ?? null;
+  const ids = getSortedAircraftIds(latestSnapshot);
+  const seed = ids.length > 0 ? ids : [1, 2, 3, 4, 5, 6, 7, 8];
+
+  spectatorLayout = nextLayout;
+  panes = buildSpectatorPanes(nextLayout, focusSlotId != null ? focusSlotId : prevCam1, seed);
+  if (nextLayout === 'broadcast') {
+    if (prevAuto != null && panes[0]) panes[0].slotId = prevAuto;
+    if (focusSlotId != null && panes[1]) {
+      panes[1].slotId = focusSlotId;
+      panes[1].explicitTarget = true;
+    } else if (prevCam1 != null && panes[1] && seed.includes(prevCam1)) {
+      panes[1].slotId = prevCam1;
+    }
+    if (prevCam2 != null && panes[2] && seed.includes(prevCam2) && prevCam2 !== panes[1]?.slotId) {
+      panes[2].slotId = prevCam2;
+    }
+  }
+  isSplit = panes.length > 1;
+  playerPanes = [];
+  spectatorPanes = panes.slice();
+  primaryPlayerPane = panes[0];
+  lastTargetListSig = '';
+  spectatorAssigned = false;
+  createPaneControls();
+  computeViewports();
+  updateToolbarLabels();
+  updateSpectatorTopbarUi();
+  if (latestSnapshot) {
+    syncPaneSelectors(latestSnapshot);
+    renderSpectatorScoreboard(latestSnapshot, true);
+  }
+}
+
+function renderSpectatorScoreboard(snapshot, force = false) {
+  if (!spectatorScoreboardEl) return;
+  if (!isSpectatorApp || spectatorLayout !== 'broadcast') {
+    spectatorScoreboardEl.classList.add('hidden');
+    return;
+  }
+  spectatorScoreboardEl.classList.remove('hidden');
+  const nowMs = performance.now();
+  if (!force && nowMs - lastScoreboardDrawMs < 200) return;
+  lastScoreboardDrawMs = nowMs;
+
+  const mode = snapshot?.mode;
+  const modeId = mode?.id || 'dogfight';
+  const isTeamMode = mode ? mode.isTeamMode !== false : true;
+  const isBalloon = modeId === 'balloon' || modeId === 'balloon_low';
+  const isKing = modeId === 'king_hunt';
+  const isBoss = modeId === 'boss_b29';
+  const isDm = modeId === 'deathmatch';
+
+  if (sbModeNameEl) {
+    sbModeNameEl.textContent = mode?.name || mode?.shortName || 'DOGFIGHT';
+  }
+  if (sbTimerEl) {
+    const match = snapshot?.match;
+    if (match?.remainingSec != null) {
+      sbTimerEl.textContent = formatClock(match.remainingSec);
+    } else if (match?.elapsedSec != null) {
+      sbTimerEl.textContent = `経過 ${formatClock(match.elapsedSec)}`;
+    } else {
+      sbTimerEl.textContent = '--:--';
+    }
+  }
+  if (sbStatusEl) {
+    const ss = snapshot?.startSeq;
+    let label = 'LIVE';
+    let cls = 'sb-status';
+    if (snapshot?.match?.ended) {
+      label = 'FINISHED';
+      cls = 'sb-status ended';
+    } else if (ss?.holdSec > 0) {
+      label = ss.holdSec <= 3 ? `COUNT ${Math.ceil(ss.holdSec)}` : 'READY';
+      cls = 'sb-status safe';
+    } else if (ss?.safeSec > 0) {
+      label = `セーフティ・オン ${Math.ceil(ss.safeSec)}s`;
+      cls = 'sb-status safe';
+    } else if (ss?.goFightSec > 0) {
+      label = 'GO FIGHT!';
+      cls = 'sb-status';
+    } else if (!snapshot) {
+      label = 'CONNECTING';
+      cls = 'sb-status safe';
+    }
+    sbStatusEl.textContent = label;
+    sbStatusEl.className = cls;
+  }
+
+  if (sbSubBarEl) {
+    sbSubBarEl.innerHTML = '';
+    if (isTeamMode && snapshot?.teams) {
+      const blue = document.createElement('span');
+      blue.className = 'sb-blue';
+      blue.textContent = `BLUE ${snapshot.teams.blue ?? 0}`;
+      const vs = document.createElement('span');
+      vs.textContent = '-';
+      const red = document.createElement('span');
+      red.className = 'sb-red';
+      red.textContent = `${snapshot.teams.red ?? 0} RED`;
+      sbSubBarEl.append(blue, vs, red);
+    } else if (isBalloon && mode?.balloonsTotal != null) {
+      const rem = document.createElement('span');
+      rem.textContent = `残風船 ${mode.balloonsRemaining ?? 0} / ${mode.balloonsTotal}`;
+      sbSubBarEl.appendChild(rem);
+    } else if (isKing) {
+      const kingAc = mode?.kingId != null ? snapshot?.aircraft?.find((a) => a.id === mode.kingId) : null;
+      const sp = document.createElement('span');
+      sp.textContent = kingAc ? `👑 ACE: ${kingAc.name}` : '👑 ACE: 空位（次の撃墜で獲得）';
+      sbSubBarEl.appendChild(sp);
+    } else if (isBoss && Array.isArray(mode?.bosses)) {
+      const aliveCnt = mode.bosses.filter((b) => b.alive).length;
+      const sp = document.createElement('span');
+      sp.textContent = `B-29 残存 ${aliveCnt} / ${mode.bosses.length}`;
+      sbSubBarEl.appendChild(sp);
+    } else if (isDm) {
+      const sp = document.createElement('span');
+      sp.textContent = 'FFA デスマッチ（自分以外は全員敵）';
+      sbSubBarEl.appendChild(sp);
+    }
+  }
+
+  if (sbBossBarEl) {
+    if (isBoss && Array.isArray(mode?.bosses) && mode.bosses.length > 0) {
+      sbBossBarEl.classList.remove('hidden');
+      sbBossBarEl.innerHTML = '';
+      for (const b of mode.bosses) {
+        const item = document.createElement('div');
+        item.className = `sb-boss-item${b.alive ? '' : ' dead'}`;
+        const name = document.createElement('span');
+        name.textContent = b.label || 'B-29';
+        const track = document.createElement('div');
+        track.className = 'sb-boss-track';
+        const fill = document.createElement('div');
+        fill.className = 'sb-boss-fill';
+        const pct = b.maxHp > 0 ? Math.max(0, Math.min(100, (b.hp / b.maxHp) * 100)) : 0;
+        fill.style.width = `${pct.toFixed(1)}%`;
+        track.appendChild(fill);
+        const hpTxt = document.createElement('span');
+        hpTxt.style.textAlign = 'right';
+        hpTxt.textContent = b.alive ? `${Math.round(b.hp)}` : '撃墜';
+        item.append(name, track, hpTxt);
+        sbBossBarEl.appendChild(item);
+      }
+    } else {
+      sbBossBarEl.classList.add('hidden');
+    }
+  }
+
+  if (sbTheadRowEl) {
+    const statLabel = isBalloon ? '風船' : isKing ? 'ACE' : isBoss ? '与ダメ' : 'K/D';
+    sbTheadRowEl.innerHTML = `<th>#</th><th>機体</th><th>HP</th><th class="num">${statLabel}</th><th class="num">状態</th>`;
+  }
+
+  if (!sbTbodyEl) return;
+  sbTbodyEl.innerHTML = '';
+  const list = Array.isArray(snapshot?.aircraft) ? snapshot.aircraft.slice() : [];
+  if (list.length === 0) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 5;
+    td.style.color = '#8ba0b5';
+    td.style.padding = '12px 6px';
+    td.textContent = '試合データを待機中...';
+    tr.appendChild(td);
+    sbTbodyEl.appendChild(tr);
+    return;
+  }
+
+  const pStats = mode?.players || {};
+  const scoreOf = (ac) => {
+    const ps = pStats[ac.id] || {};
+    if (isBalloon) return ps.popped || 0;
+    if (isKing) return ps.kingTime || 0;
+    if (isBoss) return ps.bossDamage || 0;
+    return (ac.kills || 0) * 1000 - (ac.deaths || 0) * 10 + (ac.damageDealt || 0) * 0.01;
+  };
+  list.sort((a, b) => scoreOf(b) - scoreOf(a) || a.id - b.id);
+
+  const watchedMap = new Map();
+  for (const p of panes) {
+    if (!watchedMap.has(p.slotId)) watchedMap.set(p.slotId, []);
+    watchedMap.get(p.slotId).push(p.isAuto ? 'AUTO' : p.paneLabel);
+  }
+  const safeActive = (snapshot?.startSeq?.safeSec || 0) > 0;
+
+  list.forEach((ac, idx) => {
+    const tr = document.createElement('tr');
+    const watchTags = watchedMap.get(ac.id) || [];
+    tr.className = `sb-row${watchTags.length > 0 ? ' watched' : ''}${ac.alive ? '' : ' dead'}`;
+    tr.title = `クリックで CAM-1 に #${ac.id} ${ac.name} を表示`;
+    tr.addEventListener('click', () => {
+      if (spectatorLayout === 'broadcast' && panes[1]) {
+        panes[1].slotId = ac.id;
+        panes[1].explicitTarget = true;
+      } else if (panes[0]) {
+        panes[0].slotId = ac.id;
+        panes[0].explicitTarget = true;
+      }
+      updateSpectatorTopbarUi();
+      syncPaneSelectors(latestSnapshot);
+      renderSpectatorScoreboard(latestSnapshot, true);
+    });
+
+    const tdRank = document.createElement('td');
+    tdRank.className = 'num';
+    tdRank.textContent = String(idx + 1);
+
+    const tdName = document.createElement('td');
+    const nameWrap = document.createElement('span');
+    nameWrap.className = 'sb-name-cell';
+    const dot = document.createElement('span');
+    const teamCls = isKing || isDm || isBoss ? 'ffa' : (ac.team === 'red' ? 'red' : 'blue');
+    dot.className = `sb-team-dot ${teamCls}`;
+    const nameTxt = document.createElement('span');
+    const acePrefix = isKing && mode?.kingId === ac.id ? '👑' : '';
+    const mobPrefix = ac.isMobile ? '📱' : '';
+    const aiSuffix = ac.controller === 'ai' ? ' [AI]' : '';
+    nameTxt.textContent = `${acePrefix}${mobPrefix}${ac.name}${aiSuffix}`;
+    nameWrap.append(dot, nameTxt);
+    for (const tag of watchTags) {
+      const badge = document.createElement('span');
+      badge.className = `sb-cam-tag${tag === 'AUTO' ? ' auto' : ''}`;
+      badge.textContent = tag;
+      nameWrap.appendChild(badge);
+    }
+    tdName.appendChild(nameWrap);
+
+    const tdHp = document.createElement('td');
+    const hpWrap = document.createElement('div');
+    hpWrap.className = 'sb-hp-wrap';
+    const hpBar = document.createElement('div');
+    hpBar.className = 'sb-hp-bar';
+    const hpFill = document.createElement('div');
+    const hpPct = ac.maxHp > 0 ? Math.max(0, Math.min(100, (ac.hp / ac.maxHp) * 100)) : 0;
+    hpFill.className = `sb-hp-fill${hpPct <= 30 ? ' low' : hpPct <= 60 ? ' mid' : ''}`;
+    hpFill.style.width = `${ac.alive ? hpPct.toFixed(0) : 0}%`;
+    hpBar.appendChild(hpFill);
+    const hpNum = document.createElement('span');
+    hpNum.style.fontFamily = 'monospace';
+    hpNum.style.fontSize = '0.64rem';
+    hpNum.textContent = ac.alive ? `${Math.round(hpPct)}%` : '0%';
+    hpWrap.append(hpBar, hpNum);
+    tdHp.appendChild(hpWrap);
+
+    const tdStat = document.createElement('td');
+    tdStat.className = 'num';
+    const ps = pStats[ac.id] || {};
+    if (isBalloon) tdStat.textContent = `${ps.popped || 0}`;
+    else if (isKing) tdStat.textContent = `${(ps.kingTime || 0).toFixed(1)}s`;
+    else if (isBoss) tdStat.textContent = `${ps.bossDamage || 0}`;
+    else tdStat.textContent = `${ac.kills || 0}/${ac.deaths || 0}`;
+
+    const tdState = document.createElement('td');
+    tdState.className = 'num';
+    const pill = document.createElement('span');
+    let stTxt = 'AIR';
+    let stCls = 'sb-state-pill air';
+    if (!ac.alive) {
+      stTxt = 'DOWN';
+      stCls = 'sb-state-pill down';
+    } else if (ac.rtbMode) {
+      stTxt = 'RTB';
+      stCls = 'sb-state-pill rtb';
+    } else if (ac.onGround) {
+      stTxt = safeActive ? 'SAFE' : 'GND';
+      stCls = 'sb-state-pill';
+    } else if (safeActive) {
+      stTxt = 'SAFE';
+      stCls = 'sb-state-pill rtb';
+    }
+    pill.className = stCls;
+    pill.textContent = stTxt;
+    tdState.appendChild(pill);
+
+    tr.append(tdRank, tdName, tdHp, tdStat, tdState);
+    sbTbodyEl.appendChild(tr);
+  });
+}
+
 function computeViewports(w = null, h = null) {
   const vv = getVisibleViewport();
   const W = w || vv.w;
   const H = h || vv.h;
+  if (isSpectatorApp) {
+    const topY = SPEC_TOPBAR_H;
+    const usableH = Math.max(1, H - topY);
+    if (spectatorLayout === 'broadcast' && panes.length >= 3) {
+      const halfW = Math.floor(W / 2);
+      const halfH = Math.floor(usableH / 2);
+      scoreboardRect = { x: 0, y: topY, w: halfW, h: halfH };
+      panes[0].viewport = { x: halfW, y: topY, w: W - halfW, h: halfH };
+      panes[1].viewport = { x: 0, y: topY + halfH, w: halfW, h: usableH - halfH };
+      panes[2].viewport = { x: halfW, y: topY + halfH, w: W - halfW, h: usableH - halfH };
+      if (spectatorScoreboardEl) {
+        spectatorScoreboardEl.classList.remove('hidden');
+        spectatorScoreboardEl.style.left = `${scoreboardRect.x}px`;
+        spectatorScoreboardEl.style.top = `${scoreboardRect.y}px`;
+        spectatorScoreboardEl.style.width = `${scoreboardRect.w}px`;
+        spectatorScoreboardEl.style.height = `${scoreboardRect.h}px`;
+      }
+    } else if (spectatorLayout === 'split4' && panes.length >= 3) {
+      spectatorScoreboardEl?.classList.add('hidden');
+      const halfW = Math.floor(W / 2);
+      const halfH = Math.floor(usableH / 2);
+      const coords = [
+        { x: 0, y: topY, w: halfW, h: halfH },
+        { x: halfW, y: topY, w: W - halfW, h: halfH },
+        { x: 0, y: topY + halfH, w: halfW, h: usableH - halfH },
+        { x: halfW, y: topY + halfH, w: W - halfW, h: usableH - halfH },
+      ];
+      for (let i = 0; i < panes.length; i++) panes[i].viewport = coords[i];
+    } else {
+      spectatorScoreboardEl?.classList.add('hidden');
+      if (panes[0]) panes[0].viewport = { x: 0, y: topY, w: W, h: usableH };
+    }
+    positionPaneBars(W);
+    return;
+  }
+  spectatorScoreboardEl?.classList.add('hidden');
   if (panes.length === 1) {
     panes[0].viewport = { x: 0, y: 0, w: W, h: H };
   } else if (panes.length === 2) {
@@ -528,14 +1133,14 @@ function createPaneControls() {
   if (!paneControlsLayer) return;
   paneControlsLayer.innerHTML = '';
   paneBarEls.length = 0;
-  if (!isSplit) return;
+  if (!isSplit && !isSpectatorApp) return;
 
   for (const pane of panes) {
     const bar = document.createElement('div');
-    bar.className = 'pane-bar';
+    bar.className = isSpectatorApp ? 'pane-bar spec-always' : 'pane-bar';
 
     const tag = document.createElement('span');
-    tag.className = 'pane-tag';
+    tag.className = pane.isAuto ? 'pane-tag auto-tag' : 'pane-tag';
     tag.textContent = pane.paneLabel;
     bar.appendChild(tag);
 
@@ -543,6 +1148,28 @@ function createPaneControls() {
     let typeSel = null;
 
     if (pane.role === 'spectator') {
+      const stepPaneSlot = (delta) => {
+        const ids = getSortedAircraftIds(latestSnapshot);
+        if (ids.length === 0) return;
+        const curIdx = Math.max(0, ids.indexOf(pane.slotId));
+        pane.slotId = ids[((curIdx + delta) % ids.length + ids.length) % ids.length];
+        pane.explicitTarget = true;
+        if (pane.isAuto && autoCamEnabled) {
+          autoCamEnabled = false;
+        }
+        updateSpectatorTopbarUi();
+        if (latestSnapshot) {
+          syncPaneSelectors(latestSnapshot);
+          renderSpectatorScoreboard(latestSnapshot, true);
+        }
+      };
+
+      const prevBtn = document.createElement('button');
+      prevBtn.textContent = '◀';
+      prevBtn.title = '前の機体へ';
+      prevBtn.addEventListener('click', () => stepPaneSlot(-1));
+      bar.appendChild(prevBtn);
+
       targetSel = document.createElement('select');
       targetSel.title = '観戦対象機体を選択';
       targetSel.addEventListener('change', () => {
@@ -550,9 +1177,20 @@ function createPaneControls() {
         if (Number.isInteger(sid)) {
           pane.slotId = sid;
           pane.explicitTarget = true;
+          if (pane.isAuto && autoCamEnabled) {
+            autoCamEnabled = false;
+          }
+          updateSpectatorTopbarUi();
+          renderSpectatorScoreboard(latestSnapshot, true);
         }
       });
       bar.appendChild(targetSel);
+
+      const nextBtn = document.createElement('button');
+      nextBtn.textContent = '▶';
+      nextBtn.title = '次の機体へ';
+      nextBtn.addEventListener('click', () => stepPaneSlot(1));
+      bar.appendChild(nextBtn);
     } else {
       typeSel = document.createElement('select');
       typeSel.title = `${pane.paneLabel} 機種変更`;
@@ -589,6 +1227,20 @@ function createPaneControls() {
     });
     bar.appendChild(sBtn);
 
+    if (isSpectatorApp) {
+      const zBtn = document.createElement('button');
+      if (spectatorLayout === 'single') {
+        zBtn.textContent = '戻る';
+        zBtn.title = 'マルチレイアウトへ戻る';
+        zBtn.addEventListener('click', () => applySpectatorLayout(prevSpectatorLayout || 'broadcast', pane.slotId));
+      } else {
+        zBtn.textContent = '⛶';
+        zBtn.title = 'この機体を1画面拡大';
+        zBtn.addEventListener('click', () => applySpectatorLayout('single', pane.slotId));
+      }
+      bar.appendChild(zBtn);
+    }
+
     paneControlsLayer.appendChild(bar);
     paneBarEls.push({ pane, bar, targetSel, typeSel, vBtn, sBtn });
   }
@@ -597,7 +1249,7 @@ function createPaneControls() {
 
 function positionPaneBars(totalW = null) {
   const W = totalW || getVisibleViewport().w;
-  const debugBarOn = Boolean(serverRules.enableDebugToolbar);
+  const debugBarOn = !isSpectatorApp && Boolean(serverRules.enableDebugToolbar);
   for (const entry of paneBarEls) {
     const vp = entry.pane.viewport;
     // Top-right corner inside the pane (lower only when the debug mini-toolbar is visible)
@@ -620,16 +1272,24 @@ function updatePaneBarLabels() {
 }
 
 function syncPaneSelectors(snapshot) {
-  if (!isSplit || !snapshot?.aircraft?.length) return;
+  if ((!isSplit && !isSpectatorApp) || !snapshot?.aircraft?.length) return;
   const sig = snapshot.aircraft.map((a) => `${a.id}:${a.name}:${a.team}`).join('|');
 
   if (!spectatorAssigned && spectatorPanes.length > 0) {
     spectatorAssigned = true;
     const usedIds = new Set(playerPanes.map((p) => p.slotId));
     for (const sp of spectatorPanes) {
-      if (sp.explicitTarget) {
+      if (sp.explicitTarget && snapshot.aircraft.some((a) => a.id === sp.slotId)) {
         usedIds.add(sp.slotId);
         continue;
+      }
+      if (sp.isAuto) {
+        const picked = pickAutoCamSlot(snapshot, false);
+        if (picked != null) {
+          sp.slotId = picked;
+          usedIds.add(picked);
+          continue;
+        }
       }
       const nextUnused = snapshot.aircraft.find((a) => !usedIds.has(a.id));
       if (nextUnused) {
@@ -639,6 +1299,7 @@ function syncPaneSelectors(snapshot) {
         sp.slotId = snapshot.aircraft[sp.index % snapshot.aircraft.length].id;
       }
     }
+    if (isSpectatorApp) updateSpectatorTopbarUi();
   }
 
   for (const entry of paneBarEls) {
@@ -662,21 +1323,47 @@ function syncPaneSelectors(snapshot) {
   lastTargetListSig = sig;
 }
 
-if (isSplit) {
+if (isSpectatorApp) {
+  btnView.style.display = 'none';
+  btnSimpleHud.style.display = 'none';
+  aircraftSelect.style.display = 'none';
+  btnRespawn.style.display = 'none';
+  btnNextCam.style.display = 'none';
+  specLayoutBtns.broadcast?.addEventListener('click', () => applySpectatorLayout('broadcast'));
+  specLayoutBtns.split4?.addEventListener('click', () => applySpectatorLayout('split4'));
+  specLayoutBtns.single?.addEventListener('click', () => applySpectatorLayout('single'));
+  specPagePrev?.addEventListener('click', () => stepSpectatorPage(-1));
+  specPageNext?.addEventListener('click', () => stepSpectatorPage(1));
+  specAutoToggle?.addEventListener('click', () => {
+    autoCamEnabled = !autoCamEnabled;
+    if (autoCamEnabled) autoCamTimer = 0;
+    updateSpectatorTopbarUi();
+  });
+  specAutoNext?.addEventListener('click', () => advanceAutoCamNow(latestSnapshot));
+  specViewAll?.addEventListener('click', () => {
+    const anyCockpit = panes.some((p) => p.viewMode === 'cockpit');
+    const nextView = anyCockpit ? 'chase' : 'cockpit';
+    for (const p of panes) p.viewMode = nextView;
+    updatePaneBarLabels();
+  });
+  specFullscreen?.addEventListener('click', () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+    }
+  });
+} else if (isSplit) {
   btnView.style.display = 'none';
   btnSimpleHud.style.display = 'none';
   aircraftSelect.style.display = 'none';
   btnRespawn.style.display = 'none';
   btnNextCam.style.display = spectatorPanes.length > 0 ? 'inline-block' : 'none';
-} else if (isSpectatorSingle) {
-  btnNextCam.style.display = 'inline-block';
-  aircraftSelect.style.display = 'none';
-  btnRespawn.style.display = 'none';
 }
 
 function updateToolbarLabels() {
   if (miniToolbar) {
-    miniToolbar.style.display = serverRules.enableDebugToolbar ? 'flex' : 'none';
+    miniToolbar.style.display = !isSpectatorApp && serverRules.enableDebugToolbar ? 'flex' : 'none';
   }
   const simpleAllowed = serverRules.allowSimpleHud !== false;
   btnView.textContent = primaryPlayerPane.viewMode === 'cockpit' ? 'Cockpit' : 'Chase';
@@ -694,6 +1381,8 @@ function updateToolbarLabels() {
 createPaneControls();
 computeViewports();
 updateToolbarLabels();
+updateSpectatorTopbarUi();
+if (isSpectatorApp) renderSpectatorScoreboard(null, true);
 
 function togglePaneView(pane) {
   pane.viewMode = pane.viewMode === 'cockpit' ? 'chase' : 'cockpit';
@@ -863,7 +1552,7 @@ window.visualViewport?.addEventListener('scroll', syncViewportLayout);
 
 // Prevent mobile Chrome from turning play touches/drags into page scroll or address-bar reveals
 const preventPlayTouch = (e) => {
-  if (e.target?.closest?.('#mini-toolbar, #pane-controls-layer, #rotate-overlay, #audio-banner, #pause-menu-overlay, #result-overlay')) {
+  if (e.target?.closest?.('#mini-toolbar, #spectator-topbar, #spectator-scoreboard, #pane-controls-layer, #rotate-overlay, #audio-banner, #pause-menu-overlay, #result-overlay')) {
     return;
   }
   e.preventDefault();
@@ -905,7 +1594,14 @@ window.addEventListener('keydown', (e) => {
   }
   if (e.code === 'Tab' && spectatorPanes.length > 0) {
     e.preventDefault();
-    cycleSpectatorTarget(spectatorPanes[0]);
+    const targetPane = isSpectatorApp && spectatorLayout === 'broadcast'
+      ? (spectatorPanes[1] || spectatorPanes[0])
+      : spectatorPanes[0];
+    cycleSpectatorTarget(targetPane);
+    if (isSpectatorApp) {
+      updateSpectatorTopbarUi();
+      renderSpectatorScoreboard(latestSnapshot, true);
+    }
     return;
   }
   keys.add(e.code);
@@ -1275,7 +1971,9 @@ function connect() {
       startMode = quickLaunch.startParam;
       serverRules = { ...quickLaunch.rules };
     }
-    if (isSplit) {
+    if (isSpectatorApp) {
+      ws.send(JSON.stringify({ type: 'hello', role: 'spectator', name: pilotName || 'Spectator' }));
+    } else if (isSplit) {
       ws.send(JSON.stringify({
         type: 'hello',
         role: 'split',
@@ -1283,8 +1981,6 @@ function connect() {
         spectatorPanes: spectatorPanes.length,
         name: pilotName || 'Split Host',
       }));
-    } else if (isSpectatorSingle) {
-      ws.send(JSON.stringify({ type: 'hello', role: 'spectator', name: pilotName || 'Spectator' }));
     } else {
       ws.send(JSON.stringify({ type: 'hello', role: 'player', slotId: primaryPlayerPane.slotId, name: pilotName }));
       if (params.get('demo') === '1') {
@@ -1327,12 +2023,12 @@ function connect() {
       if (msg.ai) aiState = msg.ai;
       if (msg.rules) serverRules = { ...serverRules, ...msg.rules };
 
-      if (isSplit) {
+      if (isSplit || isSpectatorApp) {
         syncPaneSelectors(msg);
       } else {
         const selfData = msg.aircraft?.find((a) => a.id === primaryPlayerPane.slotId) || msg.aircraft?.[0];
         if (selfData) {
-          if (!isSpectatorSingle && selfData.id !== primaryPlayerPane.slotId) {
+          if (selfData.id !== primaryPlayerPane.slotId) {
             primaryPlayerPane.slotId = selfData.id;
             renderer.setTargetPlayerId(selfData.id);
           }
@@ -1423,6 +2119,11 @@ function frame(now) {
     if (pane.hitMarkerTimer > 0) pane.hitMarkerTimer = Math.max(0, pane.hitMarkerTimer - dt);
   }
 
+  if (isSpectatorApp) {
+    updateAutoCam(latestSnapshot, dt);
+    renderSpectatorScoreboard(latestSnapshot, false);
+  }
+
   const renderConfigs = panes.map((pane) => ({
     targetSlotId: pane.slotId,
     lockedTargetId: pane.lockedTargetId,
@@ -1440,10 +2141,12 @@ function frame(now) {
     const info = results[i];
     if (!info?.self) continue;
     const isTopRight = pane.viewport.y === 0 && pane.viewport.x + pane.viewport.w >= renderer.viewportWidth - 2;
-    const debugBarOn = Boolean(serverRules.enableDebugToolbar);
-    const topToolbarClear = debugBarOn && isTopRight
-      ? (renderer.viewportHeight < 460 ? 34 : 76)
-      : (isSplit ? 38 : 10);
+    const debugBarOn = !isSpectatorApp && Boolean(serverRules.enableDebugToolbar);
+    const topToolbarClear = isSpectatorApp
+      ? 36
+      : debugBarOn && isTopRight
+        ? (renderer.viewportHeight < 460 ? 34 : 76)
+        : (isSplit ? 38 : 10);
     hud.drawPane(pane.viewport, {
       self: info.self,
       aircraft: latestSnapshot?.aircraft,
@@ -1463,7 +2166,7 @@ function frame(now) {
       ai: aiState,
       playerId: info.self.id,
       isSpectator: pane.role === 'spectator',
-      paneLabel: isSplit ? pane.paneLabel : '',
+      paneLabel: isSplit || isSpectatorApp ? pane.paneLabel : '',
       isSplit,
       touchLayout: touchEnabled,
       topToolbarClear,
@@ -1473,7 +2176,9 @@ function frame(now) {
       finishOverlay,
     });
   }
-  if (isSplit) {
+  if (isSpectatorApp && spectatorLayout === 'broadcast') {
+    hud.drawSplitDividers([scoreboardRect, ...panes.map((p) => p.viewport)]);
+  } else if (isSplit) {
     hud.drawSplitDividers(panes.map((p) => p.viewport));
   }
   if (!wasKicked) {

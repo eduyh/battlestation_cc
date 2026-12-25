@@ -195,9 +195,11 @@ export async function createGameServer({
   } else if (configPath && config.defaultAircraft && world.aircraft[0]) {
     world.setAircraftType(world.aircraft[0].id, config.defaultAircraft);
   }
-  if (demoAi) {
+  const isSoloPreset = presetToApply === 'test' || presetToApply === 'solo' || presetToApply === 'solo2v2';
+  if (demoAi || !isSoloPreset) {
     for (const ac of world.aircraft) {
       ac.controller = 'ai';
+      if (!demoAi) ac.name = `AI-${ac.team === 'blue' ? 'BLUE' : 'RED'}-${ac.id}`;
     }
   }
   const inputManager = new InputManager();
@@ -372,6 +374,25 @@ export async function createGameServer({
     }
   }
 
+  function releaseSlotIfUnoccupied(slotId, excludingClient = null) {
+    const ac = world.getAircraft(slotId);
+    if (!ac) return;
+    for (const c of clients) {
+      if (c === excludingClient) continue;
+      const holdsSlot =
+        c.lobbySlotId === slotId ||
+        c.slotId === slotId ||
+        (c.role === 'split' && Array.isArray(c.slotIds) && c.slotIds.includes(slotId));
+      if (holdsSlot) return;
+    }
+    ac.lobbyClientId = null;
+    ac.ready = false;
+    ac.isMobile = false;
+    ac.controller = 'ai';
+    ac.name = `AI-${ac.team === 'blue' ? 'BLUE' : 'RED'}-${ac.id}`;
+    broadcastJson({ type: 'aiState', ai: getAiMap() });
+  }
+
   function kickClientsForSlot(slotId, adminClient, reason = 'トーナメント入れ替え') {
     const ac = world.getAircraft(slotId);
     if (ac) {
@@ -393,12 +414,14 @@ export async function createGameServer({
       } else {
         c.lobbySlotId = null;
         c.slotId = null;
+        c.slotIds = [];
         if (c.ws.readyState === 1) {
           c.ws.send(JSON.stringify({ type: 'kicked', slotId, reason }));
           c.ws.close(4001, 'kicked');
         }
       }
     }
+    releaseSlotIfUnoccupied(slotId);
   }
 
   function getAiMap() {
@@ -544,6 +567,20 @@ export async function createGameServer({
           client.slotIds = slotIds;
           client.spectatorPanes = spectatorPanes;
           client.name = typeof msg.name === 'string' ? msg.name.slice(0, 24) : '';
+          if (slotIds.length > 0) {
+            for (const sid of slotIds) {
+              const ac = world.getAircraft(sid);
+              if (ac) ac.controller = 'human';
+            }
+            broadcastJson({ type: 'aiState', ai: getAiMap() });
+          } else if (slotId) {
+            const ac = world.getAircraft(slotId);
+            if (ac) {
+              ac.controller = 'human';
+              if (client.name) ac.name = client.name;
+            }
+            broadcastJson({ type: 'aiState', ai: getAiMap() });
+          }
           ws.send(JSON.stringify({
             type: 'welcome',
             role,
@@ -641,6 +678,15 @@ export async function createGameServer({
               }
             }
             ac = world.aircraft.find((a) => a.controller === 'human' && !a.lobbyClientId && !inGameSlots.has(a.id)) || null;
+            if (!ac) {
+              const freeAis = world.aircraft.filter((a) => a.controller === 'ai' && !a.lobbyClientId && !inGameSlots.has(a.id));
+              if (freeAis.length > 0) {
+                const blueHumans = world.aircraft.filter((a) => a.team === 'blue' && a.controller === 'human').length;
+                const redHumans = world.aircraft.filter((a) => a.team === 'red' && a.controller === 'human').length;
+                const prefTeam = blueHumans <= redHumans ? 'blue' : 'red';
+                ac = freeAis.find((a) => a.team === prefTeam) || freeAis[0];
+              }
+            }
             if (!ac) {
               const blueCount = world.aircraft.filter((a) => a.team === 'blue').length;
               const redCount = world.aircraft.filter((a) => a.team === 'red').length;
@@ -740,13 +786,11 @@ export async function createGameServer({
           break;
         }
         case 'leaveLobby': {
-          const ac = client.lobbySlotId ? world.getAircraft(client.lobbySlotId) : null;
-          if (ac && ac.lobbyClientId === client.id) {
-            ac.lobbyClientId = null;
-            ac.ready = false;
-            ac.isMobile = false;
-          }
+          const prevSlotId = client.lobbySlotId;
           client.lobbySlotId = null;
+          if (prevSlotId) {
+            releaseSlotIfUnoccupied(prevSlotId, client);
+          }
           ws.send(JSON.stringify({ type: 'lobbyLeft' }));
           break;
         }
@@ -855,9 +899,66 @@ export async function createGameServer({
         }
         case 'applyPreset': {
           if (typeof msg.preset === 'string') {
-            const wasAllAi = world.aircraft.every((a) => a.controller === 'ai');
+            const isSolo = msg.preset === 'test' || msg.preset === 'solo' || msg.preset === 'solo2v2';
+            const seated = [];
+            if (!isSolo) {
+              for (const c of clients) {
+                if (c.lobbySlotId) {
+                  const prev = world.getAircraft(c.lobbySlotId);
+                  seated.push({
+                    client: c,
+                    name: c.name || prev?.name || randomPilotCallsign(),
+                    aircraftType: prev?.aircraftType || config.defaultAircraft,
+                    ready: Boolean(prev?.ready),
+                    isMobile: Boolean(prev?.isMobile),
+                  });
+                  c.lobbySlotId = null;
+                }
+              }
+            }
             world.applyPreset(msg.preset, { defaultAircraft: msg.aircraftType || config.defaultAircraft });
-            if (wasAllAi && msg.keepDemo) {
+            if (!isSolo) {
+              for (const ac of world.aircraft) {
+                ac.controller = 'ai';
+                ac.lobbyClientId = null;
+                ac.ready = false;
+                ac.isMobile = false;
+                ac.name = `AI-${ac.team === 'blue' ? 'BLUE' : 'RED'}-${ac.id}`;
+              }
+              const blueSlots = world.aircraft.filter((a) => a.team === 'blue');
+              const redSlots = world.aircraft.filter((a) => a.team === 'red');
+              const orderedSlots = [];
+              const maxLen = Math.max(blueSlots.length, redSlots.length);
+              for (let i = 0; i < maxLen; i++) {
+                if (blueSlots[i]) orderedSlots.push(blueSlots[i]);
+                if (redSlots[i]) orderedSlots.push(redSlots[i]);
+              }
+              seated.forEach((s, idx) => {
+                const target = orderedSlots[idx];
+                if (target) {
+                  s.client.lobbySlotId = target.id;
+                  target.lobbyClientId = s.client.id;
+                  target.controller = 'human';
+                  target.name = s.name;
+                  target.ready = s.ready;
+                  target.isMobile = s.isMobile;
+                  world.setAircraftType(target.id, s.aircraftType);
+                  if (s.client.ws.readyState === 1) {
+                    s.client.ws.send(JSON.stringify({
+                      type: 'lobbyJoined',
+                      slotId: target.id,
+                      team: target.team,
+                      name: target.name,
+                      aircraftType: target.aircraftType,
+                      ready: target.ready,
+                      isMobile: target.isMobile,
+                    }));
+                  }
+                } else if (s.client.ws.readyState === 1) {
+                  s.client.ws.send(JSON.stringify({ type: 'lobbyLeft' }));
+                }
+              });
+            } else if (msg.keepDemo) {
               for (const ac of world.aircraft) ac.controller = 'ai';
             }
             broadcastJson({ type: 'aiState', ai: getAiMap() });
@@ -900,13 +1001,17 @@ export async function createGameServer({
     });
 
     ws.on('close', () => {
-      if (client.lobbySlotId) {
-        const ac = world.getAircraft(client.lobbySlotId);
-        if (ac && ac.lobbyClientId === client.id) {
-          ac.lobbyClientId = null;
-          ac.ready = false;
-          ac.isMobile = false;
-        }
+      const held = new Set();
+      if (client.lobbySlotId) held.add(client.lobbySlotId);
+      if (client.slotId) held.add(client.slotId);
+      if (Array.isArray(client.slotIds)) {
+        for (const sid of client.slotIds) held.add(sid);
+      }
+      client.lobbySlotId = null;
+      client.slotId = null;
+      client.slotIds = [];
+      for (const sid of held) {
+        releaseSlotIfUnoccupied(sid, client);
       }
       clients.delete(client);
     });

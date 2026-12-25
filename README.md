@@ -126,14 +126,16 @@ npm start          # サーバ起動（既定ポート 3000、使用中なら自
 - **スマホ参戦宣言**：マッチング画面から「スマホで参戦する」を選ぶと `📱 スマホ` バッジでサーバ側へ通知され、バーチャルパッド付きで起動します。
 - **スマホ向け最適化 & 音響**：タッチ操作時はパーティクル生成数を自動軽量化（最大8機戦対応）。オーディオは全モード共通でセンター出力（ステレオパンなし）。
 - **トーナメント向け退席機能**：個別「退席」および「全員退席」（アカウントBANではなく切断のため再入室可能）。
-- **観戦設定**：`切り替え式` / `2分割` / `4分割` / `観戦しない`。
+- **観戦設定**：`基本レイアウト（スコア＋自動＋2カメ）` / `4分割（4機同時）` / `1画面（切替式）` / `観戦しない`（画面上部の常設バーで即時レイアウト切替・枠送り・AUTOカメラ制御・スコアボード行クリックフォーカス・`⛶` 拡大に対応）。
 - **サーバ再起動ボタン**：クライアント画面（クイック下部）およびサーバモード画面から実行可能。
 
 ### 画面分割・観戦URL
+- 基本レイアウト観戦（ホスト推奨：スコアボード＋AUTO CAM＋2カメ）：`http://localhost:3000/game.html?spectate=broadcast`
+- 4画面マルチ観戦（ホスト用）：`http://localhost:3000/game.html?spectate=split4`（旧 `?split=spec,spec,spec,spec` も互換）
+- 1画面観戦（切替式）：`http://localhost:3000/game.html?spectate=1`
 - 左右2分割：`http://localhost:3000/game.html?split=1,2`
 - 4分割（2人対戦＋観戦×2）：`http://localhost:3000/game.html?split=1,2,spec,spec`
 - 4分割（4人対戦・最大4台SDLパッド対応）：`http://localhost:3000/game.html?split=1,2,3,4`
-- 4画面マルチ観戦（ホスト用）：`http://localhost:3000/game.html?split=spec,spec,spec,spec`
 
 ---
 
@@ -166,7 +168,7 @@ npm start          # サーバ起動（既定ポート 3000、使用中なら自
 
 ```bash
 npm run build:pages # public/ + shared/ + server/sim/ + three.js を docs/ へ再生成
-npm test            # 物理・全10機種・全7モード・ロビーWS・LAN探索・Pages互換テスト（59項目）
+npm test            # 物理・全10機種・全7モード・ロビーWS・LAN探索・Pages互換テスト（60項目）
 ```
 
 ### ディレクトリ構成

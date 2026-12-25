@@ -16,7 +16,7 @@ const VALID_START_MODES = new Set(['air', 'runway', 'runway_grid']);
 const VALID_PRESETS = new Set(['test', 'solo', 'solo2v2', '1v1', '2v2', '3v3']);
 const VALID_DOWNED_MODES = new Set(['parachute', 'rtb']);
 const VALID_DAMAGE_MODES = new Set(['part', 'uniform', 'smoke']);
-const VALID_SPECTATOR_MODES = new Set(['single', 'split2', 'split4', 'none']);
+const VALID_SPECTATOR_MODES = new Set(['broadcast', 'single', 'split2', 'split4', 'none']);
 const VALID_AIRCRAFT = new Set(Object.keys(AIRCRAFT_TYPES));
 
 function defaultServerName() {
@@ -51,7 +51,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   matchTimeSec: 600,
   killLimit: 0,
   gameMode: 'dogfight',
-  spectatorMode: 'single',
+  spectatorMode: 'broadcast',
 });
 
 export function sanitizeConfig(raw = {}, base = DEFAULT_CONFIG) {

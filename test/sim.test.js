@@ -1517,6 +1517,10 @@ test('config.js persists spectatorMode cleanly', () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prop-duel-spec-'));
   const cfgPath = path.join(tmpDir, 'config.json');
   try {
+    assert.equal(loadConfig(cfgPath).spectatorMode, 'broadcast');
+    const savedBroadcast = saveConfig({ spectatorMode: 'broadcast' }, cfgPath);
+    assert.equal(savedBroadcast.spectatorMode, 'broadcast');
+    assert.equal(loadConfig(cfgPath).spectatorMode, 'broadcast');
     const saved = saveConfig({ spectatorMode: 'split4' }, cfgPath);
     assert.equal(saved.spectatorMode, 'split4');
     assert.equal(loadConfig(cfgPath).spectatorMode, 'split4');
@@ -2361,13 +2365,22 @@ test('server max 8 slots and kickSlot / kickAll disconnect clients cleanly for t
   const admin = await openWs();
   const pWsList = [];
   try {
+    // Fresh server starts with all unoccupied slots as AI
+    assert.ok(srv.world.aircraft.every((a) => a.controller === 'ai'), 'fresh server slots should default to AI');
+
     const welcome = waitMsg(admin, (m) => m.type === 'welcome');
     admin.send(JSON.stringify({ type: 'hello', role: 'lobby' }));
     const wMsg = await welcome;
     assert.equal(wMsg.capabilities.kick, true);
     assert.equal(wMsg.capabilities.maxSlots, 8);
 
-    // Join 8 lobby players (fills all 8 slots)
+    // Applying 4v4 preset with 0 connected players keeps all 8 slots as AI
+    admin.send(JSON.stringify({ type: 'applyPreset', preset: '4v4' }));
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(srv.world.aircraft.length, 8);
+    assert.ok(srv.world.aircraft.every((a) => a.controller === 'ai'), 'unoccupied 4v4 slots should all be AI');
+
+    // Join 8 lobby players -> replaces the 8 AI slots with humans (still 8 total)
     for (let i = 0; i < 8; i++) {
       const pws = await openWs();
       pWsList.push(pws);
@@ -2376,6 +2389,8 @@ test('server max 8 slots and kickSlot / kickAll disconnect clients cleanly for t
       pws.send(JSON.stringify({ type: 'joinLobby', name: `P${i + 1}`, aircraftType: 'p38' }));
       await joined;
     }
+    assert.equal(srv.world.aircraft.length, 8, 'joining players should replace AI slots without exceeding 8');
+    assert.ok(srv.world.aircraft.every((a) => a.controller === 'human'));
 
     // 9th player receives lobbyFull
     const extra = await openWs();
@@ -2395,13 +2410,17 @@ test('server max 8 slots and kickSlot / kickAll disconnect clients cleanly for t
     assert.equal(kickedMsg.slotId, 1);
     assert.equal(await closedP, 4001);
     assert.equal(admin.readyState, WebSocket.OPEN);
+    await new Promise((r) => setTimeout(r, 80));
+    assert.equal(srv.world.getAircraft(1).controller, 'ai', 'kicked slot should revert back to AI');
 
-    // Admin calls kickAll -> remaining players receive kicked event
+    // Admin calls kickAll -> remaining players receive kicked event and all slots revert to AI
     const remaining = pWsList.slice(1, 8);
     const allKicked = Promise.all(remaining.map((c) => waitMsg(c, (m) => m.type === 'kicked')));
     admin.send(JSON.stringify({ type: 'kickAll' }));
     await allKicked;
     assert.equal(admin.readyState, WebSocket.OPEN);
+    await new Promise((r) => setTimeout(r, 80));
+    assert.ok(srv.world.aircraft.every((a) => a.controller === 'ai'), 'all slots should revert to AI after kickAll');
   } finally {
     admin.close();
     for (const c of pWsList) {

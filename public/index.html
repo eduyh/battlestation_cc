@@ -383,13 +383,10 @@
           <label class="config-field">
             <span>起動時デフォルト編成</span>
             <select id="cfg-preset">
-              <option value="test">テスト飛行（被弾なし・標的機）</option>
-              <option value="solo">ソロ練習 (1 vs AI)</option>
-              <option value="solo2v2">ソロ小隊戦 (2 vs 2 AI)</option>
-              <option value="1v1">1 vs 1</option>
-              <option value="2v2">2 vs 2（AI僚機）</option>
-              <option value="3v3">3 vs 3（乱戦）</option>
-              <option value="4v4">4 vs 4（最大8機）</option>
+              <option value="1v1">2人</option>
+              <option value="2v2">4人</option>
+              <option value="3v3">6人</option>
+              <option value="4v4">8人</option>
             </select>
           </label>
           <label class="config-field">
@@ -508,11 +505,10 @@
             <span class="muted" id="server-ready-summary" style="margin-right:6px;">準備完了: 0 / 0 人</span>
             <button type="button" class="btn btn-sm" id="btn-kick-all" style="color:#ffbe8a;border-color:#8a5a32;">全員退席</button>
             <button type="button" class="btn btn-sm btn-p1" id="btn-balance-teams">バランス自動振分</button>
-            <button type="button" class="btn btn-sm" id="preset-test">テスト飛行</button>
-            <button type="button" class="btn btn-sm" id="preset-1v1">1 vs 1</button>
-            <button type="button" class="btn btn-sm" id="preset-2v2">2 vs 2</button>
-            <button type="button" class="btn btn-sm" id="preset-3v3">3 vs 3</button>
-            <button type="button" class="btn btn-sm" id="preset-4v4">4 vs 4</button>
+            <button type="button" class="btn btn-sm" id="preset-1v1">2人</button>
+            <button type="button" class="btn btn-sm" id="preset-2v2">4人</button>
+            <button type="button" class="btn btn-sm" id="preset-3v3">6人</button>
+            <button type="button" class="btn btn-sm" id="preset-4v4">8人</button>
           </div>
         </div>
 
@@ -522,7 +518,7 @@
               <h2 style="margin:0;color:var(--p1);">BLUE TEAM（北滑走路）</h2>
               <div style="display:flex;gap:6px;">
                 <button type="button" class="btn btn-sm btn-p1" id="add-blue-ai">+ AI機</button>
-                <button type="button" class="btn btn-sm" id="add-blue-human">+ 人間枠</button>
+                <button type="button" class="btn btn-sm" id="add-blue-human">+ プレイヤー</button>
               </div>
             </div>
             <div class="slot-list" id="blue-slots"></div>
@@ -533,7 +529,7 @@
               <h2 style="margin:0;color:var(--p2);">RED TEAM（南滑走路）</h2>
               <div style="display:flex;gap:6px;">
                 <button type="button" class="btn btn-sm btn-p2" id="add-red-ai">+ AI機</button>
-                <button type="button" class="btn btn-sm" id="add-red-human">+ 人間枠</button>
+                <button type="button" class="btn btn-sm" id="add-red-human">+ プレイヤー</button>
               </div>
             </div>
             <div class="slot-list" id="red-slots"></div>
@@ -548,18 +544,15 @@
           <label class="lan-field" style="min-width:220px;">
             <span>ホスト観戦モード</span>
             <select id="cfg-spectator-mode">
-              <option value="single">切り替え式（1画面観戦）</option>
-              <option value="split2">2分割観戦</option>
-              <option value="split4">4分割観戦</option>
+              <option value="broadcast">基本レイアウト（スコア＋自動＋2カメ）</option>
+              <option value="split4">4分割（4機同時）</option>
+              <option value="single">1画面（切替式）</option>
               <option value="none">観戦しない</option>
             </select>
           </label>
           <button type="button" class="btn btn-accent" id="btn-server-start" style="padding:12px 24px;font-size:1rem;">ゲームスタート</button>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-left:auto;">
             <button type="button" class="btn btn-sm" id="btn-launch">マッチリセット</button>
-            <button type="button" class="btn btn-sm" id="btn-start-mode">スタート: 空中</button>
-            <button type="button" class="btn btn-sm" id="btn-demo">全機AIデモ: OFF</button>
-            <button type="button" class="btn btn-sm" id="btn-swap">SDLパッド入替</button>
           </div>
         </div>
         <div class="score-row">
@@ -692,8 +685,6 @@
     const btnAddRedHuman = document.getElementById('add-red-human');
     const blueSlotsEl = document.getElementById('blue-slots');
     const redSlotsEl = document.getElementById('red-slots');
-    const btnStartMode = document.getElementById('btn-start-mode');
-    const btnDemo = document.getElementById('btn-demo');
     const cfgServerName = document.getElementById('cfg-server-name');
     const cfgStartMode = document.getElementById('cfg-start-mode');
     const cfgPreset = document.getElementById('cfg-preset');
@@ -816,7 +807,6 @@
 
     let ws = null;
     let startMode = 'runway';
-    let allAi = false;
     let lastSlotSignature = '';
     let lastMatchSignature = '';
     let primaryLanUrl = location.origin + '/';
@@ -1379,7 +1369,8 @@
         configInitialized = true;
         cfgServerName.value = cfg.serverName || '';
         cfgStartMode.value = cfg.startMode || 'runway';
-        cfgPreset.value = cfg.defaultPreset || '1v1';
+        const validServerPresets = ['1v1', '2v2', '3v3', '4v4'];
+        cfgPreset.value = validServerPresets.includes(cfg.defaultPreset) ? cfg.defaultPreset : '1v1';
         cfgPort.value = String(cfg.port || 3000);
         cfgLanAdvertise.checked = Boolean(cfg.lanAdvertise);
         cfgAutoOpen.checked = Boolean(cfg.autoOpenBrowser);
@@ -1398,7 +1389,8 @@
         cfgMatchTime.value = String(cfg.matchTimeSec ?? 600);
         cfgKillLimit.value = String(cfg.killLimit || 0);
         cfgGameMode.value = cfgGameMode.querySelector(`option[value="${cfg.gameMode}"]`) ? cfg.gameMode : 'dogfight';
-        cfgSpectatorMode.value = cfg.spectatorMode || 'single';
+        const validSpecModes = ['broadcast', 'split4', 'single', 'none'];
+        cfgSpectatorMode.value = validSpecModes.includes(cfg.spectatorMode) ? cfg.spectatorMode : 'broadcast';
       }
     }
 
@@ -1578,34 +1570,27 @@
 
     btnKickAll.addEventListener('click', () => send({ type: 'kickAll' }));
     document.getElementById('btn-balance-teams').addEventListener('click', () => send({ type: 'balanceTeams' }));
-    document.getElementById('preset-test').addEventListener('click', () => send({ type: 'applyPreset', preset: 'test', aircraftType: 'p38', keepDemo: false }));
-    document.getElementById('preset-1v1').addEventListener('click', () => send({ type: 'applyPreset', preset: '1v1', keepDemo: allAi }));
-    document.getElementById('preset-2v2').addEventListener('click', () => send({ type: 'applyPreset', preset: '2v2', keepDemo: allAi }));
-    document.getElementById('preset-3v3').addEventListener('click', () => send({ type: 'applyPreset', preset: '3v3', keepDemo: allAi }));
-    document.getElementById('preset-4v4').addEventListener('click', () => send({ type: 'applyPreset', preset: '4v4', keepDemo: allAi }));
+    document.getElementById('preset-1v1').addEventListener('click', () => send({ type: 'applyPreset', preset: '1v1' }));
+    document.getElementById('preset-2v2').addEventListener('click', () => send({ type: 'applyPreset', preset: '2v2' }));
+    document.getElementById('preset-3v3').addEventListener('click', () => send({ type: 'applyPreset', preset: '3v3' }));
+    document.getElementById('preset-4v4').addEventListener('click', () => send({ type: 'applyPreset', preset: '4v4' }));
     document.getElementById('add-blue-ai').addEventListener('click', () => send({ type: 'addSlot', team: 'blue', controller: 'ai' }));
     document.getElementById('add-blue-human').addEventListener('click', () => send({ type: 'addSlot', team: 'blue', controller: 'human' }));
     document.getElementById('add-red-ai').addEventListener('click', () => send({ type: 'addSlot', team: 'red', controller: 'ai' }));
     document.getElementById('add-red-human').addEventListener('click', () => send({ type: 'addSlot', team: 'red', controller: 'human' }));
 
     document.getElementById('btn-launch').addEventListener('click', () => send({ type: 'resetMatch' }));
-    document.getElementById('btn-start-mode').addEventListener('click', () => {
-      const next = startMode === 'air' ? 'runway' : (startMode === 'runway' ? 'runway_grid' : 'air');
-      send({ type: 'setStartMode', mode: next });
-    });
-    document.getElementById('btn-demo').addEventListener('click', () => send({ type: 'setDemo', enabled: !allAi }));
-    document.getElementById('btn-swap').addEventListener('click', () => send({ type: 'swapControllers' }));
 
     document.getElementById('btn-server-start').addEventListener('click', () => {
       const specMode = cfgSpectatorMode.value;
       saveConfigPayload(collectConfigPayload());
       send({ type: 'launchMatch', spectatorMode: specMode });
-      if (specMode === 'single') {
-        window.open('./game.html?spectate=1', '_blank');
-      } else if (specMode === 'split2') {
-        window.open('./game.html?split=spec,spec', '_blank');
+      if (specMode === 'broadcast') {
+        window.open('./game.html?spectate=broadcast', '_blank');
       } else if (specMode === 'split4') {
-        window.open('./game.html?split=spec,spec,spec,spec', '_blank');
+        window.open('./game.html?spectate=split4', '_blank');
+      } else if (specMode === 'single') {
+        window.open('./game.html?spectate=1', '_blank');
       }
     });
 
@@ -1662,11 +1647,17 @@
       }
       sel.addEventListener('change', () => send({ type: 'setAircraftType', slotId: ac.id, aircraftType: sel.value }));
 
-      const btnCtrl = document.createElement('button');
-      btnCtrl.type = 'button';
-      btnCtrl.textContent = ac.controller === 'ai' ? 'AI→人間' : '人間→AI';
-      btnCtrl.addEventListener('click', () => {
-        send({ type: 'setSlotController', slotId: ac.id, controller: ac.controller === 'ai' ? 'human' : 'ai' });
+      const ctrlSel = document.createElement('select');
+      ctrlSel.title = '操縦担当（プレイヤー / AI）';
+      for (const [val, label] of [['human', 'プレイヤー'], ['ai', 'AI']]) {
+        const o = document.createElement('option');
+        o.value = val;
+        o.textContent = label;
+        if ((ac.controller === 'ai' ? 'ai' : 'human') === val) o.selected = true;
+        ctrlSel.appendChild(o);
+      }
+      ctrlSel.addEventListener('change', () => {
+        send({ type: 'setSlotController', slotId: ac.id, controller: ctrlSel.value });
       });
 
       const btnMove = document.createElement('button');
@@ -1675,7 +1666,7 @@
       btnMove.textContent = otherTeam === 'red' ? '→ RED' : '← BLUE';
       btnMove.addEventListener('click', () => send({ type: 'setSlotTeam', slotId: ac.id, team: otherTeam }));
 
-      controls.append(sel, btnCtrl, btnMove);
+      controls.append(sel, ctrlSel, btnMove);
 
       if (ac.controller === 'ai') {
         const skillSel = document.createElement('select');
@@ -1788,7 +1779,6 @@
           }
           if (msg.startMode) {
             startMode = msg.startMode;
-            btnStartMode.textContent = `スタート: ${startModeShortLabel(startMode)}`;
           }
           if (msg.rules) latestRules = { ...latestRules, ...msg.rules };
           if (msg.config) applyConfigToUi(msg.config);
@@ -1813,7 +1803,6 @@
           renderLanServers(msg.servers || [], msg.available !== false);
         } else if (msg.type === 'startMode' && msg.startMode) {
           startMode = msg.startMode;
-          btnStartMode.textContent = `スタート: ${startModeShortLabel(startMode)}`;
           cfgStartMode.value = startMode;
           if (currentServerInfo) currentServerInfo.startMode = startMode;
           renderRuleBadges(matchRulesSummary, startMode, latestRules);
@@ -1856,7 +1845,6 @@
         } else if (msg.type === 'state') {
           if (msg.startMode) {
             startMode = msg.startMode;
-            btnStartMode.textContent = `スタート: ${startModeShortLabel(startMode)}`;
           }
           if (msg.rules) {
             latestRules = { ...latestRules, ...msg.rules };
@@ -1871,9 +1859,6 @@
 
           document.getElementById('team-score-blue').textContent = msg.teams?.blue ?? 0;
           document.getElementById('team-score-red').textContent = msg.teams?.red ?? 0;
-
-          allAi = msg.aircraft.length > 0 && msg.aircraft.every((a) => a.controller === 'ai');
-          btnDemo.textContent = `全機AIデモ: ${allAi ? 'ON' : 'OFF'}`;
 
           if (msg.clients) {
             clientSummary.textContent = `接続クライアント: ${msg.clients.total}（観戦: ${msg.clients.spectatorCount}）`;
