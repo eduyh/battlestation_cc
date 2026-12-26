@@ -1,14 +1,13 @@
 // Three.js renderer for BATTLE STATION : TANK (1.4km WW2 battlefield + 3 views)
 import * as THREE from 'three';
 import {
-  BRIDGES,
-  BUILDINGS,
-  CAP_ZONES,
-  REPAIR_BASES,
+  TANK_BOUNDARY,
   TANK_MAP_HALF,
   TANK_WATER_LEVEL,
-  TREES,
+  getRiverCenter,
   getTankGroundOnlyHeight,
+  getTankMap,
+  getTankTerrainHeight,
   getTankTerrainNormal,
 } from '../../games/tank/tankTerrain.js';
 import { getGunDir, wrapAngle } from '../../games/tank/TankWorld.js';
@@ -44,6 +43,13 @@ export class TankRenderer {
 
     this.tankMeshes = new Map();
     this.capMeshes = new Map();
+    this.buildingVisuals = new Map();
+    this.barricadeInst = null;
+    this.fallenTreeInst = null;
+    this.worldGroup = new THREE.Group();
+    this.scene.add(this.worldGroup);
+    this.currentMapId = null;
+    this.tex = createBattlefieldTextures();
     this.projGroup = new THREE.Group();
     this.projMeshes = new Map();
     this.smokeGroup = new THREE.Group();
@@ -59,7 +65,7 @@ export class TankRenderer {
     this._camViewMode = null;
     this._shake = 0;
 
-    this._buildBattlefield();
+    this._buildBattlefield('eastern_front');
   }
 
   setMaxPixelRatio(maxDpr) {
@@ -76,11 +82,64 @@ export class TankRenderer {
     this.renderer.setSize(this.width, this.height, false);
   }
 
-  _buildBattlefield() {
-    const tex = createBattlefieldTextures();
-    const size = TANK_MAP_HALF * 2;
+  _buildBattlefield(mapId = 'eastern_front') {
+    const map = getTankMap(mapId);
+    this.currentMapId = map.id;
+    const tex = this.tex;
+    const size = TANK_MAP_HALF * 2 + 280; // seamless outer horizon skirt past ±520m boundary
 
-    // Heightfield terrain mesh (168x168 vertex-colored + procedural ground detail texture)
+    // Dispose old map geometry safely when switching maps (cached textures remain alive!)
+    while (this.worldGroup.children.length > 0) {
+      const child = this.worldGroup.children.pop();
+      this.worldGroup.remove(child);
+      child.traverse?.((obj) => {
+        if (obj.geometry) obj.geometry.dispose();
+      });
+    }
+    this.capMeshes.clear();
+    this.buildingVisuals.clear();
+    this.barricadeInst = null;
+    this.fallenTreeInst = null;
+
+    // Adjust sky/fog atmosphere subtly per theater
+    const fogMap = {
+      capital: { bg: 0x8b96a0, fog: 0x9aa4ad, dens: 0.00125 },
+      western: { bg: 0x83aec8, fog: 0x99b5c8, dens: 0.00105 },
+      plains: { bg: 0x87b5d4, fog: 0xa2c1d6, dens: 0.00088 },
+      eastern: { bg: 0x88b1cc, fog: 0x9fb8c9, dens: 0.00105 },
+    };
+    const atmo = fogMap[map.theme] || fogMap.eastern;
+    this.scene.background.setHex(atmo.bg);
+    this.scene.fog.color.setHex(atmo.fog);
+    this.scene.fog.density = atmo.dens;
+
+    // Fast deterministic 2D noise helpers for multi-biome ground patchwork
+    const hash2i = (ix, iz) => {
+      let n = Math.imul(ix, 374761393) + Math.imul(iz, 668265263);
+      n = (n ^ (n >>> 13)) >>> 0;
+      n = Math.imul(n, 1274126177) >>> 0;
+      return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+    };
+    const valNoise2 = (x, z) => {
+      const ix = Math.floor(x);
+      const iz = Math.floor(z);
+      const fx = x - ix;
+      const fz = z - iz;
+      const u = fx * fx * (3 - 2 * fx);
+      const v = fz * fz * (3 - 2 * fz);
+      const a = hash2i(ix, iz);
+      const b = hash2i(ix + 1, iz);
+      const c = hash2i(ix, iz + 1);
+      const d = hash2i(ix + 1, iz + 1);
+      return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v;
+    };
+    const fbm2 = (x, z) => valNoise2(x, z) * 0.55 + valNoise2(x * 2.07 + 13.1, z * 2.07 - 7.7) * 0.30 + valNoise2(x * 4.1 + 31.7, z * 4.1 + 19.3) * 0.15;
+    const mix3 = (c1, c2, t) => {
+      const k = Math.max(0, Math.min(1, t));
+      return [c1[0] + (c2[0] - c1[0]) * k, c1[1] + (c2[1] - c1[1]) * k, c1[2] + (c2[2] - c1[2]) * k];
+    };
+
+    // Heightfield terrain mesh (168x168 rich multi-biome vertex colors + 512px detail & bump relief!)
     const segs = 168;
     const geo = new THREE.PlaneGeometry(size, size, segs, segs);
     geo.rotateX(-Math.PI / 2);
@@ -90,26 +149,97 @@ export class TankRenderer {
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const z = pos.getZ(i);
-      const y = getTankGroundOnlyHeight(x, z);
+      const y = getTankGroundOnlyHeight(x, z, map);
       pos.setY(i, y);
 
-      let r = 0.34, g = 0.44, b = 0.25;
-      const dVillage = Math.hypot(x, z);
-      if (y < 0.4) {
-        r = 0.46; g = 0.42; b = 0.31; // riverbed mud
-      } else if (dVillage < 85) {
-        r = 0.48; g = 0.44; b = 0.37; // cobblestone / village dirt
-      } else if (Math.abs(z) < 16) {
-        r = 0.47; g = 0.43; b = 0.32; // east-west main road shoulder
-      } else if (y > 18) {
-        r = 0.40; g = 0.43; b = 0.28; // north ridge grass
-      } else if (z > 300) {
-        r = 0.27; g = 0.38; b = 0.21; // darker southern woods
+      const nMacro = fbm2(x * 0.0085, z * 0.0085);
+      const nMid = fbm2(x * 0.022 + 5.2, z * 0.022 - 3.4);
+      const nFine = valNoise2(x * 0.065, z * 0.065);
+      // Grid-aligned agricultural patch selector (wheat / plowed brown / pasture)
+      const patchId = hash2i(Math.floor((x + 1200) / 145), Math.floor((z + 1200) / 125));
+      // Local slope estimate for rocky hillside scree blending
+      const sx = getTankGroundOnlyHeight(x + 6, z, map) - getTankGroundOnlyHeight(x - 6, z, map);
+      const sz = getTankGroundOnlyHeight(x, z + 6, map) - getTankGroundOnlyHeight(x, z - 6, map);
+      const slope = Math.hypot(sx, sz) / 12;
+
+      let col = [0.34, 0.44, 0.25];
+      if (map.theme === 'capital') {
+        const paving = [0.46, 0.43, 0.39];
+        const plasterDust = [0.56, 0.51, 0.44];
+        const soot = [0.27, 0.25, 0.23];
+        const parkGrass = [0.30, 0.38, 0.23];
+        col = mix3(paving, plasterDust, nMid > 0.58 ? (nMid - 0.58) * 1.9 : 0);
+        if (nMacro < 0.42) col = mix3(col, soot, (0.42 - nMacro) * 2.1);
+        if (Math.hypot(x, z) < 92) col = mix3(col, [0.52, 0.48, 0.42], 0.45);
+        else if (Math.hypot(x, z) > 450) col = mix3(col, parkGrass, 0.65);
+        else if (patchId > 0.78 && Math.abs(z) > 50) col = mix3(col, parkGrass, 0.38);
+      } else if (map.theme === 'western') {
+        const meadow = [0.32, 0.45, 0.24];
+        const wheat = [0.56, 0.49, 0.27];
+        const plowed = [0.38, 0.31, 0.21];
+        const wetMud = [0.39, 0.35, 0.26];
+        const rx = getRiverCenter(map.river, z);
+        const dRiv = Math.abs(x - rx);
+        if (patchId < 0.28) {
+          const furrow = 0.88 + 0.12 * Math.sin(z * 0.45);
+          col = [plowed[0] * furrow, plowed[1] * furrow, plowed[2] * furrow];
+        } else if (patchId < 0.54) {
+          col = mix3(meadow, wheat, 0.62);
+        } else {
+          col = mix3(meadow, [0.27, 0.39, 0.21], nMid);
+        }
+        if (dRiv < map.river.halfWidth + 24) {
+          const mudBlend = 1 - Math.max(0, (dRiv - map.river.halfWidth) / 24);
+          col = mix3(col, wetMud, mudBlend * 0.9);
+        }
+        if (y > 11.5) col = mix3(col, [0.40, 0.42, 0.29], Math.min(0.65, (y - 11.5) / 8));
+      } else if (map.theme === 'plains') {
+        const lush = [0.35, 0.47, 0.23];
+        const golden = [0.60, 0.52, 0.26];
+        const loam = [0.39, 0.31, 0.20];
+        const forestFloor = [0.24, 0.33, 0.18];
+        if (patchId < 0.34) {
+          col = mix3(golden, lush, nMacro * 0.38);
+        } else if (patchId < 0.58) {
+          const furrow = 0.86 + 0.14 * Math.sin((x + z * 0.35) * 0.42);
+          col = [loam[0] * furrow, loam[1] * furrow, loam[2] * furrow];
+        } else {
+          col = mix3(lush, forestFloor, nMacro > 0.56 ? (nMacro - 0.56) * 1.6 : 0);
+        }
+        if (y > 13.5) col = mix3(col, [0.48, 0.44, 0.30], Math.min(0.6, (y - 13.5) / 10));
+      } else {
+        // Eastern Front: Polish countryside patchwork (wheat, plowed soil, pasture, village dust, dark pine floor)
+        const pasture = [0.33, 0.44, 0.24];
+        const wheat = [0.57, 0.49, 0.27];
+        const plowed = [0.40, 0.32, 0.22];
+        const villageEarth = [0.49, 0.44, 0.36];
+        const forestFloor = [0.24, 0.34, 0.18];
+        if (patchId < 0.26) {
+          const furrow = 0.88 + 0.12 * Math.sin(x * 0.42);
+          col = [plowed[0] * furrow, plowed[1] * furrow, plowed[2] * furrow];
+        } else if (patchId < 0.52) {
+          col = mix3(pasture, wheat, 0.65);
+        } else {
+          col = mix3(pasture, forestFloor, nMacro * 0.45);
+        }
+        const dVillage = Math.hypot(x, z);
+        if (y < 0.4) col = mix3(col, [0.44, 0.39, 0.28], 0.85);
+        else if (dVillage < 105) col = mix3(col, villageEarth, 1 - dVillage / 105);
+        else if (Math.abs(z) < 18) col = mix3(col, [0.47, 0.42, 0.31], 0.62);
+        else if (z > 290) col = mix3(col, forestFloor, 0.58);
+        if (y > 17) col = mix3(col, [0.43, 0.42, 0.30], Math.min(0.65, (y - 17) / 10));
       }
-      const shade = 0.9 + Math.sin(x * 0.04) * Math.cos(z * 0.04) * 0.08;
-      colors[i * 3] = r * shade;
-      colors[i * 3 + 1] = g * shade;
-      colors[i * 3 + 2] = b * shade;
+
+      // Blend grey-brown rock scree on steeper hillsides/riverbanks
+      if (slope > 0.22) {
+        const rockTint = map.theme === 'capital' ? [0.38, 0.36, 0.34] : [0.44, 0.42, 0.37];
+        col = mix3(col, rockTint, Math.min(0.75, (slope - 0.22) * 2.2));
+      }
+
+      const shade = 0.86 + nFine * 0.14 + (nMid - 0.5) * 0.14;
+      colors[i * 3] = Math.min(1, col[0] * shade);
+      colors[i * 3 + 1] = Math.min(1, col[1] * shade);
+      colors[i * 3 + 2] = Math.min(1, col[2] * shade);
     }
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
@@ -117,14 +247,16 @@ export class TankRenderer {
       geo,
       new THREE.MeshStandardMaterial({
         vertexColors: true,
-        map: tex.groundTex,
+        map: map.theme === 'capital' ? tex.urbanGroundTex : tex.groundTex,
+        bumpMap: tex.groundBump,
+        bumpScale: map.theme === 'capital' ? 0.16 : 0.24,
         roughness: 0.96,
         metalness: 0.02,
       })
     );
-    this.scene.add(terrain);
+    this.worldGroup.add(terrain);
 
-    // Terrain-conforming main roads & cobblestone central village plaza
+    // Terrain-conforming main roads & cobblestone squares
     const buildRoadRibbon = (axis, start, end, width, fixedCoord) => {
       const length = Math.abs(end - start);
       const rSegs = Math.max(12, Math.round(length / 10));
@@ -141,7 +273,7 @@ export class TankRenderer {
           const off = s === 0 ? -halfW : halfW;
           const x = axis === 'x' ? along : fixedCoord + off;
           const z = axis === 'x' ? fixedCoord + off : along;
-          const y = getTankGroundOnlyHeight(x, z) + 0.09;
+          const y = getTankGroundOnlyHeight(x, z, map) + 0.09;
           verts.push(x, y, z);
           uvs.push(s, vCoord);
         }
@@ -172,44 +304,67 @@ export class TankRenderer {
           polygonOffsetUnits: -2,
         })
       );
-      this.scene.add(roadMesh);
+      this.worldGroup.add(roadMesh);
     };
-    buildRoadRibbon('x', -520, 520, 14, 0);
-    buildRoadRibbon('z', -245, 215, 11, 0);
 
-    // Cobblestone central village plaza (r = 62m at 0, 0)
-    const plazaY = getTankGroundOnlyHeight(0, 0) + 0.12;
-    const plaza = new THREE.Mesh(
-      new THREE.CircleGeometry(62, 48),
-      new THREE.MeshStandardMaterial({
-        map: tex.plazaTex,
-        roughness: 0.94,
-        metalness: 0.04,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -3,
-      })
-    );
-    plaza.rotation.x = -Math.PI / 2;
-    plaza.position.set(0, plazaY, 0);
-    this.scene.add(plaza);
+    const addPlaza = (px, pz, rad) => {
+      const plazaY = getTankGroundOnlyHeight(px, pz, map) + 0.12;
+      const plaza = new THREE.Mesh(
+        new THREE.CircleGeometry(rad, 40),
+        new THREE.MeshStandardMaterial({
+          map: tex.plazaTex,
+          roughness: 0.94,
+          metalness: 0.04,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -3,
+        })
+      );
+      plaza.rotation.x = -Math.PI / 2;
+      plaza.position.set(px, plazaY, pz);
+      this.worldGroup.add(plaza);
+    };
 
-    // Water plane for southern stream (glossy standard material)
-    const water = new THREE.Mesh(
-      new THREE.PlaneGeometry(size, 180),
-      new THREE.MeshStandardMaterial({
-        color: 0x2a667c,
-        roughness: 0.24,
-        metalness: 0.18,
-        transparent: true,
-        opacity: 0.80,
-      })
-    );
-    water.rotation.x = -Math.PI / 2;
-    water.position.set(0, TANK_WATER_LEVEL, 265);
-    this.scene.add(water);
+    if (map.theme === 'capital') {
+      buildRoadRibbon('x', -450, 450, 18, 0);
+      for (const bz of [-180, 180]) buildRoadRibbon('x', -418, 418, 18, bz);
+      buildRoadRibbon('z', -445, 445, 16, 0);
+      for (const ax of [-160, 160]) buildRoadRibbon('z', -422, 422, 16, ax);
+      for (const ax of [-310, 310]) buildRoadRibbon('z', -332, 332, 16, ax);
+      addPlaza(0, 0, 56);
+    } else if (map.theme === 'western') {
+      for (const br of map.bridges) {
+        const span = Math.round(Math.sqrt(Math.max(0, 455 * 455 - br.z * br.z)));
+        buildRoadRibbon('x', -span, span, 15, br.z);
+      }
+    } else if (map.theme === 'plains') {
+      buildRoadRibbon('x', -450, 450, 12, 0);
+      buildRoadRibbon('z', -260, 260, 10, 0);
+    } else {
+      buildRoadRibbon('x', -450, 450, 14, 0);
+      buildRoadRibbon('z', -245, 215, 11, 0);
+      addPlaza(0, 0, 62);
+    }
 
-    // Stone masonry material & bridges with arch piers into riverbed
+    // Water plane (only on maps with a river/stream)
+    if (map.river) {
+      const isNs = map.river.axis === 'ns';
+      const water = new THREE.Mesh(
+        new THREE.PlaneGeometry(isNs ? map.river.halfWidth * 5.0 : size, isNs ? size : 180),
+        new THREE.MeshStandardMaterial({
+          color: isNs ? 0x1e5a78 : 0x2a667c,
+          roughness: 0.22,
+          metalness: 0.20,
+          transparent: true,
+          opacity: isNs ? 0.88 : 0.80,
+        })
+      );
+      water.rotation.x = -Math.PI / 2;
+      water.position.set(isNs ? map.river.center : 0, isNs ? 0.8 : TANK_WATER_LEVEL, isNs ? 0 : map.river.center);
+      this.worldGroup.add(water);
+    }
+
+    // Stone masonry material & bridges (supports both N-S and E-W bridges!)
     const stoneMat = new THREE.MeshStandardMaterial({
       color: 0xd0c9be,
       map: tex.stoneTex,
@@ -225,25 +380,40 @@ export class TankRenderer {
       bumpScale: 0.14,
       roughness: 0.94,
     });
-    for (const br of BRIDGES) {
+    for (const br of map.bridges) {
+      const isEw = br.axis === 'ew';
       const deck = new THREE.Mesh(new THREE.BoxGeometry(br.w, 1.3, br.l), stoneMat);
       deck.position.set(br.x, br.deckY - 0.65, br.z);
-      this.scene.add(deck);
+      this.worldGroup.add(deck);
       for (const side of [-1, 1]) {
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.15, br.l * 0.96), bridgeRailMat);
-        rail.position.set(br.x + side * (br.w * 0.5 - 0.5), br.deckY + 0.52, br.z);
-        this.scene.add(rail);
+        const rail = new THREE.Mesh(
+          new THREE.BoxGeometry(isEw ? br.w * 0.96 : 1.0, 1.25, isEw ? 1.0 : br.l * 0.96),
+          bridgeRailMat
+        );
+        rail.position.set(
+          isEw ? br.x : br.x + side * (br.w * 0.5 - 0.5),
+          br.deckY + 0.58,
+          isEw ? br.z + side * (br.l * 0.5 - 0.5) : br.z
+        );
+        this.worldGroup.add(rail);
       }
-      // Stone piers extending down into the riverbed
-      for (const zOff of [-br.l * 0.34, 0, br.l * 0.34]) {
-        const pier = new THREE.Mesh(new THREE.BoxGeometry(br.w - 1.2, 6.4, 4.2), bridgeRailMat);
-        pier.position.set(br.x, br.deckY - 4.4, br.z + zOff);
-        this.scene.add(pier);
+      for (const off of [-0.34, 0, 0.34]) {
+        const pier = new THREE.Mesh(
+          new THREE.BoxGeometry(isEw ? 4.4 : br.w - 1.2, 8.2, isEw ? br.l - 1.2 : 4.2),
+          bridgeRailMat
+        );
+        pier.position.set(
+          isEw ? br.x + br.w * off : br.x,
+          br.deckY - 5.2,
+          isEw ? br.z : br.z + br.l * off
+        );
+        this.worldGroup.add(pier);
       }
     }
 
     // Shared procedural materials (cached by color)
     const wallMatCache = new Map();
+    const facadeMatCache = new Map();
     const isBrickColor = (hex) => {
       const r = (hex >> 16) & 255;
       const g = (hex >> 8) & 255;
@@ -264,6 +434,20 @@ export class TankRenderer {
       }
       return wallMatCache.get(hex);
     };
+    const getFacadeMat = (hex) => {
+      if (!facadeMatCache.has(hex)) {
+        const brick = isBrickColor(hex);
+        facadeMatCache.set(hex, new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: tex.makeHouseFacadeTex(hex, brick),
+          bumpMap: brick ? tex.brickBump : tex.plasterBump,
+          bumpScale: brick ? 0.14 : 0.08,
+          roughness: 0.92,
+          metalness: 0.03,
+        }));
+      }
+      return facadeMatCache.get(hex);
+    };
     const roofMatCache = new Map();
     const getRoofMat = (col = 0x753224) => {
       if (!roofMatCache.has(col)) {
@@ -274,6 +458,7 @@ export class TankRenderer {
           bumpScale: 0.22,
           roughness: 0.88,
           metalness: 0.06,
+          side: THREE.DoubleSide,
         }));
       }
       return roofMatCache.get(col);
@@ -283,35 +468,33 @@ export class TankRenderer {
     const hipRoofGeo = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4);
     hipRoofGeo.rotateY(Math.PI / 4);
 
-    // Unit gable roof geometry (ridge along X, base [-0.5..0.5] x [-0.5..0.5], height 0..1)
+    // Closed solid unit gable roof prism (ridge along X, base [-0.5..0.5] x [-0.5..0.5], height 0..1)
+    // Includes +Z/-Z slopes, +X/-X triangular gable ends, and bottom soffit cap (1 draw call!)
     const gableRoofGeo = new THREE.BufferGeometry();
     gableRoofGeo.setAttribute('position', new THREE.Float32BufferAttribute([
-      // +Z slope
-      -0.5, 0, 0.5, 0.5, 0, 0.5, 0.5, 1, 0,
-      -0.5, 0, 0.5, 0.5, 1, 0, -0.5, 1, 0,
-      // -Z slope
+      // +Z slope (outward normal +Y,+Z)
+      -0.5, 0, 0.5,  0.5, 0, 0.5,  0.5, 1, 0,
+      -0.5, 0, 0.5,  0.5, 1, 0,   -0.5, 1, 0,
+      // -Z slope (outward normal +Y,-Z)
       0.5, 0, -0.5, -0.5, 0, -0.5, -0.5, 1, 0,
-      0.5, 0, -0.5, -0.5, 1, 0, 0.5, 1, 0,
+      0.5, 0, -0.5, -0.5, 1, 0,    0.5, 1, 0,
+      // +X gable end triangle (outward normal +X)
+      0.5, 0, 0.5,   0.5, 0, -0.5,  0.5, 1, 0,
+      // -X gable end triangle (outward normal -X)
+      -0.5, 0, -0.5, -0.5, 0, 0.5, -0.5, 1, 0,
+      // Bottom soffit cap (outward normal -Y)
+      -0.5, 0, -0.5,  0.5, 0, -0.5,  0.5, 0, 0.5,
+      -0.5, 0, -0.5,  0.5, 0, 0.5,  -0.5, 0, 0.5,
     ], 3));
     gableRoofGeo.setAttribute('uv', new THREE.Float32BufferAttribute([
-      0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1,
-      0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1,
+      0, 0, 1, 0, 1, 1,  0, 0, 1, 1, 0, 1,
+      0, 0, 1, 0, 1, 1,  0, 0, 1, 1, 0, 1,
+      0, 0, 1, 0, 0.5, 1,
+      0, 0, 1, 0, 0.5, 1,
+      0, 0, 1, 0, 1, 1,  0, 0, 1, 1, 0, 1,
     ], 2));
     gableRoofGeo.computeVertexNormals();
-
-    // Matching unit gable end wall triangles (at x = ±0.5)
-    const gableWallGeo = new THREE.BufferGeometry();
-    gableWallGeo.setAttribute('position', new THREE.Float32BufferAttribute([
-      // +X end
-      0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 1, 0,
-      // -X end
-      -0.5, 0, -0.5, -0.5, 0, 0.5, -0.5, 1, 0,
-    ], 3));
-    gableWallGeo.setAttribute('uv', new THREE.Float32BufferAttribute([
-      0, 0, 1, 0, 0.5, 0.6,
-      0, 0, 1, 0, 0.5, 0.6,
-    ], 2));
-    gableWallGeo.computeVertexNormals();
+    gableRoofGeo.computeBoundingSphere();
 
     // Soft fake AO ground contact shadow helper (zero real-time shadowmap cost!)
     const shadowGeo = new THREE.PlaneGeometry(1, 1);
@@ -324,12 +507,45 @@ export class TankRenderer {
       polygonOffsetFactor: -3,
       polygonOffsetUnits: -4,
     });
+    const bldShadowMatrices = [];
     const addGroundShadow = (sx, sy, sz, sw, sd) => {
-      const sh = new THREE.Mesh(shadowGeo, shadowMat);
-      sh.position.set(sx, sy + 0.14, sz);
-      sh.scale.set(sw * 1.48, 1, sd * 1.48);
-      this.scene.add(sh);
+      dummy.rotation.set(0, 0, 0);
+      dummy.position.set(sx, sy + 0.14, sz);
+      dummy.scale.set(sw * 1.48, 1, sd * 1.48);
+      dummy.updateMatrix();
+      bldShadowMatrices.push(dummy.matrix.clone());
+      return null;
     };
+
+    // Shared scorched & rubble materials for 2-stage building destruction (reuses existing procedural maps!)
+    this._scorchedBrickMat = new THREE.MeshStandardMaterial({
+      color: 0x5c423b,
+      map: tex.makeBrickTex(0x6b3a30),
+      bumpMap: tex.brickBump,
+      bumpScale: 0.22,
+      roughness: 0.96,
+      metalness: 0.04,
+    });
+    this._scorchedStoneMat = new THREE.MeshStandardMaterial({
+      color: 0x5a5550,
+      map: tex.stoneTex,
+      bumpMap: tex.stoneBump,
+      bumpScale: 0.20,
+      roughness: 0.96,
+      metalness: 0.05,
+    });
+    this._rubbleMat = new THREE.MeshStandardMaterial({
+      color: 0x726458,
+      map: tex.stoneTex,
+      bumpMap: tex.stoneBump,
+      bumpScale: 0.24,
+      roughness: 0.97,
+      metalness: 0.03,
+    });
+    this._charredWoodMat = new THREE.MeshStandardMaterial({ color: 0x2f251d, roughness: 0.96 });
+    this._zeroMatrix = new THREE.Matrix4().makeScale(0, 0, 0);
+    this._rubbleBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+    this._rubbleChunkGeo = new THREE.DodecahedronGeometry(1, 0);
 
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x1a1e24, roughness: 0.72, metalness: 0.18 });
     const shutterMat = new THREE.MeshStandardMaterial({ color: 0x3b4d3e, roughness: 0.88 });
@@ -370,8 +586,53 @@ export class TankRenderer {
     const postMatrices = [];
     const beamMatrices = [];
     const barShadowMatrices = [];
+    const barricadeRanges = new Map();
+
+    // Instance collectors for destructible fallen trees (3 draw calls total!)
+    const fTrunkMatrices = [];
+    const fStumpMatrices = [];
+    const fShadowMatrices = [];
+    const fallenTreeRanges = new Map();
+
+    const addFallenTreeInstances = (b, gy) => {
+      const trunkStart = fTrunkMatrices.length;
+      const stumpStart = fStumpMatrices.length;
+      const shadowIdx = fShadowMatrices.length;
+      const alongZ = b.d >= b.w;
+      const len = alongZ ? b.d : b.w;
+      const yaw = alongZ ? 0 : Math.PI * 0.5;
+      // Horizontal fallen log resting on ground
+      dummy.position.set(b.x, gy + 0.58, b.z);
+      dummy.rotation.set(Math.PI * 0.5, yaw, (alongZ ? 0.04 : -0.04));
+      dummy.scale.set(0.68, len * 0.94, 0.58);
+      dummy.updateMatrix();
+      fTrunkMatrices.push(dummy.matrix.clone());
+      // Broken tree stump at one end
+      dummy.position.set(
+        b.x + (alongZ ? 0 : -len * 0.44),
+        gy + 0.65,
+        b.z + (alongZ ? -len * 0.44 : 0)
+      );
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(0.76, 1.35, 0.76);
+      dummy.updateMatrix();
+      fStumpMatrices.push(dummy.matrix.clone());
+      // Contact shadow strip
+      dummy.position.set(b.x, gy + 0.14, b.z);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(b.w * 1.35, 1, b.d * 1.35);
+      dummy.updateMatrix();
+      fShadowMatrices.push(dummy.matrix.clone());
+      fallenTreeRanges.set(b.id, {
+        b, gy, trunkStart, stumpStart, shadowIdx, state: 0, rubbleGroup: null,
+      });
+    };
 
     const addBarricadeInstances = (b, gy) => {
+      const bagStart = bagMatrices.length;
+      const postStart = postMatrices.length;
+      const beamStart = beamMatrices.length;
+      const shadowIdx = barShadowMatrices.length;
       const alongZ = b.d >= b.w;
       const span = alongZ ? b.d : b.w;
       // Staggered sandbag wall berm
@@ -432,28 +693,51 @@ export class TankRenderer {
       dummy.scale.set(b.w * 1.65, 1, b.d * 1.35);
       dummy.updateMatrix();
       barShadowMatrices.push(dummy.matrix.clone());
+      barricadeRanges.set(b.id, {
+        b,
+        gy,
+        bagStart,
+        bagCount: bagMatrices.length - bagStart,
+        postStart,
+        postCount: postMatrices.length - postStart,
+        beamStart,
+        beamCount: beamMatrices.length - beamStart,
+        shadowIdx,
+        state: 0,
+        rubbleGroup: null,
+      });
     };
 
-    for (let bi = 0; bi < BUILDINGS.length; bi++) {
-      const b = BUILDINGS[bi];
-      const gy = getTankGroundOnlyHeight(b.x, b.z);
+    for (let bi = 0; bi < map.buildings.length; bi++) {
+      const b = map.buildings[bi];
+      const gy = getTankGroundOnlyHeight(b.x, b.z, map);
       const kind = b.kind || (b.h >= 5.5 ? 'house' : 'wall');
       if (kind === 'barricade') {
         addBarricadeInstances(b, gy);
         continue;
       }
+      if (kind === 'fallen_tree') {
+        addFallenTreeInstances(b, gy);
+        continue;
+      }
 
       const g = new THREE.Group();
       g.position.set(b.x, gy, b.z);
+      const upperParts = [];
+      const wallMeshes = [];
+      let shadowMesh = null;
+      let scorchedMat = this._scorchedStoneMat;
 
       if (kind === 'church') {
         const wallMat = getWallMat(b.color);
+        scorchedMat = isBrickColor(b.color) ? this._scorchedBrickMat : this._scorchedStoneMat;
         const spireMat = getRoofMat(b.roofColor || 0x464c52);
-        addGroundShadow(b.x, gy, b.z, b.w + 3, b.d + 3);
+        shadowMesh = addGroundShadow(b.x, gy, b.z, b.w + 3, b.d + 3);
         // Main tall bell tower
         const body = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h + 1.5, b.d), wallMat);
         body.position.y = b.h * 0.5 - 0.75;
         g.add(body);
+        wallMeshes.push({ mesh: body, origMat: wallMat, origScaleY: 1, origPosY: body.position.y, targetHalfPosY: b.h * 0.31 - 0.75, halfScaleY: 0.62 });
         // Foundation plinth
         const plinth = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.65, 1.8, b.d + 0.65), foundationMat);
         plinth.position.y = 0.5;
@@ -464,15 +748,18 @@ export class TankRenderer {
             const butt = new THREE.Mesh(new THREE.BoxGeometry(1.15, b.h * 0.74, 1.15), foundationMat);
             butt.position.set(sx * (b.w * 0.5 - 0.15), b.h * 0.36, sz * (b.d * 0.5 - 0.15));
             g.add(butt);
+            upperParts.push(butt);
           }
         }
         // Stepped stone belt trims
         const midTrim = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.55, 0.45, b.d + 0.55), corniceMat);
         midTrim.position.y = b.h * 0.62;
         g.add(midTrim);
+        upperParts.push(midTrim);
         const topTrim = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.75, 0.55, b.d + 0.75), corniceMat);
         topTrim.position.y = b.h - 0.1;
         g.add(topTrim);
+        upperParts.push(topTrim);
         // Dark arched belfry louvers on all 4 sides
         for (const [rx, rz, rot] of [
           [0, b.d * 0.5 + 0.08, 0],
@@ -484,6 +771,7 @@ export class TankRenderer {
           win.position.set(rx, b.h - 3.6, rz);
           win.rotation.y = rot;
           g.add(win);
+          upperParts.push(win);
         }
         // Pale clock medallions on front/back
         const clockGeo = new THREE.CircleGeometry(1.15, 16);
@@ -492,6 +780,7 @@ export class TankRenderer {
           clk.position.set(0, b.h - 7.8, zSide * (b.d * 0.5 + 0.1));
           if (zSide < 0) clk.rotation.y = Math.PI;
           g.add(clk);
+          upperParts.push(clk);
         }
         // Soaring flush 4-sided steeple spire + iron cross finial
         const spireH = 11.8;
@@ -504,6 +793,7 @@ export class TankRenderer {
         const crossArm = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.24, 0.24), steelBeamMat);
         crossArm.position.y = b.h + spireH + 1.6;
         g.add(crossStem, crossArm);
+        upperParts.push(spire, crossStem, crossArm);
         // Attached lower nave wing with arched windows & terracotta gable roof
         const naveW = b.w * 0.95;
         const naveH = b.h * 0.48;
@@ -512,11 +802,13 @@ export class TankRenderer {
         const nave = new THREE.Mesh(new THREE.BoxGeometry(naveW, naveH + 1.2, naveD), wallMat);
         nave.position.set(0, naveH * 0.5 - 0.6, naveZ);
         g.add(nave);
+        wallMeshes.push({ mesh: nave, origMat: wallMat, origScaleY: 1, origPosY: nave.position.y, targetHalfPosY: nave.position.y, halfScaleY: 1 });
         const naveRoofH = 4.0;
         const naveRoof = new THREE.Mesh(hipRoofGeo, getRoofMat(0x8c3b29));
         naveRoof.scale.set(naveW + 0.85, naveRoofH, naveD + 0.85);
         naveRoof.position.set(0, naveH + naveRoofH * 0.5, naveZ);
         g.add(naveRoof);
+        upperParts.push(naveRoof);
         for (const xSide of [-1, 1]) {
           for (const zOff of [-naveD * 0.22, naveD * 0.22]) {
             const nWin = new THREE.Mesh(new THREE.BoxGeometry(0.24, 3.2, 1.5), darkMat);
@@ -526,101 +818,64 @@ export class TankRenderer {
         }
       } else if (kind === 'tower') {
         const wallMat = getWallMat(b.color);
-        addGroundShadow(b.x, gy, b.z, b.w + 2, b.d + 2);
+        scorchedMat = isBrickColor(b.color) ? this._scorchedBrickMat : this._scorchedStoneMat;
+        shadowMesh = addGroundShadow(b.x, gy, b.z, b.w + 2, b.d + 2);
         const body = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h + 1.5, b.d), wallMat);
         body.position.y = b.h * 0.5 - 0.75;
         g.add(body);
+        wallMeshes.push({ mesh: body, origMat: wallMat, origScaleY: 1, origPosY: body.position.y, targetHalfPosY: b.h * 0.31 - 0.75, halfScaleY: 0.62 });
         for (const [rx, rz] of [[0, b.d * 0.5 + 0.08], [0, -b.d * 0.5 - 0.08]]) {
           const win = new THREE.Mesh(new THREE.BoxGeometry(2.8, 3.6, 0.25), darkMat);
           win.position.set(rx, b.h - 2.5, rz);
           g.add(win);
+          upperParts.push(win);
         }
         const spireH = 6.2;
         const spire = new THREE.Mesh(hipRoofGeo, getRoofMat(0x464c52));
         spire.scale.set(b.w + 0.8, spireH, b.d + 0.8);
         spire.position.y = b.h + spireH * 0.5;
         g.add(spire);
+        upperParts.push(spire);
       } else if (kind === 'house') {
-        const wallMat = getWallMat(b.color);
+        // Lightweight 2-draw-call house: single baked-facade box + single aligned roof!
+        const facadeMat = getFacadeMat(b.color);
+        scorchedMat = isBrickColor(b.color) ? this._scorchedBrickMat : this._scorchedStoneMat;
         const rMat = getRoofMat(b.roofColor);
-        addGroundShadow(b.x, gy, b.z, b.w + 1.5, b.d + 1.5);
-        // Stone foundation band grounding the walls
-        const plinth = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.4, 1.35, b.d + 0.4), foundationMat);
-        plinth.position.y = 0.28;
-        g.add(plinth);
-        const wall = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h + 1.5, b.d), wallMat);
+        shadowMesh = addGroundShadow(b.x, gy, b.z, b.w + 1.5, b.d + 1.5);
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h + 1.5, b.d), facadeMat);
         wall.position.y = b.h * 0.5 - 0.75;
         g.add(wall);
-        // Crisp light stone cornice band below eaves
-        const cornice = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.35, 0.35, b.d + 0.35), corniceMat);
-        cornice.position.y = b.h - 0.1;
-        g.add(cornice);
+        wallMeshes.push({ mesh: wall, origMat: facadeMat, origScaleY: 1, origPosY: wall.position.y, targetHalfPosY: b.h * 0.34 - 0.75, halfScaleY: 0.68 });
 
-        // Alternate authentic Polish gable (切妻) & hip (寄棟) roofs — 100% aligned, zero skew!
-        const useGable = bi % 2 === 0;
         const roofH = Math.min(4.4, Math.max(3.0, Math.min(b.w, b.d) * 0.26));
+        const useGable = bi % 2 === 0;
         if (useGable) {
           const alongZ = b.d > b.w;
-          const rg = new THREE.Group();
-          rg.position.y = b.h;
-          if (alongZ) rg.rotation.y = Math.PI / 2;
-          const spanX = alongZ ? b.d : b.w;
-          const spanZ = alongZ ? b.w : b.d;
           const roof = new THREE.Mesh(gableRoofGeo, rMat);
-          roof.scale.set(spanX + 1.0, roofH, spanZ + 1.0);
-          const endWalls = new THREE.Mesh(gableWallGeo, wallMat);
-          endWalls.scale.set(spanX, roofH, spanZ);
-          rg.add(roof, endWalls);
-          g.add(rg);
+          roof.position.y = b.h - 0.06;
+          if (alongZ) roof.rotation.y = Math.PI / 2;
+          roof.scale.set((alongZ ? b.d : b.w) + 1.0, roofH, (alongZ ? b.w : b.d) + 1.0);
+          g.add(roof);
+          upperParts.push(roof);
         } else {
           const roof = new THREE.Mesh(hipRoofGeo, rMat);
           roof.scale.set(b.w + 0.95, roofH, b.d + 0.95);
-          roof.position.y = b.h + roofH * 0.5;
+          roof.position.y = b.h + roofH * 0.5 - 0.06;
           g.add(roof);
-        }
-
-        // Chimney
-        const ch = new THREE.Mesh(new THREE.BoxGeometry(1.15, 2.3, 1.15), foundationMat);
-        ch.position.set(b.w * 0.24, b.h + roofH * 0.78, b.d * 0.14);
-        g.add(ch);
-        // Front wooden door
-        const door = new THREE.Mesh(new THREE.BoxGeometry(1.75, 2.55, 0.24), doorMat);
-        door.position.set(0, 1.28, b.d * 0.5 + 0.05);
-        g.add(door);
-
-        // Windows with dark frames & subtle shutters on all 4 walls
-        const winCountX = b.w >= 18 ? 2 : 1;
-        for (const zSide of [-1, 1]) {
-          for (let wi = 0; wi < winCountX; wi++) {
-            const wx = winCountX === 1 ? 0 : (wi === 0 ? -b.w * 0.26 : b.w * 0.26);
-            const win = new THREE.Mesh(new THREE.BoxGeometry(1.9, 2.1, 0.2), darkMat);
-            win.position.set(wx, b.h * 0.58, zSide * (b.d * 0.5 + 0.05));
-            g.add(win);
-            const shL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.1, 0.18), shutterMat);
-            shL.position.set(wx - 1.18, b.h * 0.58, zSide * (b.d * 0.5 + 0.05));
-            const shR = new THREE.Mesh(new THREE.BoxGeometry(0.45, 2.1, 0.18), shutterMat);
-            shR.position.set(wx + 1.18, b.h * 0.58, zSide * (b.d * 0.5 + 0.05));
-            g.add(shL, shR);
-          }
-        }
-        const winCountZ = b.d >= 18 ? 2 : 1;
-        for (const xSide of [-1, 1]) {
-          for (let wi = 0; wi < winCountZ; wi++) {
-            const wz = winCountZ === 1 ? 0 : (wi === 0 ? -b.d * 0.26 : b.d * 0.26);
-            const win = new THREE.Mesh(new THREE.BoxGeometry(0.2, 2.1, 1.9), darkMat);
-            win.position.set(xSide * (b.w * 0.5 + 0.05), b.h * 0.58, wz);
-            g.add(win);
-          }
+          upperParts.push(roof);
         }
       } else if (kind === 'ruin') {
         const wallMat = getWallMat(b.color);
-        addGroundShadow(b.x, gy, b.z, b.w + 1.2, b.d + 1.2);
+        scorchedMat = isBrickColor(b.color) ? this._scorchedBrickMat : this._scorchedStoneMat;
+        shadowMesh = addGroundShadow(b.x, gy, b.z, b.w + 1.2, b.d + 1.2);
         const main = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h * 0.72 + 1.5, b.d), wallMat);
         main.position.y = b.h * 0.36 - 0.75;
         g.add(main);
+        wallMeshes.push({ mesh: main, origMat: wallMat, origScaleY: 1, origPosY: main.position.y, targetHalfPosY: main.position.y, halfScaleY: 1 });
         const peak = new THREE.Mesh(new THREE.BoxGeometry(b.w * 0.44, b.h * 0.42, b.d * 0.46), wallMat);
         peak.position.set(-b.w * 0.26, b.h * 0.85, -b.d * 0.22);
         g.add(peak);
+        upperParts.push(peak);
         const rubble = new THREE.Mesh(new THREE.BoxGeometry(b.w * 0.58, 1.1, b.d * 0.48), foundationMat);
         rubble.position.set(b.w * 0.24, 0.35, b.d * 0.22);
         g.add(rubble);
@@ -694,27 +949,129 @@ export class TankRenderer {
         const wall = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h + 1.4, b.d), stoneMat);
         wall.position.y = b.h * 0.5 - 0.7;
         g.add(wall);
+        wallMeshes.push({ mesh: wall, origMat: stoneMat, origScaleY: 1, origPosY: wall.position.y, targetHalfPosY: b.h * 0.34 - 0.7, halfScaleY: 0.68 });
         const cap = new THREE.Mesh(new THREE.BoxGeometry(b.w + 0.35, 0.28, b.d + 0.35), capMat);
         cap.position.y = b.h + 0.05;
         g.add(cap);
+        upperParts.push(cap);
       }
-      this.scene.add(g);
+      this.worldGroup.add(g);
+      if (kind === 'house' || kind === 'ruin' || kind === 'church' || kind === 'tower' || kind === 'wall' || kind === 'hedge') {
+        this.buildingVisuals.set(b.id, {
+          b,
+          gy,
+          kind,
+          group: g,
+          upperParts,
+          wallMeshes,
+          scorchedMat,
+          shadowMesh,
+          rubbleGroup: null,
+          state: 0,
+          collapseAnim: null,
+        });
+      }
     }
 
     // Flush batched barricade InstancedMeshes (4 draw calls total for all barricades!)
     const emitInstanced = (geometry, material, matrices, opts = {}) => {
-      if (matrices.length === 0) return;
+      if (matrices.length === 0) return null;
       const inst = new THREE.InstancedMesh(geometry, material, matrices.length);
       for (let i = 0; i < matrices.length; i++) inst.setMatrixAt(i, matrices[i]);
       inst.instanceMatrix.needsUpdate = true;
       inst.frustumCulled = false;
       if (opts.renderOrder != null) inst.renderOrder = opts.renderOrder;
-      this.scene.add(inst);
+      this.worldGroup.add(inst);
+      return inst;
     };
-    emitInstanced(new THREE.BoxGeometry(1, 1, 1), sandbagMat, bagMatrices);
-    emitInstanced(new THREE.BoxGeometry(1, 1, 1), timberMat, postMatrices);
-    emitInstanced(new THREE.BoxGeometry(1, 1, 1), steelBeamMat, beamMatrices);
-    emitInstanced(shadowGeo, shadowMat, barShadowMatrices);
+    emitInstanced(shadowGeo, shadowMat, bldShadowMatrices);
+    const bagInst = emitInstanced(new THREE.BoxGeometry(1, 1, 1), sandbagMat, bagMatrices);
+    const postInst = emitInstanced(new THREE.BoxGeometry(1, 1, 1), timberMat, postMatrices);
+    const beamInst = emitInstanced(new THREE.BoxGeometry(1, 1, 1), steelBeamMat, beamMatrices);
+    const shadowInst = emitInstanced(shadowGeo, shadowMat, barShadowMatrices);
+    this.barricadeInst = {
+      bagInst, postInst, beamInst, shadowInst,
+      bagMatrices, postMatrices, beamMatrices, barShadowMatrices,
+      ranges: barricadeRanges,
+    };
+
+    // Flush batched fallen tree InstancedMeshes (3 draw calls total!)
+    const fTrunkInst = emitInstanced(new THREE.CylinderGeometry(0.45, 0.62, 1.0, 6), timberMat, fTrunkMatrices);
+    const fStumpInst = emitInstanced(new THREE.CylinderGeometry(0.55, 0.78, 1.0, 6), timberMat, fStumpMatrices);
+    const fShadowInst = emitInstanced(shadowGeo, shadowMat, fShadowMatrices);
+    this.fallenTreeInst = {
+      trunkInst: fTrunkInst,
+      stumpInst: fStumpInst,
+      shadowInst: fShadowInst,
+      trunkMatrices: fTrunkMatrices,
+      stumpMatrices: fStumpMatrices,
+      shadowMatrices: fShadowMatrices,
+      ranges: fallenTreeRanges,
+    };
+
+    // Batched terrain-normal-aligned ground decals (shell craters + irregular mud/scorch/dry patches = 2 draw calls!)
+    const upVec = new THREE.Vector3(0, 1, 0);
+    const decalQuat = new THREE.Quaternion();
+    const spinQuat = new THREE.Quaternion();
+    const craterMatrices = [];
+    const mudMatrices = [];
+    const seedBase = map.theme === 'capital' ? 911 : map.theme === 'western' ? 733 : map.theme === 'plains' ? 547 : 389;
+    const isInWater = (dx, dz) => {
+      if (!map.river) return false;
+      const rc = getRiverCenter(map.river, map.river.axis === 'ns' ? dz : dx);
+      return Math.abs((map.river.axis === 'ns' ? dx : dz) - rc) < map.river.halfWidth + 8;
+    };
+    const pushDecal = (arr, dx, dz, radX, radZ, rotY) => {
+      if (Math.hypot(dx, dz) > 455) return;
+      if (isInWater(dx, dz)) return;
+      const dy = getTankGroundOnlyHeight(dx, dz, map);
+      const n = getTankTerrainNormal(dx, dz, map);
+      decalQuat.setFromUnitVectors(upVec, new THREE.Vector3(n.x, n.y, n.z));
+      spinQuat.setFromAxisAngle(upVec, rotY);
+      dummy.position.set(dx, dy + 0.16, dz);
+      dummy.quaternion.copy(decalQuat).multiply(spinQuat);
+      dummy.scale.set(radX, 1, radZ);
+      dummy.updateMatrix();
+      arr.push(dummy.matrix.clone());
+    };
+    // ~52 artillery shell craters
+    for (let i = 0; i < 90 && craterMatrices.length < 52; i++) {
+      const dx = (hash2i(i, seedBase) - 0.5) * 910;
+      const dz = (hash2i(i, seedBase + 1) - 0.5) * 910;
+      const rad = 5.5 + hash2i(i, seedBase + 2) * 8.5;
+      pushDecal(craterMatrices, dx, dz, rad, rad * (0.85 + hash2i(i, seedBase + 3) * 0.3), hash2i(i, seedBase + 4) * Math.PI * 2);
+    }
+    // ~64 broad mud / dry-earth / soot ground patches
+    for (let i = 0; i < 110 && mudMatrices.length < 64; i++) {
+      const dx = (hash2i(i, seedBase + 11) - 0.5) * 910;
+      const dz = (hash2i(i, seedBase + 12) - 0.5) * 910;
+      const rad = 18 + hash2i(i, seedBase + 13) * 28;
+      pushDecal(mudMatrices, dx, dz, rad, rad * (0.72 + hash2i(i, seedBase + 14) * 0.55), hash2i(i, seedBase + 15) * Math.PI * 2);
+    }
+    const decalGeo = new THREE.PlaneGeometry(1, 1);
+    decalGeo.rotateX(-Math.PI / 2);
+    const craterMat = new THREE.MeshBasicMaterial({
+      map: tex.craterTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: map.theme === 'capital' ? 0.88 : 0.78,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -3,
+    });
+    const mudTint = map.theme === 'capital' ? 0x3a3632 : map.theme === 'plains' ? 0x7c6844 : 0x5c4c36;
+    const mudMat = new THREE.MeshBasicMaterial({
+      color: mudTint,
+      map: tex.mudPatchTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: map.theme === 'capital' ? 0.52 : 0.44,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -2,
+    });
+    emitInstanced(decalGeo, mudMat, mudMatrices);
+    emitInstanced(decalGeo, craterMat, craterMatrices);
 
     // Instanced pine & deciduous forest (~6 draw calls total for 300+ trees!)
     const trunkMat = new THREE.MeshLambertMaterial({ color: 0x563f2a });
@@ -729,8 +1086,8 @@ export class TankRenderer {
     const decidSideMatrices = [];
     const treeShadowMatrices = [];
 
-    for (const tr of TREES) {
-      const gy = getTankGroundOnlyHeight(tr.x, tr.z);
+    for (const tr of map.trees) {
+      const gy = getTankGroundOnlyHeight(tr.x, tr.z, map);
       const s = tr.s;
       dummy.rotation.set(0, 0, 0);
       dummy.position.set(tr.x, gy + 2.6 * s, tr.z);
@@ -772,63 +1129,50 @@ export class TankRenderer {
     emitInstanced(new THREE.DodecahedronGeometry(3.6, 0), decidMatB, decidSideMatrices);
     emitInstanced(shadowGeo, shadowMat, treeShadowMatrices);
 
-    // High-visibility Capture Zone beacons (A, B, C) visible above all buildings & forests
-    for (const cz of CAP_ZONES) {
-      const gy = getTankGroundOnlyHeight(cz.x, cz.z) + 0.45;
-      const ringGeo = new THREE.RingGeometry(cz.radius - 1.8, cz.radius, 48);
-      ringGeo.rotateX(-Math.PI / 2);
+    // Clean Capture Zone indicators: terrain-conforming colored ring + floating A/B/C badge (no hiding pillar!)
+    const waterFloor = map.river ? (map.river.axis === 'ns' ? 0.85 : TANK_WATER_LEVEL + 0.15) : -Infinity;
+    const sampleCapY = (px, pz) => Math.max(getTankTerrainHeight(px, pz, map), waterFloor) + 0.32;
+    for (const cz of map.capZones) {
+      const segs = 64;
+      const innerR = Math.max(1, cz.radius - 2.2);
+      const outerR = cz.radius;
+      const verts = [];
+      const indices = [];
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        const ca = Math.cos(a);
+        const sa = Math.sin(a);
+        const ix = cz.x + ca * innerR;
+        const iz = cz.z + sa * innerR;
+        const ox = cz.x + ca * outerR;
+        const oz = cz.z + sa * outerR;
+        verts.push(ix, sampleCapY(ix, iz), iz);
+        verts.push(ox, sampleCapY(ox, oz), oz);
+        if (i < segs) {
+          const v0 = i * 2;
+          const v1 = v0 + 1;
+          const v2 = v0 + 2;
+          const v3 = v0 + 3;
+          indices.push(v0, v1, v2, v1, v3, v2);
+        }
+      }
+      const ringGeo = new THREE.BufferGeometry();
+      ringGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+      ringGeo.setIndex(indices);
       const ringMat = new THREE.MeshBasicMaterial({
         color: 0xe6eef7,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.78,
+        opacity: 0.82,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -3,
       });
       const ring = new THREE.Mesh(ringGeo, ringMat);
-      ring.position.set(cz.x, gy, cz.z);
-      this.scene.add(ring);
+      this.worldGroup.add(ring);
 
-      // 2.8m-tall translucent perimeter collar around zone
-      const collarMat = new THREE.MeshBasicMaterial({
-        color: 0xe6eef7,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.22,
-        depthWrite: false,
-      });
-      const collar = new THREE.Mesh(new THREE.CylinderGeometry(cz.radius, cz.radius, 2.8, 40, 1, true), collarMat);
-      collar.position.set(cz.x, gy + 1.4, cz.z);
-      this.scene.add(collar);
-
-      // 68m tall translucent vertical beacon light pillar
-      const beamMat = new THREE.MeshBasicMaterial({
-        color: 0xe6eef7,
-        alphaMap: tex.beamTex,
-        transparent: true,
-        opacity: 0.36,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-        fog: false,
-      });
-      const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 2.4, 68, 12, 1, true), beamMat);
-      beam.position.set(cz.x, gy + 34, cz.z);
-      this.scene.add(beam);
-
-      // Tall 38m steel/white flagpole + large banner flag
-      const pole = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.32, 0.42, 38, 8),
-        new THREE.MeshBasicMaterial({ color: 0xe8eff5 })
-      );
-      pole.position.set(cz.x, gy + 19, cz.z);
-      this.scene.add(pole);
-
-      const flagMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
-      const flag = new THREE.Mesh(new THREE.PlaneGeometry(11.0, 6.5), flagMat);
-      flag.position.set(cz.x + 5.6, gy + 34, cz.z);
-      this.scene.add(flag);
-
-      // High-altitude floating 3D sprite badge (A / B / C)
+      // Floating 3D sprite badge (A / B / C) at 22m above ground
       const badgeMat = new THREE.SpriteMaterial({
         map: tex.makeCapBadgeTex(cz.id),
         color: 0xffffff,
@@ -837,17 +1181,17 @@ export class TankRenderer {
         depthTest: false,
       });
       const badge = new THREE.Sprite(badgeMat);
-      badge.scale.set(16, 16, 1);
-      badge.position.set(cz.x, gy + 44, cz.z);
+      badge.scale.set(14, 14, 1);
+      badge.position.set(cz.x, sampleCapY(cz.x, cz.z) + 22, cz.z);
       badge.renderOrder = 10;
-      this.scene.add(badge);
+      this.worldGroup.add(badge);
 
-      this.capMeshes.set(cz.id, { ringMat, collarMat, beamMat, flagMat, badgeMat });
+      this.capMeshes.set(cz.id, { ringMat, badgeMat });
     }
 
     // Repair bases (BLUE west, RED east)
-    for (const base of REPAIR_BASES) {
-      const gy = getTankGroundOnlyHeight(base.x, base.z) + 0.35;
+    for (const base of map.repairBases) {
+      const gy = getTankGroundOnlyHeight(base.x, base.z, map) + 0.35;
       const ringGeo = new THREE.RingGeometry(base.radius - 1.6, base.radius, 40);
       ringGeo.rotateX(-Math.PI / 2);
       const color = base.team === 'blue' ? 0x4ca3ff : 0xff6b5c;
@@ -856,15 +1200,30 @@ export class TankRenderer {
         new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.48 })
       );
       ring.position.set(base.x, gy, base.z);
-      this.scene.add(ring);
+      this.worldGroup.add(ring);
     }
+
+    // Subtle terrain-conforming circular playable boundary ring (r = TANK_BOUNDARY)
+    const boundPts = [];
+    const boundSegs = 96;
+    for (let i = 0; i < boundSegs; i++) {
+      const a = (i / boundSegs) * Math.PI * 2;
+      const bx = Math.cos(a) * TANK_BOUNDARY;
+      const bz = Math.sin(a) * TANK_BOUNDARY;
+      boundPts.push(new THREE.Vector3(bx, getTankGroundOnlyHeight(bx, bz, map) + 0.35, bz));
+    }
+    const boundLine = new THREE.LineLoop(
+      new THREE.BufferGeometry().setFromPoints(boundPts),
+      new THREE.LineBasicMaterial({ color: 0xe08a4c, transparent: true, opacity: 0.42 })
+    );
+    this.worldGroup.add(boundLine);
 
     // Sunlit European late-afternoon sky dome with soft horizon clouds
     const sky = new THREE.Mesh(
       new THREE.SphereGeometry(1700, 24, 14),
       new THREE.MeshBasicMaterial({ map: tex.skyTex, side: THREE.BackSide, fog: false })
     );
-    this.scene.add(sky);
+    this.worldGroup.add(sky);
   }
 
   triggerShake(amount = 0.35) {
@@ -935,6 +1294,238 @@ export class TankRenderer {
     }
   }
 
+  spawnBuildingFx(pos, w = 10, d = 10, h = 6, kind = 'house', isCollapse = false) {
+    if (!pos) return;
+    const isLarge = kind === 'house' || kind === 'ruin' || kind === 'church' || kind === 'tower';
+    const debrisCol = kind === 'hedge' ? 0x3b592c : (kind === 'fallen_tree' ? 0x6e4f32 : (kind === 'barricade' ? 0x8a7554 : 0x8c5646));
+    const dustCol = kind === 'hedge' ? 0x5c6848 : (kind === 'fallen_tree' ? 0x7c684c : 0xa39788);
+    const span = Math.max(4, Math.min(18, (w + d) * 0.35));
+    const jitterPos = () => [
+      pos[0] + (Math.random() - 0.5) * span * (isCollapse ? 0.9 : 0.35),
+      pos[1] + (isCollapse ? Math.random() * Math.min(h * 0.4, 3.0) : 0),
+      pos[2] + (Math.random() - 0.5) * span * (isCollapse ? 0.9 : 0.35),
+    ];
+
+    // Heavy billowing plaster/brick dust plume
+    const dustCount = isCollapse ? (isLarge ? 18 : 10) : 6;
+    const dustBursts = isCollapse ? (isLarge ? 3 : 2) : 1;
+    for (let i = 0; i < dustBursts; i++) {
+      this.spawnFx(jitterPos(), dustCol, Math.ceil(dustCount / dustBursts), isCollapse ? 10 : 6.5, isCollapse ? 1.8 : 1.05, isCollapse ? 1.85 : 0.95, {
+        gravity: -1.4, rise: isCollapse ? 5.5 : 3.5, spread: 0.9, grow: isCollapse ? 2.4 : 1.6, opacity: isCollapse ? 0.80 : 0.65,
+      });
+    }
+    // Tumbling brick / stone / splinter chunks
+    this.spawnFx(pos, debrisCol, isCollapse ? (isLarge ? 16 : 9) : 6, isCollapse ? 16 : 11, isCollapse ? 0.62 : 0.42, isCollapse ? 0.95 : 0.62, {
+      gravity: 24, rise: isCollapse ? 10 : 6, spread: 0.95, opacity: 0.95,
+    });
+    if (isCollapse && isLarge) {
+      this.spawnFx(pos, 0x3b2f26, 7, 13, 0.72, 1.0, {
+        gravity: 22, rise: 8, spread: 0.85, opacity: 0.9,
+      });
+    }
+  }
+
+  _createRubbleGroup(entry) {
+    const { b, gy, kind } = entry;
+    const rg = new THREE.Group();
+    rg.position.set(b.x, gy, b.z);
+    const isBuilding = kind === 'house' || kind === 'ruin' || kind === 'church' || kind === 'tower';
+    if (isBuilding) {
+      // Impassable low rubble mound (~1.35m tall) so shells/LOS pass over while hull stays blocked
+      const slab = new THREE.Mesh(this._rubbleBoxGeo, this._rubbleMat);
+      slab.scale.set(b.w * 0.96, 0.95, b.d * 0.96);
+      slab.position.y = 0.25;
+      rg.add(slab);
+
+      const core = new THREE.Mesh(this._rubbleBoxGeo, entry.scorchedMat || this._scorchedStoneMat);
+      core.scale.set(b.w * 0.68, 1.35, b.d * 0.66);
+      core.position.set(-b.w * 0.06, 0.58, b.d * 0.05);
+      core.rotation.set(0.06, 0.14, -0.05);
+      rg.add(core);
+
+      const chunkOffsets = [
+        [-0.32, -0.25, 0.22], [0.28, -0.22, 0.18], [-0.18, 0.28, 0.20], [0.26, 0.24, 0.24],
+      ];
+      for (let i = 0; i < chunkOffsets.length; i++) {
+        const [ox, oz, sc] = chunkOffsets[i];
+        const ch = new THREE.Mesh(this._rubbleChunkGeo, i % 2 === 0 ? this._rubbleMat : (entry.scorchedMat || this._scorchedBrickMat));
+        ch.scale.set(b.w * sc, 0.92 + (i % 2) * 0.35, b.d * sc);
+        ch.position.set(b.w * ox, 0.42, b.d * oz);
+        ch.rotation.set(0.2 * i, 0.8 * i, 0.15 * i);
+        rg.add(ch);
+      }
+      // Tilted charred roof timber beams
+      for (let bi = 0; bi < 2; bi++) {
+        const beam = new THREE.Mesh(this._rubbleBoxGeo, this._charredWoodMat);
+        beam.scale.set(Math.min(b.w * 0.65, 9), 0.32, 0.42);
+        beam.position.set(bi === 0 ? -b.w * 0.12 : b.w * 0.15, 1.05, bi === 0 ? b.d * 0.1 : -b.d * 0.12);
+        beam.rotation.set(0.18, bi === 0 ? 0.55 : -0.68, bi === 0 ? 0.22 : -0.18);
+        rg.add(beam);
+      }
+    } else {
+      // Flat passable ground-hugging debris for smashed walls / barricades / hedgerows
+      const mat = kind === 'hedge' ? this._charredWoodMat : this._rubbleMat;
+      const alongZ = b.d >= b.w;
+      const span = alongZ ? b.d : b.w;
+      const pieces = 4;
+      for (let i = 0; i < pieces; i++) {
+        const off = -span * 0.36 + (i / (pieces - 1)) * span * 0.72;
+        const p = new THREE.Mesh(this._rubbleBoxGeo, mat);
+        p.scale.set(alongZ ? 1.8 : 2.2, 0.16, alongZ ? 2.2 : 1.8);
+        p.position.set(alongZ ? ((i % 2 === 0 ? 0.5 : -0.5)) : off, 0.08, alongZ ? off : ((i % 2 === 0 ? 0.5 : -0.5)));
+        p.rotation.y = i * 0.75;
+        rg.add(p);
+      }
+    }
+    this.worldGroup.add(rg);
+    return rg;
+  }
+
+  _syncBuildings(snapshot, dt = 0.016) {
+    const states = snapshot?.buildingStates || {};
+
+    // 1. Sync instanced barricades
+    if (this.barricadeInst) {
+      const { bagInst, postInst, beamInst, shadowInst, bagMatrices, postMatrices, beamMatrices, barShadowMatrices, ranges } = this.barricadeInst;
+      let dirtyBag = false;
+      let dirtyPost = false;
+      let dirtyBeam = false;
+      let dirtyShadow = false;
+      for (const [id, r] of ranges.entries()) {
+        const want = states[id] || 0;
+        if (want === r.state) continue;
+        r.state = want;
+        const hide = want >= 2;
+        if (bagInst) {
+          for (let i = 0; i < r.bagCount; i++) {
+            const idx = r.bagStart + i;
+            bagInst.setMatrixAt(idx, hide ? this._zeroMatrix : bagMatrices[idx]);
+          }
+          dirtyBag = true;
+        }
+        if (postInst) {
+          for (let i = 0; i < r.postCount; i++) {
+            const idx = r.postStart + i;
+            postInst.setMatrixAt(idx, hide ? this._zeroMatrix : postMatrices[idx]);
+          }
+          dirtyPost = true;
+        }
+        if (beamInst) {
+          for (let i = 0; i < r.beamCount; i++) {
+            const idx = r.beamStart + i;
+            beamInst.setMatrixAt(idx, hide ? this._zeroMatrix : beamMatrices[idx]);
+          }
+          dirtyBeam = true;
+        }
+        if (shadowInst) {
+          shadowInst.setMatrixAt(r.shadowIdx, hide ? this._zeroMatrix : barShadowMatrices[r.shadowIdx]);
+          dirtyShadow = true;
+        }
+        if (hide) {
+          if (!r.rubbleGroup) r.rubbleGroup = this._createRubbleGroup({ b: r.b, gy: r.gy, kind: 'barricade', scorchedMat: this._rubbleMat });
+          r.rubbleGroup.visible = true;
+        } else if (r.rubbleGroup) {
+          r.rubbleGroup.visible = false;
+        }
+      }
+      if (dirtyBag && bagInst) bagInst.instanceMatrix.needsUpdate = true;
+      if (dirtyPost && postInst) postInst.instanceMatrix.needsUpdate = true;
+      if (dirtyBeam && beamInst) beamInst.instanceMatrix.needsUpdate = true;
+      if (dirtyShadow && shadowInst) shadowInst.instanceMatrix.needsUpdate = true;
+    }
+
+    // 1b. Sync instanced fallen trees
+    if (this.fallenTreeInst) {
+      const { trunkInst, stumpInst, shadowInst, trunkMatrices, stumpMatrices, shadowMatrices, ranges } = this.fallenTreeInst;
+      let dirtyTrunk = false;
+      let dirtyStump = false;
+      let dirtyShadow = false;
+      for (const [id, r] of ranges.entries()) {
+        const want = states[id] || 0;
+        if (want === r.state) continue;
+        r.state = want;
+        const hide = want >= 2;
+        if (trunkInst) { trunkInst.setMatrixAt(r.trunkStart, hide ? this._zeroMatrix : trunkMatrices[r.trunkStart]); dirtyTrunk = true; }
+        if (stumpInst) { stumpInst.setMatrixAt(r.stumpStart, hide ? this._zeroMatrix : stumpMatrices[r.stumpStart]); dirtyStump = true; }
+        if (shadowInst) { shadowInst.setMatrixAt(r.shadowIdx, hide ? this._zeroMatrix : shadowMatrices[r.shadowIdx]); dirtyShadow = true; }
+        if (hide) {
+          if (!r.rubbleGroup) r.rubbleGroup = this._createRubbleGroup({ b: r.b, gy: r.gy, kind: 'fallen_tree', scorchedMat: this._charredWoodMat });
+          r.rubbleGroup.visible = true;
+        } else if (r.rubbleGroup) {
+          r.rubbleGroup.visible = false;
+        }
+      }
+      if (dirtyTrunk && trunkInst) trunkInst.instanceMatrix.needsUpdate = true;
+      if (dirtyStump && stumpInst) stumpInst.instanceMatrix.needsUpdate = true;
+      if (dirtyShadow && shadowInst) shadowInst.instanceMatrix.needsUpdate = true;
+    }
+
+    // 2. Sync houses, ruins, churches, towers, walls & hedgerows
+    for (const [id, entry] of this.buildingVisuals.entries()) {
+      const want = states[id] || 0;
+      if (want !== entry.state) {
+        entry.state = want;
+        const isLarge = entry.kind === 'house' || entry.kind === 'ruin' || entry.kind === 'church' || entry.kind === 'tower';
+        if (want === 0) {
+          // Restore intact building on rematch
+          entry.collapseAnim = null;
+          entry.group.visible = true;
+          entry.group.position.set(entry.b.x, entry.gy, entry.b.z);
+          entry.group.rotation.set(0, 0, 0);
+          entry.group.scale.set(1, 1, 1);
+          if (entry.shadowMesh) entry.shadowMesh.visible = true;
+          for (const part of entry.upperParts) part.visible = true;
+          for (const wm of entry.wallMeshes) {
+            wm.mesh.material = wm.origMat;
+            wm.mesh.scale.y = wm.origScaleY;
+            wm.mesh.position.y = wm.origPosY;
+          }
+          if (entry.rubbleGroup) entry.rubbleGroup.visible = false;
+        } else if (want === 1) {
+          // Stage 1: roof/upper parts blown off, scorched shortened walls
+          for (const part of entry.upperParts) part.visible = false;
+          for (const wm of entry.wallMeshes) {
+            wm.mesh.material = entry.scorchedMat;
+            wm.mesh.scale.y = wm.halfScaleY;
+            wm.mesh.position.y = wm.targetHalfPosY;
+          }
+          if (entry.rubbleGroup) entry.rubbleGroup.visible = false;
+        } else if (want >= 2) {
+          // Stage 2: smooth collapse into impassable rubble (buildings) or flat debris (walls/hedges)
+          if (!entry.rubbleGroup) entry.rubbleGroup = this._createRubbleGroup(entry);
+          entry.rubbleGroup.visible = true;
+          if (isLarge) {
+            for (const part of entry.upperParts) part.visible = false;
+            for (const wm of entry.wallMeshes) wm.mesh.material = entry.scorchedMat;
+            entry.collapseAnim = {
+              t: 0,
+              dur: 0.45,
+              tiltX: (Math.random() < 0.5 ? -1 : 1) * 0.14,
+              tiltZ: (Math.random() < 0.5 ? -1 : 1) * 0.16,
+            };
+          } else {
+            entry.group.visible = false;
+            if (entry.shadowMesh) entry.shadowMesh.visible = false;
+          }
+        }
+      }
+
+      if (entry.collapseAnim) {
+        const ca = entry.collapseAnim;
+        ca.t += dt;
+        const p = Math.min(1, ca.t / ca.dur);
+        const ease = p * p;
+        entry.group.position.y = entry.gy - ease * Math.min(entry.b.h * 0.88, 12.0);
+        entry.group.rotation.set(ca.tiltX * ease, 0, ca.tiltZ * ease);
+        entry.group.scale.y = Math.max(0.12, 1 - ease * 0.82);
+        if (p >= 1) {
+          entry.collapseAnim = null;
+          entry.group.visible = false;
+        }
+      }
+    }
+  }
+
   spawnMuzzleSmoke(pos, dir) {
     if (!pos) return;
     this.spawnFx(pos, 0xdce2e6, 7, 11, 0.78, 0.82, {
@@ -964,7 +1555,7 @@ export class TankRenderer {
       this.spawnFx(pos, 0x222426, 10, 5.5, 1.15, 1.65, { gravity: -3.2, rise: 5, grow: 2.2, opacity: 0.82 });
     }
     const entry = this.tankMeshes.get(tankId);
-    if (entry && !entry.turretBlown) {
+    if (entry && !entry.turretBlown && !entry.spec?.casemateYawLimitDeg) {
       entry.turretBlown = true;
       entry.turretPop = {
         x: 0,
@@ -1018,8 +1609,10 @@ export class TankRenderer {
     entry.rightTrackMat?.map?.dispose();
   }
 
-  _syncTanks(snapshot, dt = 0.016) {
+  _syncTanks(snapshot, dt = 0.016, selfId = 1) {
     const aliveIds = new Set();
+    const lowDetailMode = snapshot.tanks.length >= 10;
+    this.maxParticles = lowDetailMode ? 72 : 140;
     for (const t of snapshot.tanks) {
       aliveIds.add(t.id);
       let entry = this.tankMeshes.get(t.id);
@@ -1038,8 +1631,15 @@ export class TankRenderer {
 
       entry.root.position.set(t.pos[0], t.pos[1], t.pos[2]);
 
+      // Far-tank LOD for >= 10 tanks (hides tiny wheels/cupola past 220m)
+      const camDist = Math.hypot(t.pos[0] - this._camEye.x, t.pos[2] - this._camEye.z);
+      const isFarLod = lowDetailMode && t.id !== selfId && camDist > 220;
+      if (entry.leftWheels) for (const w of entry.leftWheels) w.visible = !isFarLod;
+      if (entry.rightWheels) for (const w of entry.rightWheels) w.visible = !isFarLod;
+      if (entry.cupolaGroup) entry.cupolaGroup.visible = !isFarLod;
+
       // Align hull to terrain normal while keeping hullYaw heading
-      const n = getTankTerrainNormal(t.pos[0], t.pos[2]);
+      const n = getTankTerrainNormal(t.pos[0], t.pos[2], this.currentMapId);
       const fwd = new THREE.Vector3(-Math.sin(t.hullYaw), 0, -Math.cos(t.hullYaw));
       const up = new THREE.Vector3(n.x, n.y, n.z).normalize();
       const right = new THREE.Vector3().crossVectors(fwd, up).normalize();
@@ -1098,12 +1698,12 @@ export class TankRenderer {
       const leftDelta = baseDisp - turnDisp;
       const rightDelta = baseDisp + turnDisp;
 
-      if (entry.leftWheels) {
+      if (!isFarLod && entry.leftWheels) {
         for (const w of entry.leftWheels) {
           w.rotation.x -= leftDelta / Math.max(0.15, w.userData.radius || 0.35);
         }
       }
-      if (entry.rightWheels) {
+      if (!isFarLod && entry.rightWheels) {
         for (const w of entry.rightWheels) {
           w.rotation.x -= rightDelta / Math.max(0.15, w.userData.radius || 0.35);
         }
@@ -1198,12 +1798,12 @@ export class TankRenderer {
         entry.wreckSmokeTimer = 0;
       }
 
-      // Hatch lid & visible commander figure
+      // Hatch lid & visible commander figure (skip when far LOD)
       const open = Boolean(t.hatchOpen && !t.commanderInjured && t.alive);
-      entry.cupolaGroup.visible = true;
-      entry.hatchLidPivot.visible = true;
+      entry.cupolaGroup.visible = !isFarLod;
+      entry.hatchLidPivot.visible = !isFarLod;
       entry.hatchLidPivot.rotation.x = open ? 1.75 : 0;
-      entry.commanderGroup.visible = open;
+      entry.commanderGroup.visible = !isFarLod && open;
 
       // Damaged / dead visual cue
       entry.fireGlow.visible = !t.alive || t.engineDamaged;
@@ -1234,9 +1834,6 @@ export class TankRenderer {
               ? 0xff6b5c
               : 0xe6eef7;
         m.ringMat.color.setHex(col);
-        m.collarMat?.color.setHex(col);
-        m.beamMat?.color.setHex(col);
-        m.flagMat.color.setHex(col);
         m.badgeMat?.color.setHex(col);
       }
     }
@@ -1308,7 +1905,12 @@ export class TankRenderer {
       return { self: null, aimScreen: null, targetScreen: null, yawLag: 0, projectedEnemies: [] };
     }
 
-    this._syncTanks(snapshot, dt);
+    if (snapshot.mapId && snapshot.mapId !== this.currentMapId) {
+      this._buildBattlefield(snapshot.mapId);
+    }
+
+    this._syncTanks(snapshot, dt, viewOpts.playerId);
+    this._syncBuildings(snapshot, dt);
     this._syncWorldProps(snapshot);
 
     const self = snapshot.tanks.find((t) => t.id === viewOpts.playerId) || snapshot.tanks[0];
@@ -1391,7 +1993,7 @@ export class TankRenderer {
       const height = zoomActive ? 4.3 : 5.0;
       const idealX = self.pos[0] + backX * dist;
       const idealZ = self.pos[2] + backZ * dist;
-      const groundAtCam = getTankGroundOnlyHeight(idealX, idealZ);
+      const groundAtCam = getTankGroundOnlyHeight(idealX, idealZ, this.currentMapId);
       eye.set(idealX, Math.max(groundAtCam + 1.8, self.pos[1] + height), idealZ);
       lookAt.set(self.pos[0] + camDir.x * 65, turretBaseY + sz.turretH * 0.4 + camDir.y * 65, self.pos[2] + camDir.z * 65);
       if (selfEntry) selfEntry.root.visible = true;

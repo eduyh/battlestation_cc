@@ -181,6 +181,21 @@ test('HTTP static assets and two simultaneous WebSocket players work end-to-end'
       const res = await fetch(`${baseUrl}${p}`);
       assert.equal(res.status, 200, `Expected 200 OK for ${p}, got ${res.status}`);
     }
+    // Verify WING real-audio SFX pack & MIME types
+    const wingSfxDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'public', 'sfx', 'wing');
+    for (const fname of [
+      'mg_shot.mp3', 'hit_self.mp3', 'hit_confirm.mp3', 'explosion.mp3', 'gear_clunk.mp3',
+      'prop_engine_loop.wav', 'rocket_loop.wav',
+    ]) {
+      const st = fs.statSync(path.join(wingSfxDir, fname));
+      assert.ok(st.size > 1000, `expected non-empty WING SFX file ${fname}`);
+    }
+    const wingMp3 = await fetch(`${baseUrl}/sfx/wing/mg_shot.mp3`);
+    assert.equal(wingMp3.status, 200);
+    assert.match(wingMp3.headers.get('content-type') || '', /audio\/mpeg/);
+    const wingWav = await fetch(`${baseUrl}/sfx/wing/prop_engine_loop.wav`);
+    assert.equal(wingWav.status, 200);
+    assert.match(wingWav.headers.get('content-type') || '', /audio\/wav/);
 
     // Connect two player WebSockets simultaneously
     const ws1 = new WebSocket(wsUrl);
@@ -3212,7 +3227,7 @@ test('runway_grid starting grid (up to 8 planes), 5s brake hold + 30s no-damage 
     origins8.set(ac.id, { x: ac.pos.x, z: ac.pos.z });
     maxLatDrift8.set(ac.id, 0);
   }
-  for (let i = 0; i < 60 * 50; i++) {
+  for (let i = 0; i < 60 * 34; i++) {
     const inputs = {};
     for (const ac of w8Grid.aircraft) {
       inputs[ac.id] = computeAiInput(ac, null, w8Grid, SIM_DT);
@@ -3231,5 +3246,76 @@ test('runway_grid starting grid (up to 8 planes), 5s brake hold + 30s no-damage 
     assert.equal(ac.onGround, false, `${ac.name} should be airborne after 8-plane runway_grid takeoff`);
     const drift = maxLatDrift8.get(ac.id);
     assert.ok(drift < 3.0, `${ac.name} ground roll lateral drift ${drift.toFixed(2)}m must stay < 3.0m`);
+  }
+});
+
+test('WING AI aircraft still take off cleanly when a human lead aircraft stays stationary', () => {
+  for (const startMode of ['runway', 'runway_grid']) {
+    const w = new WorldState({ startMode, rules: { gameMode: 'dogfight' } });
+    w.applyCustomSlots([
+      { aircraftType: 'zero', controller: 'human', team: 'blue' },
+      { aircraftType: 'bf109', controller: 'ai', team: 'red' },
+      { aircraftType: 'spitfire', controller: 'ai', team: 'blue' },
+      { aircraftType: 'mustang', controller: 'ai', team: 'red' },
+    ]);
+    for (let i = 0; i < 60 * 25; i++) {
+      const inputs = {};
+      for (const ac of w.aircraft) {
+        if (ac.controller === 'ai') inputs[ac.id] = computeAiInput(ac, null, w, SIM_DT);
+      }
+      w.step(SIM_DT, inputs);
+    }
+    for (const ac of w.aircraft) {
+      if (ac.controller !== 'ai') continue;
+      assert.equal(ac.alive, true, `${startMode} AI ${ac.name} should survive takeoff behind idle human`);
+      assert.equal(ac.onGround, false, `${startMode} AI ${ac.name} must not deadlock behind idle human`);
+    }
+  }
+});
+
+test('WING startQuickMatch + hello with preserveController keeps Player 1 as AI', async () => {
+  const gs = await createGameServer({ port: 0, enableSdl: false, enableDiscovery: false, lanAdvertise: false });
+  const ws = new WebSocket(`ws://127.0.0.1:${gs.port}`);
+  try {
+    const msgs = [];
+    ws.on('message', (d) => msgs.push(JSON.parse(d.toString())));
+    await new Promise((res, rej) => { ws.once('open', res); ws.once('error', rej); });
+
+    // 1. Single-player quick match with Slot 1 set to AI + preserveController: true
+    ws.send(JSON.stringify({
+      type: 'startQuickMatch',
+      startMode: 'runway',
+      slots: [
+        { aircraftType: 'zero', controller: 'ai' },
+        { aircraftType: 'bf109', controller: 'ai' },
+      ],
+    }));
+    ws.send(JSON.stringify({ type: 'hello', role: 'player', slotId: 1, name: 'P1', preserveController: true }));
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(gs.world.getAircraft(1).controller, 'ai', 'Slot 1 must remain AI when preserveController is true');
+    assert.notEqual(gs.world.getAircraft(1).name, 'P1', 'AI slot name must not be overwritten by client name');
+
+    // 2. Split quick match with Slot 1 AI & Slot 2 human + preserveController: true
+    ws.send(JSON.stringify({
+      type: 'startQuickMatch',
+      startMode: 'runway',
+      slots: [
+        { aircraftType: 'zero', controller: 'ai' },
+        { aircraftType: 'bf109', controller: 'human' },
+      ],
+    }));
+    ws.send(JSON.stringify({ type: 'hello', role: 'split', slotIds: [1, 2], preserveController: true }));
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(gs.world.getAircraft(1).controller, 'ai', 'split Slot 1 must remain AI when preserveController is true');
+    assert.equal(gs.world.getAircraft(2).controller, 'human', 'split Slot 2 must remain human');
+
+    // 3. Legacy hello without preserveController still claims human control
+    ws.send(JSON.stringify({ type: 'hello', role: 'player', slotId: 1, name: 'HumanP1' }));
+    await new Promise((r) => setTimeout(r, 100));
+    assert.equal(gs.world.getAircraft(1).controller, 'human', 'legacy hello without preserveController must claim human');
+    assert.equal(gs.world.getAircraft(1).name, 'HumanP1');
+  } finally {
+    ws.close();
+    await gs.close();
   }
 });

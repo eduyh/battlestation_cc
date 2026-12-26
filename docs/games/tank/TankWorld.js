@@ -1,20 +1,30 @@
 // 60Hz authoritative simulation for BATTLE STATION : TANK (Node & browser safe)
 import { getTankModeSpec, normalizeTankMode, normalizeTankRules } from './tankModes.js';
 import {
+  BUILDINGS,
   CAP_ZONES,
   REPAIR_BASES,
   TANK_BOUNDARY,
+  clampToTankBoundary,
+  getBuildingDestructionProfile,
+  getBuildingStateLevel,
+  getRiverCenter,
+  getTankGroundOnlyHeight,
+  getTankMap,
   getTankTerrainHeight,
   getTankTerrainNormal,
   hasTankLineOfSight,
+  normalizeTankMapId,
   raycastTankCover,
   resolveTankBuildingCollision,
+  resolveTankRiverCollision,
 } from './tankTerrain.js';
 import { getTankSpec } from './tankTypes.js';
 
 export const TANK_SIM_DT = 1 / 60;
-export const MAX_TANK_SLOTS = 8;
-export const TRACK_REPAIR_SEC = 10.0;
+export const MAX_TANK_SLOTS = 20;
+export const TANK_RESPAWN_SEC = 10.0;
+export const TRACK_REPAIR_SEC = 15.0;
 export const BASE_REPAIR_SEC = 3.5;
 export const SMOKE_DURATION_SEC = 14.0;
 export const SMOKE_COOLDOWN_SEC = 18.0;
@@ -163,7 +173,22 @@ export function raycastTankHit(p0, p1, target) {
     sz.l * 0.5
   );
 
-  const turretOffFwd = tSpec.id === 'sherman' ? 0.15 : tSpec.id === 't34_85' ? 0.45 : tSpec.id === 'chiha_kai' ? 0.10 : 0;
+  const turretOffMap = {
+    sherman: 0.15,
+    m4a1: 0.15,
+    t34_85: 0.45,
+    chiha_kai: 0.10,
+    su100: 0.65,
+    stug3g: 0.15,
+    honi3: -0.10,
+    kv2: 0.10,
+    panther: 0.10,
+    elefant: -1.35,
+    chito: 0.05,
+    pz2l: 0.15,
+    matilda2: 0.20,
+  };
+  const turretOffFwd = turretOffMap[tSpec.id] || 0;
   const turretHit = raycastObb(
     p0,
     p1,
@@ -206,7 +231,7 @@ export function evaluateArmorHit({
   const targetPos = getVec3(target.pos);
   const relY = impactPos.y - targetPos.y;
   const isTurret = hitIsTurret != null ? Boolean(hitIsTurret) : relY > tSpec.size.h * 0.88;
-  const isTrackBand = relY < 0.95;
+  const isTrackBand = relY < Math.max(0.95, tSpec.size.h * 0.58);
 
   const refYaw = isTurret ? target.turretYaw : target.hullYaw;
   const fwd = getForwardVec2(refYaw);
@@ -278,8 +303,8 @@ export function evaluateArmorHit({
   const effCos = Math.cos((effAngleDeg * Math.PI) / 180);
   const effectiveArmor = baseArmor / Math.max(0.20, effCos);
 
-  // Distance falloff for AP penetration (subtle over 1.4km battlefield)
-  const penDrop = Math.max(0.68, 1 - (distM / 1200) * 0.28);
+  // Distance falloff for AP penetration (meaningful over 1.4km battlefield)
+  const penDrop = Math.max(0.58, 1 - (distM / 800) * 0.34);
   const effectivePen = ammoType === 'he' ? attackerSpec.apPenMm * 0.30 : attackerSpec.apPenMm * penDrop;
   const isTrackHit = isTrackBand && !isTurret && (face === 'left' || face === 'right' || Math.abs(normR) >= 0.62);
 
@@ -299,7 +324,8 @@ export function evaluateArmorHit({
         outwardNormal: { x: nx, y: ny, z: nz },
       };
     }
-    const blastMult = Math.max(0.35, Math.min(0.85, 65 / Math.max(30, effectiveArmor)));
+    const minBlast = attackerSpec.heDamage >= 120 ? 0.58 : 0.35;
+    const blastMult = Math.max(minBlast, Math.min(0.85, 65 / Math.max(30, effectiveArmor)));
     return {
       outcome: 'explode',
       zone,
@@ -351,6 +377,9 @@ export function evaluateArmorHit({
 export class TankWorld {
   constructor(opts = {}) {
     this.rules = normalizeTankRules(opts.rules || {}, opts.presetKey || 'casual');
+    this.mapId = normalizeTankMapId(this.rules.mapId || opts.mapId);
+    this.map = getTankMap(this.mapId);
+    this.rules.mapId = this.mapId;
     this.simTime = 0;
     this.matchElapsed = 0;
     this.matchEnded = false;
@@ -363,7 +392,7 @@ export class TankWorld {
     this.events = [];
     this.teamKills = { blue: 0, red: 0 };
     this.conquestScore = { blue: 0, red: 0 };
-    this.capZones = CAP_ZONES.map((z) => ({
+    this.capZones = this.map.capZones.map((z) => ({
       ...z,
       owner: null, // 'blue' | 'red' | null
       progress: 0, // -100 (red) .. +100 (blue)
@@ -371,6 +400,7 @@ export class TankWorld {
     }));
     this.spottedByTeam = { blue: new Set(), red: new Set() };
     this.spottedByTank = new Map();
+    this.buildingStates = new Map();
 
     if (Array.isArray(opts.customSlots) && opts.customSlots.length >= 1) {
       this.applyCustomSlots(opts.customSlots);
@@ -393,6 +423,8 @@ export class TankWorld {
       { tankType: 't34_85', controller: 'ai', aiSkill: 'normal' },
       { tankType: 'pz4h', controller: 'ai', aiSkill: 'normal' },
       { tankType: 'tiger1', controller: 'ai', aiSkill: 'normal' },
+      { tankType: 'churchill', controller: 'ai', aiSkill: 'normal' },
+      { tankType: 'chiha_kai', controller: 'ai', aiSkill: 'normal' },
     ]);
   }
 
@@ -432,13 +464,16 @@ export class TankWorld {
         ammoAp: spec.ammoAp,
         ammoHe: spec.ammoHe,
         ammoMg: spec.ammoMg,
+        clipLeft: spec.clipSize || 1,
+        clipReloading: false,
         reloadTimer: 0,
+        reloadMax: spec.reloadSec,
         mgCooldown: 0,
         smokeCharges: spec.smokeCharges,
         smokeCooldown: 0,
         recoil: 0,
         // Module states
-        trackTimer: 0, // >0 means immobilized (auto-repairs after 10s)
+        trackTimer: 0, // >0 means immobilized (auto-repairs after 15s)
         trackHp: 100,
         turretDamaged: false, // requires base repair
         engineDamaged: false, // requires base repair
@@ -448,6 +483,7 @@ export class TankWorld {
         repairing: false,
         // Spotting / combat stats
         revealTimer: 0,
+        underFireTimer: 0,
         kills: 0,
         deaths: 0,
         damageDealt: 0,
@@ -478,24 +514,34 @@ export class TankWorld {
 
     if (!mode.isTeamMode) {
       const ang = (idx / Math.max(1, total)) * Math.PI * 2 + 0.35;
-      const rad = 320;
+      const rad = 315;
       sx = Math.cos(ang) * rad;
       sz = Math.sin(ang) * rad;
+      // Push spawn off uncrossable river banks cleanly
+      if (this.map.river && !this.map.river.passable && this.map.river.axis === 'ns') {
+        const rcX = getRiverCenter(this.map.river, sz);
+        const minOff = this.map.river.halfWidth + 24;
+        if (Math.abs(sx - rcX) < minOff) {
+          sx = rcX + (sx >= rcX ? 1 : -1) * minOff;
+        }
+      }
       yaw = Math.atan2(sx, sz); // faces inward toward (0,0)
     } else {
-      const base = tank.team === 'blue' ? REPAIR_BASES[0] : REPAIR_BASES[1];
+      const base = tank.team === 'blue' ? this.map.repairBases[0] : this.map.repairBases[1];
       const rank = Math.floor(idx / 2);
-      const laneOffset = (rank - 1.5) * 18;
-      // Spawn forward of repair bases so first contact takes ~15-20s while bases stay safe behind
-      sx = base.x + (tank.team === 'blue' ? 145 : -145);
+      // 2 columns x 5 rows supporting up to 10v10 (20 tanks) cleanly!
+      const col = Math.floor(rank / 5);
+      const row = rank % 5;
+      const laneOffset = (row - 2) * 18;
+      const depthOffset = col * 18;
+      sx = base.x + (tank.team === 'blue' ? (85 - depthOffset) : (-85 + depthOffset));
       sz = base.z + laneOffset;
-      // Blue faces East (+X -> yaw = -PI/2), Red faces West (-X -> yaw = +PI/2)
       yaw = tank.team === 'blue' ? -Math.PI / 2 : Math.PI / 2;
     }
 
     tank.pos.x = sx;
     tank.pos.z = sz;
-    tank.pos.y = getTankTerrainHeight(sx, sz);
+    tank.pos.y = getTankTerrainHeight(sx, sz, this.map);
     tank.hullYaw = yaw;
     tank.turretYaw = yaw;
     tank.gunPitch = 0;
@@ -508,6 +554,7 @@ export class TankWorld {
     this.matchResult = null;
     this.projectiles = [];
     this.smokeClouds = [];
+    this.buildingStates.clear();
     this.teamKills = { blue: 0, red: 0 };
     this.conquestScore = { blue: 0, red: 0 };
     for (const cz of this.capZones) {
@@ -539,7 +586,10 @@ export class TankWorld {
     tank.ammoAp = spec.ammoAp;
     tank.ammoHe = spec.ammoHe;
     tank.ammoMg = spec.ammoMg;
+    tank.clipLeft = spec.clipSize || 1;
+    tank.clipReloading = false;
     tank.reloadTimer = 0;
+    tank.reloadMax = spec.reloadSec;
     tank.mgCooldown = 0;
     tank.smokeCharges = spec.smokeCharges;
     tank.smokeCooldown = 0;
@@ -560,6 +610,7 @@ export class TankWorld {
     tank.repairProgress = 0;
     tank.repairing = false;
     tank.revealTimer = 0;
+    tank.underFireTimer = 0;
     this._placeAtSpawn(tank, idx, this.tanks.length);
   }
 
@@ -577,7 +628,20 @@ export class TankWorld {
   }
 
   setRules(nextRules) {
+    const prevMapId = this.mapId;
     this.rules = normalizeTankRules({ ...this.rules, ...nextRules });
+    const nextMapId = normalizeTankMapId(this.rules.mapId);
+    if (nextMapId !== prevMapId) {
+      this.mapId = nextMapId;
+      this.map = getTankMap(nextMapId);
+      this.capZones = this.map.capZones.map((z) => ({
+        ...z,
+        owner: null,
+        progress: 0,
+        contested: false,
+      }));
+      this.buildingStates.clear();
+    }
   }
 
   isHostile(a, b) {
@@ -614,7 +678,7 @@ export class TankWorld {
     for (const off of [-9, 0, 9]) {
       const x = tank.pos.x + fwd.x * 20 + rgt.x * off;
       const z = tank.pos.z + fwd.z * 20 + rgt.z * off;
-      const y = getTankTerrainHeight(x, z) + 4.5;
+      const y = getTankTerrainHeight(x, z, this.map) + 4.5;
       this.smokeClouds.push({
         x, y, z,
         radius: 14.5,
@@ -633,12 +697,33 @@ export class TankWorld {
     const ammoType = tank.ammoType === 'he' ? 'he' : 'ap';
     if (ammoType === 'ap' && tank.ammoAp <= 0) return false;
     if (ammoType === 'he' && tank.ammoHe <= 0) return false;
+    const clipSize = spec.clipSize || 1;
+    const isAuto = clipSize > 1;
     if (ammoType === 'ap') tank.ammoAp--;
     else tank.ammoHe--;
+    const remAmmo = ammoType === 'ap' ? tank.ammoAp : tank.ammoHe;
 
-    tank.reloadTimer = spec.reloadSec;
-    tank.recoil = 1.0;
-    tank.pitchKickVel = (tank.pitchKickVel || 0) + 0.028; // weighty gun-recoil hull rock
+    if (isAuto) {
+      const curLeft = (tank.clipLeft != null && tank.clipLeft > 0) ? tank.clipLeft : clipSize;
+      tank.clipLeft = Math.max(0, curLeft - 1);
+      if (tank.clipLeft > 0 && remAmmo > 0) {
+        const ic = spec.intraClipSec || 0.16;
+        tank.reloadTimer = ic;
+        tank.reloadMax = ic;
+        tank.clipReloading = false;
+      } else {
+        tank.reloadTimer = spec.reloadSec;
+        tank.reloadMax = spec.reloadSec;
+        tank.clipReloading = true;
+      }
+    } else {
+      tank.clipLeft = 1;
+      tank.clipReloading = false;
+      tank.reloadTimer = spec.reloadSec;
+      tank.reloadMax = spec.reloadSec;
+    }
+    tank.recoil = isAuto ? 0.55 : 1.0;
+    tank.pitchKickVel = (tank.pitchKickVel || 0) + (isAuto ? 0.008 : 0.028); // weighty gun-recoil hull rock
     tank.shotsFired++;
     tank.revealTimer = Math.max(tank.revealTimer, 5.5);
 
@@ -646,7 +731,7 @@ export class TankWorld {
     const yawErr = (Math.random() - 0.5) * 2 * disp;
     const pitchErr = (Math.random() - 0.5) * 2 * disp;
     const dir = getGunDir(tank.turretYaw + yawErr, tank.gunPitch + pitchErr);
-    const muzzleDist = spec.size.barrelL + 0.6;
+    const muzzleDist = spec.size.barrelL + 0.6 + (spec.id === 'elefant' ? -1.35 : 0);
     const muzzleY = tank.pos.y + spec.size.h + spec.size.turretH * 0.48;
     const speed = ammoType === 'he' ? spec.heMuzzleVel : spec.apMuzzleVel;
 
@@ -675,6 +760,7 @@ export class TankWorld {
       type: 'shot',
       tankId: tank.id,
       ammoType,
+      isAutocannon: isAuto,
       pos: [tank.pos.x + dir.x * muzzleDist, muzzleY + dir.y * muzzleDist, tank.pos.z + dir.z * muzzleDist],
       dir: [dir.x, dir.y, dir.z],
     });
@@ -727,27 +813,35 @@ export class TankWorld {
     return true;
   }
 
+  applyTrackDamage(target, attackerId, trackDmg = 55) {
+    if (!this.rules.enableModuleDamage || !target || !target.alive || target.hp <= 0) return false;
+    target.trackHp = Math.max(0, target.trackHp - trackDmg);
+    if (target.trackHp <= 0 && target.trackTimer <= 0) {
+      target.trackTimer = TRACK_REPAIR_SEC;
+      target.speed = 0;
+      this.emitEvent({
+        type: 'trackBroken',
+        tankId: target.id,
+        attackerId,
+        pos: [target.pos.x, target.pos.y + 0.8, target.pos.z],
+      });
+      return true;
+    }
+    return false;
+  }
+
   damageTank(target, attackerId, amount, info = {}) {
     if (!target.alive) return;
     const attacker = this.getTank(attackerId);
     target.hp = Math.max(0, target.hp - amount);
     if (attacker && attacker.id !== target.id) {
       attacker.damageDealt += Math.round(amount);
+      target.underFireTimer = 8.0;
     }
 
     if (this.rules.enableModuleDamage && target.hp > 0) {
       if (info.isTrackHit || (info.ammoType === 'he' && info.trackDmg >= 75)) {
-        target.trackHp = Math.max(0, target.trackHp - (info.trackDmg || 55));
-        if (target.trackHp <= 0 && target.trackTimer <= 0) {
-          target.trackTimer = TRACK_REPAIR_SEC;
-          target.speed = 0;
-          this.emitEvent({
-            type: 'trackBroken',
-            tankId: target.id,
-            attackerId,
-            pos: [target.pos.x, target.pos.y + 0.8, target.pos.z],
-          });
-        }
+        this.applyTrackDamage(target, attackerId, info.trackDmg || 55);
       }
       if (info.isTurret && info.outcome === 'pen' && !target.turretDamaged && Math.random() < 0.34) {
         target.turretDamaged = true;
@@ -773,7 +867,7 @@ export class TankWorld {
 
     if (target.hp <= 0) {
       target.alive = false;
-      target.respawnTimer = 4.5;
+      target.respawnTimer = TANK_RESPAWN_SEC;
       target.deaths++;
       if (attacker && attacker.id !== target.id && this.isHostile(attacker, target)) {
         attacker.kills++;
@@ -817,13 +911,21 @@ export class TankWorld {
         continue;
       }
 
-      if (t.reloadTimer > 0) t.reloadTimer = Math.max(0, t.reloadTimer - dt);
+      if (t.reloadTimer > 0) {
+        t.reloadTimer = Math.max(0, t.reloadTimer - dt);
+        if (t.reloadTimer <= 0 && t.clipReloading) {
+          t.clipReloading = false;
+          t.reloadMax = spec.reloadSec;
+          t.clipLeft = Math.min(spec.clipSize || 1, t.ammoType === 'he' ? t.ammoHe : t.ammoAp);
+        }
+      }
       if (t.mgCooldown > 0) t.mgCooldown = Math.max(0, t.mgCooldown - dt);
       if (t.smokeCooldown > 0) t.smokeCooldown = Math.max(0, t.smokeCooldown - dt);
       if (t.recoil > 0) t.recoil = Math.max(0, t.recoil - dt * 3.8);
       if (t.revealTimer > 0) t.revealTimer = Math.max(0, t.revealTimer - dt);
+      if (t.underFireTimer > 0) t.underFireTimer = Math.max(0, t.underFireTimer - dt);
 
-      // Track auto-repair (10s)
+      // Track auto-repair (15s)
       if (t.trackTimer > 0) {
         t.trackTimer = Math.max(0, t.trackTimer - dt);
         if (t.trackTimer <= 0) {
@@ -834,7 +936,15 @@ export class TankWorld {
 
       // Edge-triggered actions
       if (inp.toggleHatch) this.toggleHatch(t);
-      if (inp.toggleAmmo) t.ammoType = t.ammoType === 'ap' ? 'he' : 'ap';
+      if (inp.toggleAmmo) {
+        t.ammoType = t.ammoType === 'ap' ? 'he' : 'ap';
+        if ((spec.clipSize || 1) > 1) {
+          t.clipReloading = true;
+          t.reloadTimer = Math.max(t.reloadTimer, spec.reloadSec * 0.8);
+          t.reloadMax = spec.reloadSec;
+          t.clipLeft = 0;
+        }
+      }
       if (inp.deploySmoke) this.deploySmoke(t);
       if (inp.respawn) {
         this.respawnTank(t);
@@ -875,7 +985,7 @@ export class TankWorld {
       }
 
       const fwd = getForwardVec2(t.hullYaw);
-      const slopeNormal = getTankTerrainNormal(t.pos.x, t.pos.z);
+      const slopeNormal = getTankTerrainNormal(t.pos.x, t.pos.z, this.map);
       const climbSlope = -(fwd.x * slopeNormal.x + fwd.z * slopeNormal.z);
       const slopeMult = climbSlope > 0
         ? Math.max(0.45, 1 - climbSlope * (1.2 - spec.uphillFactor))
@@ -971,10 +1081,19 @@ export class TankWorld {
       t.pos.x += moveFwd.x * t.speed * dt;
       t.pos.z += moveFwd.z * t.speed * dt;
 
-      resolveTankBuildingCollision(t.pos, Math.max(spec.size.w, spec.size.l) * 0.42);
-      t.pos.x = Math.max(-TANK_BOUNDARY, Math.min(TANK_BOUNDARY, t.pos.x));
-      t.pos.z = Math.max(-TANK_BOUNDARY, Math.min(TANK_BOUNDARY, t.pos.z));
-      t.pos.y = getTankTerrainHeight(t.pos.x, t.pos.z);
+      const tankRadius = Math.max(spec.size.w, spec.size.l) * 0.42;
+      resolveTankBuildingCollision(t.pos, tankRadius, this.buildingStates, (b) => {
+        const prof = getBuildingDestructionProfile(b);
+        if (prof.ramDestructible && Math.abs(t.speed) >= 2.2) {
+          this.damageBuilding(b, prof.maxHp + 10, { cause: 'ram', attackerId: t.id });
+          t.speed *= 0.62;
+          return true;
+        }
+        return false;
+      }, this.map);
+      resolveTankRiverCollision(t.pos, tankRadius, this.map);
+      clampToTankBoundary(t.pos, TANK_BOUNDARY);
+      t.pos.y = getTankTerrainHeight(t.pos.x, t.pos.z, this.map);
 
       // Turret rotation & elevation
       const turretMult = t.turretDamaged ? 0.4 : 1.0;
@@ -985,6 +1104,13 @@ export class TankWorld {
       } else {
         const yawInput = Math.max(-1, Math.min(1, inp.turretYawRate || 0));
         t.turretYaw = wrapAngle(t.turretYaw - yawInput * spec.turretTurnRate * turretMult * dt);
+      }
+      if (spec.casemateYawLimitDeg > 0) {
+        const lim = (spec.casemateYawLimitDeg * Math.PI) / 180;
+        const rel = wrapAngle(t.turretYaw - t.hullYaw);
+        if (Math.abs(rel) > lim) {
+          t.turretYaw = wrapAngle(t.hullYaw + Math.sign(rel) * lim);
+        }
       }
 
       const minPitch = (spec.gunDepDeg * Math.PI) / 180;
@@ -1001,7 +1127,7 @@ export class TankWorld {
 
       // Base repair (HP + persistent turret/engine/commander + ammo)
       const isFfa = !getTankModeSpec(this.rules.gameMode).isTeamMode;
-      const inOwnBase = REPAIR_BASES.some(
+      const inOwnBase = this.map.repairBases.some(
         (b) => (isFfa || b.team === t.team) && Math.hypot(t.pos.x - b.x, t.pos.z - b.z) <= b.radius
       );
       const needsRepair =
@@ -1028,6 +1154,9 @@ export class TankWorld {
           t.ammoAp = spec.ammoAp;
           t.ammoHe = spec.ammoHe;
           t.ammoMg = spec.ammoMg;
+          t.clipLeft = spec.clipSize || 1;
+          t.clipReloading = false;
+          t.reloadMax = spec.reloadSec;
           t.smokeCharges = spec.smokeCharges;
           this.emitEvent({ type: 'repaired', tankId: t.id });
         }
@@ -1063,6 +1192,8 @@ export class TankWorld {
           a.pos.z -= nz * push;
           b.pos.x += nx * push;
           b.pos.z += nz * push;
+          clampToTankBoundary(a.pos, TANK_BOUNDARY);
+          clampToTankBoundary(b.pos, TANK_BOUNDARY);
         }
       }
     }
@@ -1106,7 +1237,7 @@ export class TankWorld {
           }
         }
 
-        if (bestHit && bestTarget && !raycastTankCover(prev, bestHit.impactPos)) {
+        if (bestHit && bestTarget && !raycastTankCover(prev, bestHit.impactPos, this.buildingStates, this.map)) {
           hitSomething = true;
           const t = bestTarget;
           const tSpec = getTankSpec(t.tankType);
@@ -1135,6 +1266,10 @@ export class TankWorld {
 
             if (res.outcome === 'ricochet') {
               if (attacker) attacker.ricochetsDealt++;
+              t.underFireTimer = 8.0;
+              if (this.rules.enableModuleDamage && res.isTrackHit && t.alive) {
+                this.applyTrackDamage(t, p.ownerId, Math.max(45, Math.round((attackerSpec.heTrackDmg || 65) * 0.72)));
+              }
               // Spawn bouncing tracer spark
               const vLen = Math.hypot(p.vel.x, p.vel.y, p.vel.z) || 1;
               const vx = p.vel.x / vLen;
@@ -1198,11 +1333,22 @@ export class TankWorld {
       }
 
       // Terrain / building impact
-      const groundY = getTankTerrainHeight(p.pos.x, p.pos.z);
-      const hitCover = raycastTankCover(prev, p.pos);
+      const groundY = getTankTerrainHeight(p.pos.x, p.pos.z, this.map);
+      const hitCover = raycastTankCover(prev, p.pos, this.buildingStates, this.map);
       if (p.pos.y <= groundY || hitCover) {
+        if (hitCover?.kind === 'building' && hitCover.building && p.kind !== 'mg' && p.kind !== 'ricochet') {
+          const isAuto = (attackerSpec?.clipSize || 1) > 1;
+          const bDmg = p.kind === 'he'
+            ? (isAuto ? 32 : Math.max(135, Math.round((attackerSpec?.heDamage || 95) * 2.15)))
+            : (isAuto ? 18 : Math.max(55, Math.round((attackerSpec?.apDamage || 110) * 0.62)));
+          this.damageBuilding(hitCover.building, bDmg, {
+            cause: 'shell',
+            attackerId: p.ownerId,
+            impactPos: [p.pos.x, Math.max(groundY, p.pos.y), p.pos.z],
+          });
+        }
         if (p.kind === 'he') {
-          this._applyHeSplash(p, attacker, attackerSpec);
+          this._applyHeSplash(p, attacker, attackerSpec, hitCover?.building?.id || null);
         }
         if (p.kind !== 'mg' && p.kind !== 'ricochet') {
           this.emitEvent({ type: 'groundHit', kind: p.kind, pos: [p.pos.x, Math.max(groundY, p.pos.y), p.pos.z] });
@@ -1212,7 +1358,53 @@ export class TankWorld {
     }
   }
 
-  _applyHeSplash(proj, attacker, attackerSpec) {
+  damageBuilding(building, damage, opts = {}) {
+    if (!building) return null;
+    const profile = getBuildingDestructionProfile(building);
+    if (!profile.destructible) return null;
+    let entry = this.buildingStates.get(building.id);
+    if (!entry) {
+      entry = { hp: profile.maxHp, maxHp: profile.maxHp, state: 0 };
+    }
+    if (entry.state >= 2) return entry;
+    const prevState = entry.state;
+    entry.hp = Math.max(0, entry.hp - Math.max(0, damage));
+    entry.state = entry.hp <= 0 ? 2 : (profile.hasHalfStage && entry.hp <= profile.maxHp * 0.5 ? 1 : 0);
+    this.buildingStates.set(building.id, entry);
+
+    const gy = getTankGroundOnlyHeight(building.x, building.z, this.map);
+    const pos = opts.impactPos || [building.x, gy + Math.min(building.h * 0.45, 3.5), building.z];
+    if (entry.state === 2) {
+      this.emitEvent({
+        type: 'buildingCollapse',
+        id: building.id,
+        kind: building.kind,
+        state: 2,
+        cause: opts.cause || 'shell',
+        pos: [building.x, gy + Math.min(building.h * 0.35, 3.0), building.z],
+        w: building.w,
+        d: building.d,
+        h: building.h,
+        attackerId: opts.attackerId ?? null,
+      });
+    } else if (damage > 0) {
+      this.emitEvent({
+        type: 'buildingDamage',
+        id: building.id,
+        kind: building.kind,
+        state: entry.state,
+        transitioned: entry.state !== prevState,
+        pos,
+        w: building.w,
+        d: building.d,
+        h: building.h,
+        attackerId: opts.attackerId ?? null,
+      });
+    }
+    return entry;
+  }
+
+  _applyHeSplash(proj, attacker, attackerSpec, excludeBuildingId = null) {
     const splashR = attackerSpec.heSplashM || 5.5;
     for (const t of this.tanks) {
       if (!t.alive || t.id === proj.ownerId) continue;
@@ -1229,6 +1421,23 @@ export class TankWorld {
         if (t.hatchOpen && d <= splashR + 1.5) {
           this.applyCommanderInjury(t, proj.ownerId, 'he');
         }
+      }
+    }
+    // HE blast splash damages nearby destructible buildings & obstacles
+    const bSplashR = splashR + 4.5;
+    const baseSplashDmg = Math.max(60, Math.round((attackerSpec?.heDamage || 95) * 2.15 * 0.55));
+    for (const b of this.map.buildings) {
+      if (b.id === excludeBuildingId) continue;
+      if (getBuildingStateLevel(this.buildingStates, b.id) >= 2) continue;
+      const dx = Math.max(0, Math.abs(proj.pos.x - b.x) - b.w * 0.5);
+      const dz = Math.max(0, Math.abs(proj.pos.z - b.z) - b.d * 0.5);
+      const distEdge = Math.hypot(dx, dz);
+      if (distEdge <= bSplashR) {
+        const falloff = Math.max(0.25, 1 - distEdge / (bSplashR + 0.5));
+        this.damageBuilding(b, Math.round(baseSplashDmg * falloff), {
+          cause: 'splash',
+          attackerId: proj.ownerId,
+        });
       }
     }
   }
@@ -1262,7 +1471,7 @@ export class TankWorld {
         }
         if (d > viewRange) continue;
         const tp = { x: target.pos.x, y: target.pos.y + 2.2, z: target.pos.z };
-        if (hasTankLineOfSight(vp, tp, this.smokeClouds)) {
+        if (hasTankLineOfSight(vp, tp, this.smokeClouds, this.buildingStates, this.map)) {
           seen.add(target.id);
           this.spottedByTeam[viewer.team]?.add(target.id);
         }
@@ -1408,11 +1617,18 @@ export class TankWorld {
     const events = this.events;
     this.events = [];
     const mode = getTankModeSpec(this.rules.gameMode);
+    const buildingStates = {};
+    for (const [id, st] of this.buildingStates.entries()) {
+      if (st.state > 0) buildingStates[id] = st.state;
+    }
     return {
       type: 'tankState',
       tick: this.tick,
       t: Number(this.simTime.toFixed(3)),
+      mapId: this.mapId,
+      mapName: this.map.name,
       rules: { ...this.rules },
+      buildingStates,
       mode: {
         id: mode.id,
         name: mode.name,
@@ -1473,8 +1689,11 @@ export class TankWorld {
         ammoAp: t.ammoAp,
         ammoHe: t.ammoHe,
         ammoMg: t.ammoMg,
+        clipLeft: t.clipLeft ?? (getTankSpec(t.tankType).clipSize || 1),
+        clipSize: getTankSpec(t.tankType).clipSize || 1,
+        clipReloading: Boolean(t.clipReloading),
         reloadTimer: Number(t.reloadTimer.toFixed(2)),
-        reloadMax: getTankSpec(t.tankType).reloadSec,
+        reloadMax: Number((t.reloadMax || getTankSpec(t.tankType).reloadSec).toFixed(2)),
         smokeCharges: t.smokeCharges,
         smokeCooldown: Number(t.smokeCooldown.toFixed(1)),
         recoil: Number(t.recoil.toFixed(2)),

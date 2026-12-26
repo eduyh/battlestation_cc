@@ -35,6 +35,10 @@ const MIME_TYPES = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
 };
 
 function getLanUrls(port) {
@@ -217,6 +221,7 @@ export async function createGameServer({
   function tankRulesFromConfig(cfg) {
     return {
       gameMode: cfg.tankGameMode || 'conquest',
+      mapId: cfg.tankMap || 'eastern_front',
       showPenMarker: cfg.tankShowPenMarker !== false,
       allowExternalView: cfg.tankAllowExternalView !== false,
       alwaysSpotEnemies: cfg.tankAlwaysSpotEnemies !== false,
@@ -226,9 +231,10 @@ export async function createGameServer({
       killLimit: cfg.tankKillLimit ?? 12,
     };
   }
-  const DEFAULT_TANK_ROSTER = ['sherman', 't34_85', 'pz4h', 'tiger1', 'churchill', 'chiha_kai', 'sherman', 't34_85'];
+  const DEFAULT_TANK_ROSTER = ['sherman', 't34_85', 'pz4h', 'tiger1', 'churchill', 'chiha_kai', 'stug3g', 'su100', 'kv2', 'pz2l', 'matilda2', 'chito', 'honi3', 'm4a1', 'panther', 'elefant'];
+  const TANK_PRESET_COUNTS = { '1v1': 2, '2v2': 4, '3v3': 6, '4v4': 8, '5v5': 10, '6v6': 12, '8v8': 16, '10v10': 20 };
   function buildTankPresetSlots(presetKey) {
-    const count = presetKey === '1v1' ? 2 : presetKey === '3v3' ? 6 : presetKey === '4v4' ? 8 : 4;
+    const count = TANK_PRESET_COUNTS[presetKey] || 6;
     return Array.from({ length: count }, (_, idx) => ({
       tankType: DEFAULT_TANK_ROSTER[idx % DEFAULT_TANK_ROSTER.length],
       controller: 'ai',
@@ -237,7 +243,7 @@ export async function createGameServer({
   }
   const tankWorld = new TankWorld({
     rules: tankRulesFromConfig(config),
-    customSlots: buildTankPresetSlots(config.tankPreset || '2v2'),
+    customSlots: buildTankPresetSlots(config.tankPreset || '3v3'),
   });
   const tankRemoteInputs = new Map();
   let tankAccumulator = 0;
@@ -312,8 +318,9 @@ export async function createGameServer({
       world.resetMatch();
     }
     const prevTankMode = config.tankGameMode;
+    const prevTankMap = config.tankMap;
     tankWorld.setRules(tankRulesFromConfig(config));
-    if (partial?.tankGameMode && config.tankGameMode !== prevTankMode && !skipReset) {
+    if (((partial?.tankGameMode && config.tankGameMode !== prevTankMode) || (partial?.tankMap && config.tankMap !== prevTankMap)) && !skipReset) {
       tankWorld.resetMatchState(true);
     }
     broadcastJson({ type: 'configUpdated', config, rules: { ...world.rules }, serverName: config.serverName });
@@ -688,17 +695,18 @@ export async function createGameServer({
           client.slotIds = slotIds;
           client.spectatorPanes = spectatorPanes;
           client.name = typeof msg.name === 'string' ? msg.name.slice(0, 24) : '';
+          const preserveController = Boolean(msg.preserveController);
           if (slotIds.length > 0) {
             for (const sid of slotIds) {
               const ac = world.getAircraft(sid);
-              if (ac) ac.controller = 'human';
+              if (ac && !preserveController) ac.controller = 'human';
             }
             broadcastJson({ type: 'aiState', ai: getAiMap() });
           } else if (slotId) {
             const ac = world.getAircraft(slotId);
             if (ac) {
-              ac.controller = 'human';
-              if (client.name) ac.name = client.name;
+              if (!preserveController) ac.controller = 'human';
+              if (ac.controller === 'human' && client.name) ac.name = client.name;
             }
             broadcastJson({ type: 'aiState', ai: getAiMap() });
           }
@@ -1243,7 +1251,7 @@ export async function createGameServer({
           break;
         }
         case 'tankApplyPreset': {
-          const key = ['1v1', '2v2', '3v3', '4v4'].includes(msg.preset) ? msg.preset : '2v2';
+          const key = TANK_PRESET_COUNTS[msg.preset] ? msg.preset : '3v3';
           tankWorld.applyCustomSlots(buildTankPresetSlots(key));
           broadcastTankLobby();
           break;

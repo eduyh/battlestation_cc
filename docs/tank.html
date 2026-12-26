@@ -43,17 +43,26 @@
           <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px;">
             <span class="mode-label" style="min-width:auto;">マッチルール:</span>
             <button type="button" class="btn btn-sm" id="t-preset-mobile">スマホ</button>
-            <button type="button" class="btn btn-sm btn-p1" id="t-preset-casual">カジュアル</button>
+            <button type="button" class="btn btn-sm" id="t-preset-casual">カジュアル</button>
             <button type="button" class="btn btn-sm" id="t-preset-standard">スタンダード</button>
             <button type="button" class="btn btn-sm" id="t-preset-sim">シミュレータ</button>
           </div>
 
           <div class="config-grid">
             <label class="config-field">
+              <span>戦場マップ</span>
+              <select id="t-map">
+                <option value="eastern_front" selected>東部戦線（村落・北丘陵・南森）</option>
+                <option value="capital_siege">首都攻防（濃密都市戦）</option>
+                <option value="western_front">西部戦線（大河・橋3本）</option>
+                <option value="open_plains">戦場平野（平地・森林）</option>
+              </select>
+            </label>
+            <label class="config-field">
               <span>ゲームモード</span>
               <select id="t-game-mode">
                 <option value="conquest" selected>拠点占領（A・B・C）</option>
-                <option value="team_battle">チーム戦（4vs4）</option>
+                <option value="team_battle">チーム戦</option>
                 <option value="deathmatch">デスマッチ（全員敵）</option>
               </select>
             </label>
@@ -89,7 +98,7 @@
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;">
               <input type="checkbox" id="t-mod-dmg" checked>
-              <span>機能破壊（履帯10秒・砲塔/機関は帰還修理）</span>
+              <span>機能破壊（履帯15秒・砲塔/機関は帰還修理）</span>
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;">
               <input type="checkbox" id="t-cmdr-inj">
@@ -233,7 +242,7 @@
           </table>
           <p class="muted" style="margin-top:12px;">
             ・スマホは横持ち専用バーチャルパッド（左スティック＋追従/ギア・N急ブレーキ、右ドラッグ砲塔、円形FIRE/スコープ、AP/HE・煙幕・視点・ハッチ）に対応しています。<br>
-            ・履帯破損は10秒で自動修復、砲塔リング・エンジン・車長負傷は味方基地へ帰還して停止すると修理されます。
+            ・履帯破損は15秒で自動修復、砲塔リング・エンジン・車長負傷は味方基地へ帰還して停止すると修理されます。
           </p>
         </div>
       </section>
@@ -274,20 +283,33 @@
             <input id="cfg-server-name" type="text" maxlength="40" placeholder="My Hangar">
           </label>
           <label class="config-field">
+            <span>戦場マップ</span>
+            <select id="cfg-tank-map">
+              <option value="eastern_front">東部戦線（村落・北丘陵・南森）</option>
+              <option value="capital_siege">首都攻防（濃密都市戦）</option>
+              <option value="western_front">西部戦線（大河・橋3本）</option>
+              <option value="open_plains">戦場平野（平地・森林）</option>
+            </select>
+          </label>
+          <label class="config-field">
             <span>ゲームモード</span>
             <select id="cfg-game-mode">
               <option value="conquest">拠点占領（A・B・C）</option>
-              <option value="team_battle">チーム戦（4vs4）</option>
+              <option value="team_battle">チーム戦</option>
               <option value="deathmatch">デスマッチ（全員敵）</option>
             </select>
           </label>
           <label class="config-field">
             <span>起動時デフォルト編成</span>
             <select id="cfg-preset">
-              <option value="1v1">2人</option>
-              <option value="2v2">4人</option>
-              <option value="3v3">6人</option>
-              <option value="4v4">8人</option>
+              <option value="1v1">2人（1vs1）</option>
+              <option value="2v2">4人（2vs2）</option>
+              <option value="3v3" selected>6人（3vs3）</option>
+              <option value="4v4">8人（4vs4）</option>
+              <option value="5v5">10人（5vs5・30fps）</option>
+              <option value="6v6">12人（6vs6・30fps）</option>
+              <option value="8v8">16人（8vs8・30fps）</option>
+              <option value="10v10">20人（10vs10・30fps）</option>
             </select>
           </label>
           <label class="config-field">
@@ -304,7 +326,7 @@
           <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px;">
             <span class="mode-label" style="min-width:auto;">マッチルール（全クライアント強制）</span>
             <button type="button" class="btn btn-sm" id="rule-preset-mobile">スマホ</button>
-            <button type="button" class="btn btn-sm btn-p1" id="rule-preset-casual">カジュアル</button>
+            <button type="button" class="btn btn-sm" id="rule-preset-casual">カジュアル</button>
             <button type="button" class="btn btn-sm" id="rule-preset-standard">スタンダード</button>
             <button type="button" class="btn btn-sm" id="rule-preset-sim">シミュレータ</button>
           </div>
@@ -362,14 +384,17 @@
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
           <h2 style="margin:0;">接続プレイヤーのチーム分け</h2>
           <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-            <span class="muted" id="server-slot-count" style="margin-right:4px;">0 / 8 枠</span>
+            <span class="muted" id="server-slot-count" style="margin-right:4px;">0 / 20 枠</span>
             <span class="muted" id="server-ready-summary" style="margin-right:6px;">準備完了: 0 / 0 人</span>
             <button type="button" class="btn btn-sm" id="btn-kick-all" style="color:#ffbe8a;border-color:#8a5a32;">全員退席</button>
             <button type="button" class="btn btn-sm btn-p1" id="btn-balance-teams">バランス自動振分</button>
-            <button type="button" class="btn btn-sm" id="preset-1v1">2人</button>
             <button type="button" class="btn btn-sm" id="preset-2v2">4人</button>
             <button type="button" class="btn btn-sm" id="preset-3v3">6人</button>
             <button type="button" class="btn btn-sm" id="preset-4v4">8人</button>
+            <button type="button" class="btn btn-sm" id="preset-6v6">12人</button>
+            <button type="button" class="btn btn-sm" id="preset-8v8">16人</button>
+            <button type="button" class="btn btn-sm" id="preset-10v10">20人</button>
+            <span class="muted" style="font-size:0.7rem;">※10両以上は描画30fps統一</span>
           </div>
         </div>
 
@@ -433,11 +458,13 @@
     };
     restartBannerBtn?.addEventListener('click', () => doRestart(restartBannerBtn));
 
-    let TANK_TYPE_LIST, getTankDropdownLabel, TANK_RULE_PRESETS;
+    let TANK_TYPE_LIST, TANK_NATION_ORDER, TANK_NATION_LABELS, getTankDropdownLabel, TANK_RULE_PRESETS;
     try {
       const typesMod = await import('./games/tank/tankTypes.js');
       const modesMod = await import('./games/tank/tankModes.js');
       TANK_TYPE_LIST = typesMod.TANK_TYPE_LIST;
+      TANK_NATION_ORDER = typesMod.TANK_NATION_ORDER;
+      TANK_NATION_LABELS = typesMod.TANK_NATION_LABELS;
       getTankDropdownLabel = typesMod.getTankDropdownLabel;
       TANK_RULE_PRESETS = modesMod.TANK_RULE_PRESETS;
     } catch (err) {
@@ -490,23 +517,32 @@
 
     function fillTankSelect(sel, selectedId) {
       sel.innerHTML = '';
-      for (const spec of TANK_TYPE_LIST) {
-        const o = document.createElement('option');
-        o.value = spec.id;
-        o.textContent = getTankDropdownLabel(spec);
-        if (spec.id === selectedId) o.selected = true;
-        sel.appendChild(o);
+      for (const nation of TANK_NATION_ORDER) {
+        const specs = TANK_TYPE_LIST.filter((s) => s.nation === nation);
+        if (specs.length === 0) continue;
+        const group = document.createElement('optgroup');
+        group.label = TANK_NATION_LABELS[nation] || nation;
+        for (const spec of specs) {
+          const o = document.createElement('option');
+          o.value = spec.id;
+          o.textContent = getTankDropdownLabel(spec);
+          if (spec.id === selectedId) o.selected = true;
+          group.appendChild(o);
+        }
+        sel.appendChild(group);
       }
     }
     fillTankSelect(lanTankSelect, 'sherman');
 
-    // Quick launch slots
+    // Quick launch slots (fixed 3v3 = 6 tanks)
     const slotList = document.getElementById('tank-slot-list');
     const defaults = [
       { ctrl: 'human', tank: 'sherman', teamCls: 'blue', label: '1両目' },
       { ctrl: 'ai', tank: 't34_85', teamCls: 'red', label: '2両目' },
       { ctrl: 'ai', tank: 'pz4h', teamCls: 'blue', label: '3両目' },
       { ctrl: 'ai', tank: 'tiger1', teamCls: 'red', label: '4両目' },
+      { ctrl: 'ai', tank: 'churchill', teamCls: 'blue', label: '5両目' },
+      { ctrl: 'ai', tank: 'chiha_kai', teamCls: 'red', label: '6両目' },
     ];
     const slotRefs = [];
     defaults.forEach((d, idx) => {
@@ -521,7 +557,7 @@
       const ctrl = document.createElement('select');
       ctrl.innerHTML = idx === 0
         ? '<option value="human" selected>プレイヤー1</option><option value="ai">AI</option>'
-        : '<option value="ai" selected>AI</option><option value="off">なし</option>';
+        : '<option value="ai" selected>AI</option>';
       head.append(lbl, ctrl);
       const tankSel = document.createElement('select');
       fillTankSelect(tankSel, d.tank);
@@ -541,6 +577,7 @@
     });
 
     // Quick rules
+    const qMap = document.getElementById('t-map');
     const qMode = document.getElementById('t-game-mode');
     const qTime = document.getElementById('t-match-time');
     const qKills = document.getElementById('t-kill-limit');
@@ -551,6 +588,23 @@
     const qCmdr = document.getElementById('t-cmdr-inj');
     const qFollow = document.getElementById('t-follow-drive');
     const qDebug = document.getElementById('t-debug-bar');
+    function detectTankRulePresetKey(state) {
+      for (const key of ['mobile', 'casual', 'standard', 'sim']) {
+        const p = TANK_RULE_PRESETS[key];
+        if (
+          p &&
+          state.showPenMarker === p.showPenMarker &&
+          state.allowExternalView === p.allowExternalView &&
+          state.alwaysSpotEnemies === p.alwaysSpotEnemies &&
+          state.enableModuleDamage === p.enableModuleDamage &&
+          state.enableCommanderInjury === p.enableCommanderInjury
+        ) {
+          return key;
+        }
+      }
+      return null;
+    }
+
     const qPresetBtns = {
       mobile: document.getElementById('t-preset-mobile'),
       casual: document.getElementById('t-preset-casual'),
@@ -558,6 +612,20 @@
       sim: document.getElementById('t-preset-sim'),
     };
     let activePreset = 'casual';
+    function syncQuickPresetHighlight() {
+      const matched = detectTankRulePresetKey({
+        showPenMarker: qPen.checked,
+        allowExternalView: qExt.checked,
+        alwaysSpotEnemies: qSpot.checked,
+        enableModuleDamage: qMod.checked,
+        enableCommanderInjury: qCmdr.checked,
+      });
+      if (matched) activePreset = matched;
+      Object.entries(qPresetBtns).forEach(([k, btn]) => {
+        btn?.classList.remove('btn-accent');
+        btn?.classList.toggle('btn-p1', k === matched);
+      });
+    }
     function applyQuickPreset(key) {
       const p = TANK_RULE_PRESETS[key];
       if (!p) return;
@@ -570,9 +638,10 @@
       qFollow.checked = (key === 'casual' || key === 'mobile');
       qTime.value = String(p.matchTimeSec);
       qKills.value = String(p.killLimit);
-      Object.entries(qPresetBtns).forEach(([k, btn]) => btn?.classList.toggle('btn-accent', k === key));
+      syncQuickPresetHighlight();
     }
     Object.entries(qPresetBtns).forEach(([k, btn]) => btn?.addEventListener('click', () => applyQuickPreset(k)));
+    [qPen, qExt, qSpot, qMod, qCmdr].forEach((el) => el?.addEventListener('change', syncQuickPresetHighlight));
     applyQuickPreset('casual');
 
     const TANK_QUICK_STORE_KEY = 'bs_tank_quick_v1';
@@ -581,6 +650,7 @@
         localStorage.setItem(TANK_QUICK_STORE_KEY, JSON.stringify({
           preset: activePreset,
           slots: slotRefs.map((s) => ({ ctrl: s.ctrl.value, tank: s.tankSel.value, skill: s.skillSel.value })),
+          mapId: qMap.value,
           gameMode: qMode.value,
           matchTime: qTime.value,
           killLimit: qKills.value,
@@ -601,7 +671,6 @@
         const p = JSON.parse(raw);
         if (p.preset && TANK_RULE_PRESETS[p.preset]) {
           activePreset = p.preset;
-          Object.entries(qPresetBtns).forEach(([k, btn]) => btn?.classList.toggle('btn-accent', k === activePreset));
         }
         if (Array.isArray(p.slots)) {
           p.slots.slice(0, slotRefs.length).forEach((s, i) => {
@@ -613,6 +682,7 @@
             if (s.skill && slotRefs[i].skillSel.querySelector(`option[value="${s.skill}"]`)) slotRefs[i].skillSel.value = s.skill;
           });
         }
+        if (p.mapId && qMap.querySelector(`option[value="${p.mapId}"]`)) qMap.value = p.mapId;
         if (p.gameMode && qMode.querySelector(`option[value="${p.gameMode}"]`)) qMode.value = p.gameMode;
         if (p.matchTime != null && qTime.querySelector(`option[value="${p.matchTime}"]`)) qTime.value = String(p.matchTime);
         if (p.killLimit != null && qKills.querySelector(`option[value="${p.killLimit}"]`)) qKills.value = String(p.killLimit);
@@ -623,6 +693,7 @@
         if (typeof p.cmdrInj === 'boolean') qCmdr.checked = p.cmdrInj;
         if (typeof p.followDrive === 'boolean') qFollow.checked = p.followDrive;
         if (typeof p.debugBar === 'boolean') qDebug.checked = p.debugBar;
+        syncQuickPresetHighlight();
       } catch { /* ignore */ }
     }
     restoreTankQuickPrefs();
@@ -637,6 +708,7 @@
       const qs = new URLSearchParams({
         quick: '1',
         preset: forceTouch ? 'mobile' : activePreset,
+        map: qMap.value,
         mode: qMode.value,
         pen: qPen.checked ? '1' : '0',
         ext: qExt.checked ? '1' : '0',
@@ -659,6 +731,7 @@
 
     // Server config refs
     const cfgName = document.getElementById('cfg-server-name');
+    const cfgMap = document.getElementById('cfg-tank-map');
     const cfgMode = document.getElementById('cfg-game-mode');
     const cfgPreset = document.getElementById('cfg-preset');
     const cfgPort = document.getElementById('cfg-port');
@@ -701,8 +774,9 @@
       if (force || !configInit) {
         configInit = true;
         cfgName.value = cfg.serverName || '';
+        cfgMap.value = ['eastern_front', 'capital_siege', 'western_front', 'open_plains'].includes(cfg.tankMap) ? cfg.tankMap : 'eastern_front';
         cfgMode.value = cfg.tankGameMode || 'conquest';
-        cfgPreset.value = ['1v1', '2v2', '3v3', '4v4'].includes(cfg.tankPreset) ? cfg.tankPreset : '2v2';
+        cfgPreset.value = ['1v1', '2v2', '3v3', '4v4', '5v5', '6v6', '8v8', '10v10'].includes(cfg.tankPreset) ? cfg.tankPreset : '3v3';
         cfgPort.value = String(cfg.port || 3000);
         cfgLanAdv.checked = Boolean(cfg.lanAdvertise);
         cfgTime.value = String(cfg.tankMatchTimeSec ?? 480);
@@ -713,6 +787,7 @@
         cfgMod.checked = cfg.tankEnableModuleDamage !== false;
         cfgCmdr.checked = Boolean(cfg.tankEnableCommanderInjury);
         cfgSpec.value = cfg.tankSpectatorMode === 'none' ? 'none' : 'single';
+        syncServerPresetHighlight();
       }
     }
 
@@ -721,6 +796,7 @@
         serverName: cfgName.value.trim(),
         port: Number.parseInt(cfgPort.value || '3000', 10),
         lanAdvertise: cfgLanAdv.checked,
+        tankMap: cfgMap.value,
         tankGameMode: cfgMode.value,
         tankPreset: cfgPreset.value,
         tankMatchTimeSec: Number.parseInt(cfgTime.value, 10),
@@ -734,6 +810,25 @@
       };
     }
 
+    const sPresetBtns = {
+      mobile: document.getElementById('rule-preset-mobile'),
+      casual: document.getElementById('rule-preset-casual'),
+      standard: document.getElementById('rule-preset-standard'),
+      sim: document.getElementById('rule-preset-sim'),
+    };
+    function syncServerPresetHighlight() {
+      const matched = detectTankRulePresetKey({
+        showPenMarker: cfgPen.checked,
+        allowExternalView: cfgExt.checked,
+        alwaysSpotEnemies: cfgSpot.checked,
+        enableModuleDamage: cfgMod.checked,
+        enableCommanderInjury: cfgCmdr.checked,
+      });
+      Object.entries(sPresetBtns).forEach(([k, btn]) => {
+        btn?.classList.remove('btn-accent');
+        btn?.classList.toggle('btn-p1', k === matched);
+      });
+    }
     const bindRuleBtn = (id, key) => document.getElementById(id)?.addEventListener('click', () => {
       const p = TANK_RULE_PRESETS[key];
       if (!p) return;
@@ -744,11 +839,14 @@
       cfgCmdr.checked = p.enableCommanderInjury;
       cfgTime.value = String(p.matchTimeSec);
       cfgKills.value = String(p.killLimit);
+      syncServerPresetHighlight();
     });
     bindRuleBtn('rule-preset-mobile', 'mobile');
     bindRuleBtn('rule-preset-casual', 'casual');
     bindRuleBtn('rule-preset-standard', 'standard');
     bindRuleBtn('rule-preset-sim', 'sim');
+    [cfgPen, cfgExt, cfgSpot, cfgMod, cfgCmdr].forEach((el) => el?.addEventListener('change', syncServerPresetHighlight));
+    syncServerPresetHighlight();
 
     document.getElementById('btn-save-config')?.addEventListener('click', () => {
       send({ type: 'updateConfig', config: collectServerConfig() });
@@ -760,7 +858,9 @@
       if (!el || !rules) return;
       el.innerHTML = '';
       const modeNames = { conquest: '拠点占領', team_battle: 'チーム戦', deathmatch: 'デスマッチ' };
+      const mapNames = { eastern_front: '東部戦線', capital_siege: '首都攻防', western_front: '西部戦線', open_plains: '戦場平野' };
       const items = [
+        mapNames[rules.mapId] || '東部戦線',
         modeNames[rules.gameMode] || rules.gameMode,
         rules.showPenMarker ? '貫通マーカーON' : '貫通マーカーOFF',
         rules.allowExternalView ? '車体外OK' : '車長/砲手のみ',
@@ -881,7 +981,7 @@
       latestTankRules = msg.rules || latestTankRules;
       renderBadges(matchRulesSummary, latestTankRules);
       matchReadySummary.textContent = `準備完了: ${msg.clients?.readyCount || 0} / ${msg.clients?.humanTotal || 0} 人`;
-      document.getElementById('server-slot-count').textContent = `${msg.tanks.length} / 8 枠`;
+      document.getElementById('server-slot-count').textContent = `${msg.tanks.length} / 20 枠`;
       document.getElementById('server-ready-summary').textContent = `準備完了: ${msg.clients?.readyCount || 0} / ${msg.clients?.humanTotal || 0} 人`;
       document.getElementById('team-score-blue').textContent = String(msg.rules?.gameMode === 'conquest' ? (msg.teams?.blueScore ?? 0) : (msg.teams?.blueKills ?? 0));
       document.getElementById('team-score-red').textContent = String(msg.rules?.gameMode === 'conquest' ? (msg.teams?.redScore ?? 0) : (msg.teams?.redKills ?? 0));
@@ -956,10 +1056,12 @@
     document.getElementById('add-red-human')?.addEventListener('click', () => send({ type: 'tankAddSlot', team: 'red', controller: 'human' }));
     document.getElementById('btn-balance-teams')?.addEventListener('click', () => send({ type: 'tankBalanceTeams' }));
     document.getElementById('btn-kick-all')?.addEventListener('click', () => send({ type: 'tankKickAll' }));
-    document.getElementById('preset-1v1')?.addEventListener('click', () => send({ type: 'tankApplyPreset', preset: '1v1' }));
     document.getElementById('preset-2v2')?.addEventListener('click', () => send({ type: 'tankApplyPreset', preset: '2v2' }));
     document.getElementById('preset-3v3')?.addEventListener('click', () => send({ type: 'tankApplyPreset', preset: '3v3' }));
     document.getElementById('preset-4v4')?.addEventListener('click', () => send({ type: 'tankApplyPreset', preset: '4v4' }));
+    document.getElementById('preset-6v6')?.addEventListener('click', () => send({ type: 'tankApplyPreset', preset: '6v6' }));
+    document.getElementById('preset-8v8')?.addEventListener('click', () => send({ type: 'tankApplyPreset', preset: '8v8' }));
+    document.getElementById('preset-10v10')?.addEventListener('click', () => send({ type: 'tankApplyPreset', preset: '10v10' }));
     document.getElementById('btn-reset-match')?.addEventListener('click', () => send({ type: 'tankResetMatch' }));
     document.getElementById('btn-server-start')?.addEventListener('click', () => {
       const spec = cfgSpec.value;

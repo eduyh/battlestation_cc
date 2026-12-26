@@ -338,7 +338,7 @@ export function createTankMesh(tankType, team = 'blue') {
   });
 
   // Independent track materials so left/right track cleats scroll separately
-  const trackRepeat = id === 'churchill' ? 14 : id === 'tiger1' ? 12 : 10;
+  const trackRepeat = id === 'churchill' ? 14 : (id === 'panther' || id === 'elefant') ? 13 : (id === 'tiger1' || id === 'kv2' || id === 'chito') ? 12 : id === 'matilda2' ? 11 : id === 'pz2l' ? 8 : 10;
   const leftTrackMat = new THREE.MeshStandardMaterial({
     color: 0x2c2e30,
     map: cloneTrackTexture(trackRepeat) || undefined,
@@ -359,20 +359,30 @@ export function createTankMesh(tankType, team = 'blue') {
   const hullGroup = new THREE.Group();
   root.add(hullGroup);
 
-  const trackH = id === 'churchill' ? sz.h * 0.84 : sz.h * 0.56;
+  const trackH = id === 'churchill' ? sz.h * 0.84 : id === 'matilda2' ? sz.h * 0.72 : sz.h * 0.56;
   const bodyH = sz.h * 0.55;
   const trackOffsetX = (sz.w - sz.trackW) * 0.5;
   const trackLen = sz.l * 0.92;
-  const trackThick = id === 'tiger1' ? 0.12 : 0.095;
+  const trackThick = (id === 'tiger1' || id === 'kv2' || id === 'elefant') ? 0.12 : id === 'panther' ? 0.115 : 0.095;
 
   // Suspension profiles per tank
   const wheelCfg = {
     sherman:   { count: 6, r: trackH * 0.28, rollers: 3, interleave: false },
+    m4a1:      { count: 6, r: trackH * 0.28, rollers: 3, interleave: false },
     t34_85:    { count: 5, r: trackH * 0.37, rollers: 0, interleave: false },
     pz4h:      { count: 8, r: trackH * 0.22, rollers: 4, interleave: false },
     tiger1:    { count: 6, r: trackH * 0.38, rollers: 0, interleave: true },
     churchill: { count: 9, r: trackH * 0.15, rollers: 0, interleave: false },
     chiha_kai: { count: 6, r: trackH * 0.24, rollers: 3, interleave: false },
+    stug3g:    { count: 6, r: trackH * 0.25, rollers: 3, interleave: false },
+    su100:     { count: 5, r: trackH * 0.37, rollers: 0, interleave: false },
+    kv2:       { count: 6, r: trackH * 0.26, rollers: 3, interleave: false },
+    pz2l:      { count: 5, r: trackH * 0.36, rollers: 0, interleave: true },
+    matilda2:  { count: 8, r: trackH * 0.14, rollers: 0, interleave: false },
+    chito:     { count: 7, r: trackH * 0.24, rollers: 3, interleave: false },
+    honi3:     { count: 6, r: trackH * 0.24, rollers: 3, interleave: false },
+    panther:   { count: 8, r: trackH * 0.38, rollers: 0, interleave: true },
+    elefant:   { count: 6, r: trackH * 0.34, rollers: 0, interleave: false },
   }[id] || { count: 5, r: trackH * 0.30, rollers: 2, interleave: false };
 
   for (const side of [-1, 1]) {
@@ -466,6 +476,29 @@ export function createTankMesh(tankType, team = 'blue') {
       const door = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.58, 0.76), steelMat);
       door.position.set(side * (trackOffsetX + sz.trackW * 0.5 + 0.03), trackH * 0.56, -0.35);
       hullGroup.add(door);
+    } else if (id === 'matilda2') {
+      // Iconic Matilda II full-length armored side skirts with 4 mud-chute cutouts
+      const skirtX = side * (trackOffsetX + sz.trackW * 0.5 + 0.025);
+      const skirt = new THREE.Mesh(
+        new THREE.BoxGeometry(0.10, trackH * 0.76, trackLen * 0.90),
+        hullMat
+      );
+      skirt.position.set(skirtX, trackH * 0.56, 0);
+      hullGroup.add(skirt);
+
+      const topGuard = new THREE.Mesh(
+        new THREE.BoxGeometry(sz.trackW + 0.08, 0.08, trackLen * 0.94),
+        hullMat
+      );
+      topGuard.position.set(xBase, trackH + 0.04, 0);
+      hullGroup.add(topGuard);
+
+      for (let i = 0; i < 4; i++) {
+        const mz = -trackLen * 0.30 + i * (trackLen * 0.20);
+        const chute = new THREE.Mesh(new THREE.BoxGeometry(0.115, trackH * 0.28, 0.42), rubberMat);
+        chute.position.set(skirtX, trackH * 0.40, mz);
+        hullGroup.add(chute);
+      }
     } else {
       const fenderY = trackH + 0.035;
       const fender = new THREE.Mesh(
@@ -478,8 +511,8 @@ export function createTankMesh(tankType, team = 'blue') {
   }
 
   // Main upper hull body
-  const bodyW = id === 'churchill' ? sz.w - sz.trackW * 1.32 : id === 'tiger1' ? sz.w - 0.08 : sz.w - sz.trackW * 0.44;
-  const bodyY = id === 'churchill' ? sz.h * 0.52 : trackH * 0.85 + bodyH * 0.25;
+  const bodyW = id === 'churchill' ? sz.w - sz.trackW * 1.32 : (id === 'tiger1' || id === 'kv2' || id === 'elefant') ? sz.w - 0.10 : id === 'panther' ? sz.w - 0.12 : id === 'matilda2' ? sz.w - sz.trackW * 1.24 : sz.w - sz.trackW * 0.44;
+  const bodyY = id === 'churchill' ? sz.h * 0.52 : id === 'matilda2' ? sz.h * 0.54 : trackH * 0.85 + bodyH * 0.25;
   const bodyTopY = bodyY + bodyH * 0.5;
   const bodyMesh = new THREE.Mesh(new THREE.BoxGeometry(bodyW, bodyH, sz.l * 0.90), hullMat);
   bodyMesh.position.set(0, bodyY, 0.04);
@@ -498,15 +531,17 @@ export function createTankMesh(tankType, team = 'blue') {
   hullGroup.add(lowerGlacis);
 
   // Shared bow MG mount + stub barrel & driver vision hood
-  const bowSide = id === 'chiha_kai' ? -1 : 1;
-  const bowMount = new THREE.Mesh(new THREE.SphereGeometry(0.11, 7, 6), steelMat);
-  bowMount.position.set(bowSide * bodyW * 0.26, bodyY + bodyH * 0.06, -sz.l * 0.46);
-  hullGroup.add(bowMount);
-  const bowMgGeo = new THREE.CylinderGeometry(0.024, 0.028, 0.38, 6);
-  bowMgGeo.rotateX(Math.PI / 2);
-  const bowMg = new THREE.Mesh(bowMgGeo, steelMat);
-  bowMg.position.set(bowSide * bodyW * 0.26, bodyY + bodyH * 0.06, -sz.l * 0.49);
-  hullGroup.add(bowMg);
+  const bowSide = (id === 'chiha_kai' || id === 'chito') ? -1 : 1;
+  if (!['stug3g', 'su100', 'honi3', 'matilda2', 'pz2l', 'elefant'].includes(id)) {
+    const bowMount = new THREE.Mesh(new THREE.SphereGeometry(0.11, 7, 6), steelMat);
+    bowMount.position.set(bowSide * bodyW * 0.26, bodyY + bodyH * 0.06, -sz.l * 0.46);
+    hullGroup.add(bowMount);
+    const bowMgGeo = new THREE.CylinderGeometry(0.024, 0.028, 0.38, 6);
+    bowMgGeo.rotateX(Math.PI / 2);
+    const bowMg = new THREE.Mesh(bowMgGeo, steelMat);
+    bowMg.position.set(bowSide * bodyW * 0.26, bodyY + bodyH * 0.06, -sz.l * 0.49);
+    hullGroup.add(bowMg);
+  }
 
   const visor = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.14, 0.18), steelMat);
   visor.position.set(-bowSide * bodyW * 0.24, bodyY + bodyH * 0.18, -sz.l * 0.45);
@@ -536,6 +571,26 @@ export function createTankMesh(tankType, team = 'blue') {
     const box = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.30, 0.95), steelMat);
     box.position.set(bodyW * 0.56, bodyTopY + 0.08, 0.65);
     hullGroup.add(box);
+  } else if (id === 'm4a1') {
+    // Rounded cast transmission nose housing across lower front
+    const noseGeo = new THREE.CylinderGeometry(0.35, 0.35, bodyW * 0.92, 10);
+    noseGeo.rotateZ(Math.PI / 2);
+    const nose = new THREE.Mesh(noseGeo, hullMat);
+    nose.position.set(0, bodyY - bodyH * 0.26, -sz.l * 0.46);
+    hullGroup.add(nose);
+
+    // Signature M4A1 rounded cast upper hull shoulders
+    const shoulderGeo = new THREE.CylinderGeometry(0.22, 0.22, sz.l * 0.86, 8);
+    shoulderGeo.rotateX(Math.PI / 2);
+    for (const side of [-1, 1]) {
+      const shoulder = new THREE.Mesh(shoulderGeo, hullMat);
+      shoulder.position.set(side * (bodyW * 0.48), bodyTopY - 0.14, 0.02);
+      hullGroup.add(shoulder);
+      const ex = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.32, 0.22), exhaustMat);
+      ex.position.set(side * bodyW * 0.26, bodyTopY - 0.12, sz.l * 0.48);
+      ex.rotation.x = 0.45;
+      hullGroup.add(ex);
+    }
   } else if (id === 't34_85') {
     // Twin horizontal cylindrical external diesel fuel drums on each rear hull side
     const drumGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.92, 9);
@@ -626,13 +681,281 @@ export function createTankMesh(tankType, team = 'blue') {
       cover.position.set(side * (trackOffsetX + 0.05), trackH + 0.25, sz.l * 0.24);
       hullGroup.add(cover);
     }
+  } else if (id === 'stug3g') {
+    // 4-plate Schürzen spaced side skirts + front spare track links + rear muffler
+    const skirtPlates = 4;
+    const plateLen = (sz.l * 0.86) / skirtPlates - 0.07;
+    for (const side of [-1, 1]) {
+      const sx = side * (trackOffsetX + sz.trackW * 0.5 + 0.04);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.06, sz.l * 0.84), steelMat);
+      rail.position.set(sx - side * 0.05, trackH + 0.30, 0);
+      hullGroup.add(rail);
+      for (let i = 0; i < skirtPlates; i++) {
+        const pz = -sz.l * 0.32 + i * (plateLen + 0.07);
+        const plate = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.66, plateLen), hullMat);
+        plate.position.set(sx, trackH * 0.96, pz);
+        hullGroup.add(plate);
+      }
+    }
+    const spare = new THREE.Mesh(new THREE.BoxGeometry(bodyW * 0.78, 0.18, 0.10), leftTrackMat);
+    spare.position.set(0, bodyY - bodyH * 0.26, -sz.l * 0.49);
+    hullGroup.add(spare);
+    const muffGeo = new THREE.CylinderGeometry(0.12, 0.12, bodyW * 0.60, 8);
+    muffGeo.rotateZ(Math.PI / 2);
+    const muff = new THREE.Mesh(muffGeo, exhaustMat);
+    muff.position.set(0, bodyY - 0.08, sz.l * 0.49);
+    hullGroup.add(muff);
+  } else if (id === 'su100') {
+    // Twin external cylindrical diesel fuel drums on each rear hull side + exhaust stubs
+    const drumGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.92, 9);
+    drumGeo.rotateX(Math.PI / 2);
+    for (const side of [-1, 1]) {
+      for (const zOff of [0.55, 1.62]) {
+        const drum = new THREE.Mesh(drumGeo, fuelDrumMat);
+        drum.position.set(side * (bodyW * 0.5 + 0.22), bodyTopY - 0.06, zOff);
+        hullGroup.add(drum);
+        const strap = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.46, 0.06), steelMat);
+        strap.position.set(side * (bodyW * 0.5 + 0.22), bodyTopY - 0.06, zOff);
+        hullGroup.add(strap);
+      }
+      const exGeo = new THREE.CylinderGeometry(0.08, 0.09, 0.42, 7);
+      exGeo.rotateX(Math.PI * 0.4);
+      const ex = new THREE.Mesh(exGeo, exhaustMat);
+      ex.position.set(side * bodyW * 0.22, bodyTopY - 0.16, sz.l * 0.49);
+      hullGroup.add(ex);
+    }
+  } else if (id === 'kv2') {
+    // Heavy KV rear engine deck vents, exhaust pipes & fender stowage boxes
+    for (const side of [-1, 1]) {
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.34, 1.35), steelMat);
+      box.position.set(side * (trackOffsetX + 0.04), trackH + 0.20, 0.55);
+      hullGroup.add(box);
+      const pipeGeo = new THREE.CylinderGeometry(0.09, 0.10, 0.65, 8);
+      pipeGeo.rotateX(Math.PI * 0.42);
+      const pipe = new THREE.Mesh(pipeGeo, exhaustMat);
+      pipe.position.set(side * (bodyW * 0.28), bodyTopY + 0.06, sz.l * 0.32);
+      hullGroup.add(pipe);
+    }
+    const rearGrille = new THREE.Mesh(new THREE.BoxGeometry(bodyW * 0.78, 0.10, 0.95), rubberMat);
+    rearGrille.position.set(0, bodyTopY + 0.05, sz.l * 0.28);
+    hullGroup.add(rearGrille);
+  } else if (id === 'pz2l') {
+    // Compact recon hull rear horizontal muffler & stowage bin
+    const muffGeo = new THREE.CylinderGeometry(0.10, 0.10, bodyW * 0.68, 8);
+    muffGeo.rotateZ(Math.PI / 2);
+    const muff = new THREE.Mesh(muffGeo, exhaustMat);
+    muff.position.set(0, bodyY - 0.05, sz.l * 0.49);
+    hullGroup.add(muff);
+    const bin = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.72), steelMat);
+    bin.position.set(-bodyW * 0.50, trackH + 0.14, 0.45);
+    hullGroup.add(bin);
+  } else if (id === 'matilda2') {
+    // Boxy rear stowage crate & dual vertical exhaust pipes
+    const crate = new THREE.Mesh(new THREE.BoxGeometry(bodyW * 0.68, 0.32, 0.42), steelMat);
+    crate.position.set(0, bodyTopY + 0.04, sz.l * 0.46);
+    hullGroup.add(crate);
+    for (const side of [-1, 1]) {
+      const ex = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, 0.85), exhaustMat);
+      ex.position.set(side * (trackOffsetX - 0.04), trackH + 0.12, sz.l * 0.28);
+      hullGroup.add(ex);
+    }
+  } else if (id === 'chito' || id === 'honi3') {
+    // Japanese twin cylindrical mufflers with heat covers along upper rear fenders
+    const muffGeo = new THREE.CylinderGeometry(0.11, 0.11, 1.15, 8);
+    muffGeo.rotateX(Math.PI / 2);
+    for (const side of [-1, 1]) {
+      const muff = new THREE.Mesh(muffGeo, exhaustMat);
+      muff.position.set(side * (trackOffsetX + 0.04), trackH + 0.18, sz.l * 0.24);
+      hullGroup.add(muff);
+      const cover = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 1.18), steelMat);
+      cover.position.set(side * (trackOffsetX + 0.04), trackH + 0.25, sz.l * 0.24);
+      hullGroup.add(cover);
+    }
+  } else if (id === 'panther') {
+    // Lower 4-plate Schürzen skirts, twin vertical rear exhaust pipes, stowage boxes & spare tracks
+    const skirtPlates = 4;
+    const plateLen = (sz.l * 0.84) / skirtPlates - 0.07;
+    for (const side of [-1, 1]) {
+      const sx = side * (trackOffsetX + sz.trackW * 0.5 + 0.04);
+      for (let i = 0; i < skirtPlates; i++) {
+        const pz = -sz.l * 0.31 + i * (plateLen + 0.07);
+        const plate = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.54, plateLen), hullMat);
+        plate.position.set(sx, trackH * 0.90, pz);
+        hullGroup.add(plate);
+      }
+      const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.10, 0.88, 8), exhaustMat);
+      stack.position.set(side * 0.34, bodyY + 0.18, sz.l * 0.48);
+      hullGroup.add(stack);
+      const bin = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.36, 0.58), steelMat);
+      bin.position.set(side * (bodyW * 0.36), bodyY + 0.10, sz.l * 0.46);
+      hullGroup.add(bin);
+      const spare = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.28, 1.25), leftTrackMat);
+      spare.position.set(side * (bodyW * 0.51), bodyTopY + 0.02, 0.72);
+      hullGroup.add(spare);
+    }
+  } else if (id === 'elefant') {
+    // Thick bolted 200mm stepped front armor plate + mid-hull engine louver vents + spare tracks
+    const boltPlate = new THREE.Mesh(new THREE.BoxGeometry(bodyW * 0.98, bodyH * 0.62, 0.24), hullMat);
+    boltPlate.position.set(0, bodyY + bodyH * 0.16, -sz.l * 0.44);
+    hullGroup.add(boltPlate);
+    const lowerPlate = new THREE.Mesh(new THREE.BoxGeometry(bodyW * 0.96, bodyH * 0.42, 0.22), hullMat);
+    lowerPlate.position.set(0, bodyY - bodyH * 0.28, -sz.l * 0.46);
+    hullGroup.add(lowerPlate);
+    const midDeck = new THREE.Mesh(new THREE.BoxGeometry(bodyW * 0.78, 0.10, 1.65), rubberMat);
+    midDeck.position.set(0, bodyTopY + 0.04, -0.75);
+    hullGroup.add(midDeck);
+    for (const side of [-1, 1]) {
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.26, 0.95), steelMat);
+      box.position.set(side * (trackOffsetX + 0.02), trackH + 0.16, -0.85);
+      hullGroup.add(box);
+    }
+    const spare = new THREE.Mesh(new THREE.BoxGeometry(bodyW * 0.74, 0.20, 0.12), leftTrackMat);
+    spare.position.set(0, bodyY - bodyH * 0.26, -sz.l * 0.52);
+    hullGroup.add(spare);
   }
 
-  // ===== Turret group (rotates independently around Y) =====
+  // ===== Casemate superstructure (fixed to hull) OR rotating turret =====
+  const isCasemate = Boolean(spec.casemateYawLimitDeg);
+  const turretOffsetMap = {
+    sherman: -0.15,
+    m4a1: -0.15,
+    t34_85: -0.45,
+    chiha_kai: -0.10,
+    stug3g: -0.15,
+    su100: -0.65,
+    honi3: 0.10,
+    kv2: -0.10,
+    panther: -0.10,
+    elefant: 1.35,
+    chito: -0.05,
+    pz2l: -0.15,
+    matilda2: -0.20,
+  };
+  const turretOffsetZ = turretOffsetMap[id] ?? 0;
   const turretGroup = new THREE.Group();
-  const turretOffsetZ = id === 'sherman' ? -0.15 : id === 't34_85' ? -0.45 : id === 'chiha_kai' ? -0.10 : 0;
-  turretGroup.position.set(0, sz.h * 0.96, turretOffsetZ);
-  root.add(turretGroup);
+  let gunPivot;
+  let cupolaParent = turretGroup;
+  let cupolaPos = [id === 'chiha_kai' ? 0.25 : -0.32, sz.turretH, 0.20];
+
+  if (isCasemate) {
+    // Fixed casemate superstructure sits directly on hullGroup
+    const casemateGroup = new THREE.Group();
+    casemateGroup.position.set(0, sz.h * 0.96, turretOffsetZ);
+    hullGroup.add(casemateGroup);
+    cupolaParent = casemateGroup;
+
+    let casemateGunZ = -sz.turretL * 0.48;
+    if (id === 'stug3g') {
+      // Low boxy StuG III G fighting compartment with sloped front/cheek armor
+      const main = new THREE.Mesh(new THREE.BoxGeometry(sz.turretW, sz.turretH, sz.turretL * 0.88), turretMat);
+      main.position.y = sz.turretH * 0.5;
+      casemateGroup.add(main);
+      const frontSlope = new THREE.Mesh(new THREE.BoxGeometry(sz.turretW * 0.96, sz.turretH * 1.05, 0.28), turretMat);
+      frontSlope.position.set(0, sz.turretH * 0.48, -sz.turretL * 0.44);
+      frontSlope.rotation.x = 0.26;
+      casemateGroup.add(frontSlope);
+      for (const side of [-1, 1]) {
+        const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.18, sz.turretH * 0.92, sz.turretL * 0.72), hullMat);
+        cheek.position.set(side * (sz.turretW * 0.50 + 0.04), sz.turretH * 0.46, 0.04);
+        cheek.rotation.z = side * 0.22;
+        casemateGroup.add(cheek);
+      }
+      const rack = new THREE.Mesh(new THREE.BoxGeometry(sz.turretW * 0.70, 0.22, 0.42), steelMat);
+      rack.position.set(0, sz.turretH + 0.08, sz.turretL * 0.28);
+      casemateGroup.add(rack);
+      casemateGunZ = -sz.turretL * 0.46;
+      cupolaPos = [-0.42, sz.turretH, 0.12];
+    } else if (id === 'su100') {
+      // Iconic SU-100 heavily sloped forward-mounted fighting compartment
+      const main = new THREE.Mesh(new THREE.BoxGeometry(sz.turretW, sz.turretH, sz.turretL * 0.78), turretMat);
+      main.position.set(0, sz.turretH * 0.5, 0.22);
+      casemateGroup.add(main);
+      const glacis = new THREE.Mesh(new THREE.BoxGeometry(sz.turretW * 0.98, sz.turretH * 1.28, 0.36), turretMat);
+      glacis.position.set(0, sz.turretH * 0.46, -sz.turretL * 0.28);
+      glacis.rotation.x = 0.78;
+      casemateGroup.add(glacis);
+      for (const side of [-1, 1]) {
+        const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.14, sz.turretH * 1.05, sz.turretL * 0.80), turretMat);
+        cheek.position.set(side * (sz.turretW * 0.49), sz.turretH * 0.50, 0.18);
+        cheek.rotation.z = side * 0.24;
+        casemateGroup.add(cheek);
+      }
+      casemateGunZ = -sz.turretL * 0.44;
+      cupolaPos = [0.58, sz.turretH, 0.22];
+    } else if (id === 'elefant') {
+      // Towering rear-mounted Elefant boxy sloped 200mm casemate
+      const main = new THREE.Mesh(new THREE.BoxGeometry(sz.turretW, sz.turretH, sz.turretL * 0.88), turretMat);
+      main.position.y = sz.turretH * 0.5;
+      casemateGroup.add(main);
+      const frontPlate = new THREE.Mesh(new THREE.BoxGeometry(sz.turretW * 0.96, sz.turretH * 1.06, 0.34), turretMat);
+      frontPlate.position.set(0, sz.turretH * 0.50, -sz.turretL * 0.42);
+      frontPlate.rotation.x = 0.42;
+      casemateGroup.add(frontPlate);
+      for (const side of [-1, 1]) {
+        const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.16, sz.turretH * 1.02, sz.turretL * 0.82), hullMat);
+        cheek.position.set(side * (sz.turretW * 0.50), sz.turretH * 0.50, 0.02);
+        cheek.rotation.z = side * 0.18;
+        casemateGroup.add(cheek);
+      }
+      const rearDoor = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.38, 0.10, 10), steelMat);
+      rearDoor.rotation.x = Math.PI / 2;
+      rearDoor.position.set(0, sz.turretH * 0.48, sz.turretL * 0.46);
+      casemateGroup.add(rearDoor);
+      casemateGunZ = -sz.turretL * 0.46;
+      cupolaPos = [-0.58, sz.turretH, -0.45];
+    } else {
+      // Ho-Ni III heptagonal enclosed casemate on Chi-Ha chassis
+      const main = new THREE.Mesh(new THREE.CylinderGeometry(sz.turretW * 0.45, sz.turretW * 0.56, sz.turretH, 7), turretMat);
+      main.position.y = sz.turretH * 0.5;
+      main.scale.set(0.96, 1.0, sz.turretL / sz.turretW);
+      casemateGroup.add(main);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(sz.turretW * 0.84, 0.08, sz.turretL * 0.86), turretMat);
+      roof.position.set(0, sz.turretH - 0.02, 0.02);
+      casemateGroup.add(roof);
+      casemateGunZ = -sz.turretL * 0.46;
+      cupolaPos = [0.34, sz.turretH, 0.22];
+    }
+
+    // Slender whip antenna fixed to casemate roof
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.02, 1.55, 5), steelMat);
+    ant.position.set(sz.turretW * 0.36, sz.turretH + 0.72, sz.turretL * 0.28);
+    ant.rotation.x = 0.08;
+    casemateGroup.add(ant);
+
+    // Mount rotating turretGroup right at the casemate gun aperture (yaw limited by TankWorld)
+    turretGroup.position.set(0, sz.h * 0.96 + sz.turretH * 0.48, turretOffsetZ + casemateGunZ);
+    root.add(turretGroup);
+    gunPivot = new THREE.Group();
+    gunPivot.position.set(0, 0, 0);
+    turretGroup.add(gunPivot);
+
+    if (id === 'stug3g') {
+      // Cast rounded Saukopf (pig's head) mantlet
+      const sauGeo = new THREE.CylinderGeometry(0.24, 0.38, 0.58, 10);
+      sauGeo.rotateX(Math.PI / 2);
+      const sau = new THREE.Mesh(sauGeo, turretMat);
+      sau.position.z = -0.14;
+      gunPivot.add(sau);
+    } else if (id === 'su100') {
+      // Large hemispherical cast armored mantlet
+      const mant = new THREE.Mesh(new THREE.SphereGeometry(0.46, 10, 8), turretMat);
+      mant.scale.set(1.22, 0.88, 0.82);
+      mant.position.z = -0.10;
+      gunPivot.add(mant);
+    } else if (id === 'elefant') {
+      // Heavy square bolted Elefant mantlet collar
+      const mant = new THREE.Mesh(new THREE.BoxGeometry(sz.turretW * 0.46, sz.turretH * 0.52, 0.48), steelMat);
+      mant.position.z = -0.14;
+      gunPivot.add(mant);
+    } else {
+      // Angular bolted Ho-Ni III gun shield
+      const shield = new THREE.Mesh(new THREE.BoxGeometry(sz.turretW * 0.52, sz.turretH * 0.72, 0.32), steelMat);
+      shield.position.z = -0.06;
+      gunPivot.add(shield);
+    }
+  } else {
+    turretGroup.position.set(0, sz.h * 0.96, turretOffsetZ);
+    root.add(turretGroup);
 
   if (id === 'sherman') {
     // Rounded cast oval turret + rear bustle overhang
@@ -651,6 +974,19 @@ export function createTankMesh(tankType, team = 'blue') {
     const rack = new THREE.Mesh(new THREE.BoxGeometry(sz.turretW * 0.68, 0.26, 0.34), steelMat);
     rack.position.set(0, sz.turretH * 0.42, sz.turretL * 0.58);
     turretGroup.add(rack);
+  } else if (id === 'm4a1') {
+    // Compact rounded cast 75mm turret with smaller rear bustle
+    const main = new THREE.Mesh(
+      new THREE.CylinderGeometry(sz.turretW * 0.44, sz.turretW * 0.54, sz.turretH, 10),
+      turretMat
+    );
+    main.position.y = sz.turretH * 0.5;
+    main.scale.set(0.98, 1.0, sz.turretL / sz.turretW);
+    turretGroup.add(main);
+
+    const bustle = new THREE.Mesh(new THREE.BoxGeometry(sz.turretW * 0.64, sz.turretH * 0.62, 0.46), turretMat);
+    bustle.position.set(0, sz.turretH * 0.52, sz.turretL * 0.34);
+    turretGroup.add(bustle);
   } else if (id === 't34_85') {
     // Large rounded cast 85mm turret + pronounced rear bustle + twin roof vents
     const main = new THREE.Mesh(
@@ -747,6 +1083,74 @@ export function createTankMesh(tankType, team = 'blue') {
         turretGroup.add(post);
       }
     }
+  } else if (id === 'kv2') {
+    // Iconic towering KV-2 boxy "refrigerator" turret + rear door plate
+    const main = new THREE.Mesh(new THREE.BoxGeometry(sz.turretW, sz.turretH, sz.turretL), turretMat);
+    main.position.y = sz.turretH * 0.5;
+    turretGroup.add(main);
+    const door = new THREE.Mesh(new THREE.BoxGeometry(sz.turretW * 0.56, sz.turretH * 0.68, 0.10), steelMat);
+    door.position.set(0, sz.turretH * 0.46, sz.turretL * 0.51);
+    turretGroup.add(door);
+    cupolaPos = [-0.36, sz.turretH, 0.18];
+  } else if (id === 'pz2l') {
+    // Small angular chamfered Luchs recon turret with rear bulge
+    const main = new THREE.Mesh(new THREE.BoxGeometry(sz.turretW, sz.turretH, sz.turretL * 0.88), turretMat);
+    main.position.y = sz.turretH * 0.5;
+    turretGroup.add(main);
+    const bulge = new THREE.Mesh(new THREE.BoxGeometry(sz.turretW * 0.72, sz.turretH * 0.76, 0.44), turretMat);
+    bulge.position.set(0, sz.turretH * 0.50, sz.turretL * 0.46);
+    turretGroup.add(bulge);
+    cupolaPos = [-0.20, sz.turretH, 0.14];
+  } else if (id === 'matilda2') {
+    // Narrow cast cylindrical Matilda II turret + small rear bulge + twin smoke dischargers
+    const main = new THREE.Mesh(
+      new THREE.CylinderGeometry(sz.turretW * 0.46, sz.turretW * 0.54, sz.turretH, 10),
+      turretMat
+    );
+    main.position.y = sz.turretH * 0.5;
+    main.scale.set(0.95, 1.0, sz.turretL / sz.turretW);
+    turretGroup.add(main);
+    const bulge = new THREE.Mesh(new THREE.BoxGeometry(sz.turretW * 0.62, sz.turretH * 0.74, 0.52), turretMat);
+    bulge.position.set(0, sz.turretH * 0.48, sz.turretL * 0.36);
+    turretGroup.add(bulge);
+    for (const side of [-1, 1]) {
+      const smokeGeo = new THREE.CylinderGeometry(0.055, 0.06, 0.24, 6);
+      smokeGeo.rotateX(Math.PI * 0.35);
+      const sm = new THREE.Mesh(smokeGeo, steelMat);
+      sm.position.set(side * (sz.turretW * 0.48), sz.turretH * 0.72, -0.18);
+      turretGroup.add(sm);
+    }
+    cupolaPos = [-0.18, sz.turretH, 0.16];
+  } else if (id === 'chito') {
+    // Large tapered welded Type 4 Chi-To turret with extended rear bustle
+    const main = new THREE.Mesh(
+      new THREE.CylinderGeometry(sz.turretW * 0.42, sz.turretW * 0.55, sz.turretH, 6),
+      turretMat
+    );
+    main.position.y = sz.turretH * 0.5;
+    main.scale.set(0.96, 1.0, sz.turretL / sz.turretW);
+    turretGroup.add(main);
+    const bustle = new THREE.Mesh(new THREE.BoxGeometry(sz.turretW * 0.72, sz.turretH * 0.76, 0.78), turretMat);
+    bustle.position.set(0, sz.turretH * 0.50, sz.turretL * 0.38);
+    turretGroup.add(bustle);
+    cupolaPos = [0.28, sz.turretH, 0.22];
+  } else if (id === 'panther') {
+    // Tapered chamfered Panther G turret with sloped sides/front + rear escape hatch
+    const main = new THREE.Mesh(
+      new THREE.CylinderGeometry(sz.turretW * 0.42, sz.turretW * 0.56, sz.turretH, 6),
+      turretMat
+    );
+    main.position.y = sz.turretH * 0.5;
+    main.scale.set(0.95, 1.0, sz.turretL / sz.turretW);
+    turretGroup.add(main);
+    const bustle = new THREE.Mesh(new THREE.BoxGeometry(sz.turretW * 0.68, sz.turretH * 0.80, 0.78), turretMat);
+    bustle.position.set(0, sz.turretH * 0.50, sz.turretL * 0.34);
+    turretGroup.add(bustle);
+    const hatch = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.08, 8), steelMat);
+    hatch.rotation.x = Math.PI / 2;
+    hatch.position.set(0, sz.turretH * 0.48, sz.turretL * 0.50);
+    turretGroup.add(hatch);
+    cupolaPos = [-0.36, sz.turretH, 0.16];
   } else {
     const main = new THREE.Mesh(new THREE.BoxGeometry(sz.turretW, sz.turretH, sz.turretL), turretMat);
     main.position.y = sz.turretH * 0.5;
@@ -762,7 +1166,7 @@ export function createTankMesh(tankType, team = 'blue') {
   }
 
   // Gun mantlet & elevation pivot
-  const gunPivot = new THREE.Group();
+  gunPivot = new THREE.Group();
   gunPivot.position.set(0, sz.turretH * 0.48, -sz.turretL * 0.44);
   turretGroup.add(gunPivot);
 
@@ -770,43 +1174,83 @@ export function createTankMesh(tankType, team = 'blue') {
     // Full-width thick armored slab mantlet
     const slab = new THREE.Mesh(new THREE.BoxGeometry(sz.turretW * 0.88, sz.turretH * 0.56, 0.40), turretMat);
     gunPivot.add(slab);
-  } else if (id === 'sherman' || id === 't34_85') {
+  } else if (id === 'kv2') {
+    // Huge boxy bolted 152mm gun mantlet
+    const mant = new THREE.Mesh(new THREE.BoxGeometry(sz.turretW * 0.62, sz.turretH * 0.54, 0.62), turretMat);
+    mant.position.z = -0.10;
+    gunPivot.add(mant);
+  } else if (id === 'panther') {
+    // Signature Panther G curved chin mantlet (cylindrical roll + flat lower chin deflector)
+    const rollGeo = new THREE.CylinderGeometry(sz.turretH * 0.32, sz.turretH * 0.32, sz.turretW * 0.82, 10);
+    rollGeo.rotateZ(Math.PI / 2);
+    const roll = new THREE.Mesh(rollGeo, turretMat);
+    roll.position.z = -0.06;
+    gunPivot.add(roll);
+    const chin = new THREE.Mesh(new THREE.BoxGeometry(sz.turretW * 0.78, sz.turretH * 0.24, 0.34), turretMat);
+    chin.position.set(0, -sz.turretH * 0.22, -0.14);
+    chin.rotation.x = 0.28;
+    gunPivot.add(chin);
+  } else if (id === 'sherman' || id === 'm4a1' || id === 't34_85' || id === 'matilda2') {
     const shieldGeo = new THREE.CylinderGeometry(sz.turretH * 0.28, sz.turretH * 0.28, sz.turretW * 0.56, 9);
     shieldGeo.rotateZ(Math.PI / 2);
     gunPivot.add(new THREE.Mesh(shieldGeo, steelMat));
   } else {
     gunPivot.add(new THREE.Mesh(new THREE.BoxGeometry(sz.turretW * 0.54, sz.turretH * 0.46, 0.44), steelMat));
   }
+  }
 
   // Coaxial MG stub barrel beside main gun
-  const coaxGeo = new THREE.CylinderGeometry(0.022, 0.026, 0.58, 6);
-  coaxGeo.rotateX(Math.PI / 2);
-  const coax = new THREE.Mesh(coaxGeo, steelMat);
-  coax.position.set(0.28, 0.02, -0.32);
-  gunPivot.add(coax);
+  if (!isCasemate && (spec.coaxRpm || 0) > 0) {
+    const coaxGeo = new THREE.CylinderGeometry(0.022, 0.026, 0.58, 6);
+    coaxGeo.rotateX(Math.PI / 2);
+    const coax = new THREE.Mesh(coaxGeo, steelMat);
+    coax.position.set(0.28, 0.02, -0.32);
+    gunPivot.add(coax);
+  }
 
   // Recoil group containing barrel + muzzle brake + muzzle flash
   const barrelGroup = new THREE.Group();
   gunPivot.add(barrelGroup);
 
-  const barrelRadius = id === 'tiger1' ? 0.115 : id === 't34_85' ? 0.105 : id === 'chiha_kai' ? 0.068 : 0.088;
+  const barrelRadiusMap = {
+    kv2: 0.165,
+    tiger1: 0.115,
+    elefant: 0.118,
+    panther: 0.092,
+    su100: 0.118,
+    t34_85: 0.105,
+    chiha_kai: 0.068,
+    matilda2: 0.056,
+    pz2l: 0.042,
+  };
+  const barrelRadius = barrelRadiusMap[id] || 0.088;
   const barrelGeo = new THREE.CylinderGeometry(barrelRadius * 0.82, barrelRadius, sz.barrelL, 9);
   barrelGeo.rotateX(Math.PI / 2);
   const barrel = new THREE.Mesh(barrelGeo, turretMat);
   barrel.position.set(0, 0, -sz.barrelL * 0.5 - 0.1);
   barrelGroup.add(barrel);
 
+  // KV-2 recoil recuperator tube under the fat 152mm howitzer
+  if (id === 'kv2') {
+    const recupGeo = new THREE.CylinderGeometry(0.095, 0.095, sz.barrelL * 0.56, 8);
+    recupGeo.rotateX(Math.PI / 2);
+    const recup = new THREE.Mesh(recupGeo, steelMat);
+    recup.position.set(0, -0.22, -sz.barrelL * 0.30);
+    barrelGroup.add(recup);
+  }
+
   // Barrel base sleeve / collar
-  const sleeveGeo = new THREE.CylinderGeometry(barrelRadius * 1.45, barrelRadius * 1.55, 0.55, 8);
+  const sleeveLen = Math.min(0.55, sz.barrelL * 0.40);
+  const sleeveGeo = new THREE.CylinderGeometry(barrelRadius * 1.45, barrelRadius * 1.55, sleeveLen, 8);
   sleeveGeo.rotateX(Math.PI / 2);
   const sleeve = new THREE.Mesh(sleeveGeo, steelMat);
-  sleeve.position.set(0, 0, -0.35);
+  sleeve.position.set(0, 0, -(sleeveLen * 0.5 + 0.08));
   barrelGroup.add(sleeve);
 
-  // Muzzle brake for Tiger I / Pz.IV H / Sherman
-  if (id === 'tiger1' || id === 'pz4h' || id === 'sherman') {
-    const brakeR = id === 'tiger1' ? barrelRadius * 1.85 : barrelRadius * 1.58;
-    const brakeLen = id === 'tiger1' ? 0.46 : 0.36;
+  // Muzzle brake / flash hider
+  if (id === 'tiger1' || id === 'elefant' || id === 'panther' || id === 'pz4h' || id === 'sherman' || id === 'stug3g') {
+    const brakeR = (id === 'tiger1' || id === 'elefant') ? barrelRadius * 1.85 : barrelRadius * 1.58;
+    const brakeLen = (id === 'tiger1' || id === 'elefant') ? 0.46 : 0.36;
     const brakeGeo = new THREE.CylinderGeometry(brakeR, brakeR * 0.94, brakeLen, 8);
     brakeGeo.rotateX(Math.PI / 2);
     const brake = new THREE.Mesh(brakeGeo, steelMat);
@@ -817,6 +1261,13 @@ export function createTankMesh(tankType, team = 'blue') {
     const baffle = new THREE.Mesh(new THREE.BoxGeometry(brakeR * 2.15, brakeR * 0.58, brakeLen * 0.42), rubberMat);
     baffle.position.set(0, 0, -sz.barrelL - 0.04);
     barrelGroup.add(baffle);
+  } else if (id === 'pz2l') {
+    // Slender conical flash hider on 20mm KwK 38
+    const fhGeo = new THREE.CylinderGeometry(barrelRadius * 1.65, barrelRadius * 0.95, 0.18, 7);
+    fhGeo.rotateX(Math.PI / 2);
+    const fh = new THREE.Mesh(fhGeo, steelMat);
+    fh.position.set(0, 0, -sz.barrelL - 0.03);
+    barrelGroup.add(fh);
   }
 
   // Muzzle flash effect group (briefly shown on shot event)
@@ -826,8 +1277,8 @@ export function createTankMesh(tankType, team = 'blue') {
 
   // ===== Commander cupola, hinged hatch lid & visible commander figure =====
   const cupolaGroup = new THREE.Group();
-  cupolaGroup.position.set(id === 'chiha_kai' ? 0.25 : -0.32, sz.turretH, 0.20);
-  turretGroup.add(cupolaGroup);
+  cupolaGroup.position.set(cupolaPos[0], cupolaPos[1], cupolaPos[2]);
+  cupolaParent.add(cupolaGroup);
 
   const cupolaR = id === 'tiger1' || id === 'pz4h' ? 0.34 : 0.31;
   const cupolaH = id === 'tiger1' || id === 'pz4h' ? 0.28 : 0.22;

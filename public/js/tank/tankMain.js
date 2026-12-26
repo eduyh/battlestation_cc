@@ -14,6 +14,7 @@ const presetKey = params.get('preset') || 'casual';
 const presetBase = TANK_RULE_PRESETS[presetKey] || TANK_RULE_PRESETS.casual;
 const rules = normalizeTankRules({
   gameMode: params.get('mode') || presetBase.gameMode,
+  mapId: params.get('map') || presetBase.mapId,
   showPenMarker: params.has('pen') ? params.get('pen') !== '0' : presetBase.showPenMarker,
   allowExternalView: params.has('ext') ? params.get('ext') !== '0' : presetBase.allowExternalView,
   alwaysSpotEnemies: params.has('spot') ? params.get('spot') !== '0' : presetBase.alwaysSpotEnemies,
@@ -241,7 +242,8 @@ function updateTouchUi(self, effectiveView, zoomActive, currentScopeMag) {
   ttScope?.classList.toggle('is-active', Boolean(zoomActive || touchZoom));
 
   const isAp = self.ammoType === 'ap';
-  setTextCached('ammoLabel', ttAmmo, isAp ? `AP ${self.ammoAp}` : `HE ${self.ammoHe}`);
+  const clipTxt = (self.clipSize || 1) > 1 ? ` [${self.clipLeft ?? 0}/${self.clipSize}]` : '';
+  setTextCached('ammoLabel', ttAmmo, (isAp ? `AP ${self.ammoAp}` : `HE ${self.ammoHe}`) + clipTxt);
   if (ttAmmo) {
     ttAmmo.classList.toggle('is-amber', isAp);
     ttAmmo.classList.toggle('is-orange', !isAp);
@@ -650,6 +652,8 @@ bindTap(document.getElementById('tank-touch-menu'), () => togglePause());
 let prevWatchedId = null;
 let prevTurretYaw = null;
 let prevShifting = false;
+let prevReloadTimer = 0;
+let prevReloadMax = 0;
 let desiredAimYaw = null;
 let desiredAimPitch = 0;
 let wasSelfAlive = false;
@@ -688,11 +692,12 @@ function handleEvents(events) {
       renderer.triggerMuzzleFlash(evt.tankId);
       if (evt.pos) renderer.spawnMuzzleSmoke(evt.pos, evt.dir);
       if (evt.tankId === watchedTankId) {
-        audio.playCannon(evt.ammoType, 1.0);
-        renderer.triggerShake(lastZoomActive ? 0.14 : 0.38);
+        const isAuto = Boolean(evt.isAutocannon);
+        audio.playCannon(evt.ammoType, 1.0, isAuto);
+        renderer.triggerShake(isAuto ? 0.08 : (lastZoomActive ? 0.14 : 0.38));
       } else if (evt.pos) {
         const scale = computeEventDistScale(evt.pos);
-        if (scale > 0.16) audio.playCannon(evt.ammoType, scale * 0.65);
+        if (scale > 0.16) audio.playCannon(evt.ammoType, scale * 0.65, Boolean(evt.isAutocannon));
       }
     } else if (evt.type === 'groundHit') {
       if (evt.pos) {
@@ -700,6 +705,21 @@ function handleEvents(events) {
         renderer.spawnGroundImpact(evt.pos, isHe);
         const scale = computeEventDistScale(evt.pos);
         if (scale > 0.14) audio.playGroundImpact(isHe, scale * 0.85);
+      }
+    } else if (evt.type === 'buildingDamage') {
+      if (evt.pos) {
+        renderer.spawnBuildingFx(evt.pos, evt.w, evt.d, evt.h, evt.kind, false);
+        const scale = computeEventDistScale(evt.pos);
+        if (scale > 0.14) audio.playBuildingHit(scale);
+        if (evt.transitioned && scale > 0.25) renderer.triggerShake(0.24 * scale);
+      }
+    } else if (evt.type === 'buildingCollapse') {
+      if (evt.pos) {
+        const isLarge = evt.kind === 'house' || evt.kind === 'ruin' || evt.kind === 'church' || evt.kind === 'tower';
+        renderer.spawnBuildingFx(evt.pos, evt.w, evt.d, evt.h, evt.kind, true);
+        const scale = computeEventDistScale(evt.pos);
+        if (scale > 0.12) audio.playBuildingCollapse(scale, isLarge);
+        if (scale > 0.2) renderer.triggerShake((isLarge ? 0.42 : 0.22) * scale);
       }
     // 同軸機銃は効果がなかったため廃止（歩兵戦流用向けに保持）
     // } else if (evt.type === 'mgShot' && evt.tankId === watchedTankId) {
@@ -736,7 +756,7 @@ function handleEvents(events) {
       if (evt.pos) renderer.spawnPenetrationSparks(evt.pos);
     } else if (evt.type === 'trackBroken' && evt.tankId === watchedTankId) {
       audio.playTrackBreak();
-      showToast('履帯破損！10秒で自動修復', '#ff8e82', 2.4);
+      showToast('履帯破損！15秒で自動修復', '#ff8e82', 2.4);
     } else if (evt.type === 'moduleDamaged' && evt.tankId === watchedTankId) {
       showToast(evt.module === 'turret' ? '砲塔リング損傷！帰還修理が必要' : 'エンジン損傷！帰還修理が必要', '#ff8e82', 2.8);
     } else if (evt.type === 'commanderInjured' && evt.tankId === watchedTankId) {
@@ -835,9 +855,10 @@ function computePenPreview(snapshot, self) {
         bestTarget = t;
       }
     }
-    if (bestHit && bestTarget && !raycastTankCover(p0, bestHit.impactPos)) {
+    const mapId = snapshot.mapId || rules.mapId;
+    if (bestHit && bestTarget && !raycastTankCover(p0, bestHit.impactPos, snapshot.buildingStates, mapId)) {
       const tp = { x: bestTarget.pos[0], y: bestTarget.pos[1] + 2.2, z: bestTarget.pos[2] };
-      if (!hasTankLineOfSight(vp, bestHit.impactPos, smokeClouds) && !hasTankLineOfSight(vp, tp, smokeClouds)) {
+      if (!hasTankLineOfSight(vp, bestHit.impactPos, smokeClouds, snapshot.buildingStates, mapId) && !hasTankLineOfSight(vp, tp, smokeClouds, snapshot.buildingStates, mapId)) {
         return null;
       }
       const distM = Math.hypot(bestHit.impactPos.x - originX, bestHit.impactPos.z - originZ);
@@ -853,7 +874,7 @@ function computePenPreview(snapshot, self) {
       });
       return { ...evalRes, target: bestTarget };
     }
-    if (py < getTankTerrainHeight(px, pz) || raycastTankCover(p0, p1)) {
+    if (py < getTankTerrainHeight(px, pz, mapId) || raycastTankCover(p0, p1, snapshot.buildingStates, mapId)) {
       return null;
     }
   }
@@ -877,7 +898,7 @@ function computeTargetInfo(snapshot, self, penPreview, renderer, viewW, viewH) {
       const sp = renderer.projectToScreen([t.pos[0], t.pos[1] + 2.2, t.pos[2]]);
       if (!sp?.inFront || sp.x < 0 || sp.x > viewW || sp.y < 0 || sp.y > viewH) continue;
       const tp = { x: t.pos[0], y: t.pos[1] + 2.2, z: t.pos[2] };
-      if (!hasTankLineOfSight(vp, tp, clouds)) continue;
+      if (!hasTankLineOfSight(vp, tp, clouds, snapshot.buildingStates, snapshot.mapId || rules.mapId)) continue;
     }
 
     const distM = isAimed && penPreview?.distM != null
@@ -892,6 +913,84 @@ function computeTargetInfo(snapshot, self, penPreview, renderer, viewW, viewH) {
     contacts: visible.slice(0, 3),
     marker: penPreview?.marker || null,
   };
+}
+
+function computeRangefinder(snapshot, self, opts = {}) {
+  if (!snapshot || !self?.alive) return null;
+  const {
+    viewMode = 'external',
+    desiredAimYaw,
+    desiredAimPitch,
+    commanderLookYaw,
+    commanderLookPitch,
+    isAiWatch = false,
+  } = opts;
+  const spec = getTankSpec(self.tankType);
+  const sz = spec.size;
+  const mapId = snapshot.mapId || rules.mapId;
+  const turretBaseY = self.pos[1] + sz.h * 0.96;
+
+  let yaw;
+  let pitch;
+  let originY;
+  if (viewMode === 'commander') {
+    yaw = isAiWatch ? self.turretYaw : (commanderLookYaw ?? desiredAimYaw ?? self.turretYaw);
+    pitch = isAiWatch ? self.gunPitch : (commanderLookPitch ?? desiredAimPitch ?? self.gunPitch);
+    const open = Boolean(self.hatchOpen && !self.commanderInjured);
+    originY = turretBaseY + sz.turretH + (open ? 1.05 : 0.55);
+  } else {
+    yaw = isAiWatch ? self.turretYaw : (desiredAimYaw ?? self.turretYaw);
+    pitch = isAiWatch ? self.gunPitch : (desiredAimPitch ?? self.gunPitch);
+    originY = turretBaseY + sz.turretH * 0.56;
+  }
+
+  const dir = getGunDir(yaw, pitch);
+  const p0 = {
+    x: self.pos[0] + dir.x * 1.2,
+    y: originY + dir.y * 1.2,
+    z: self.pos[2] + dir.z * 1.2,
+  };
+  const maxDist = 1000;
+  const p1 = {
+    x: p0.x + dir.x * maxDist,
+    y: p0.y + dir.y * maxDist,
+    z: p0.z + dir.z * maxDist,
+  };
+
+  let bestT = Infinity;
+  let hitKind = null;
+  for (const t of snapshot.tanks || []) {
+    if (t.id === self.id || !t.alive) continue;
+    const h = raycastTankHit(p0, p1, t);
+    if (h && h.t < bestT) {
+      bestT = h.t;
+      hitKind = 'tank';
+    }
+  }
+
+  const cover = raycastTankCover(p0, p1, snapshot.buildingStates, mapId);
+  if (cover && cover.t < bestT) {
+    let ct = cover.t;
+    if (cover.kind === 'terrain') {
+      let lo = Math.max(0, ct - 1 / 48);
+      let hi = ct;
+      for (let i = 0; i < 6; i++) {
+        const mid = (lo + hi) * 0.5;
+        const mx = p0.x + (p1.x - p0.x) * mid;
+        const my = p0.y + (p1.y - p0.y) * mid;
+        const mz = p0.z + (p1.z - p0.z) * mid;
+        if (my < getTankTerrainHeight(mx, mz, mapId) + 0.15) hi = mid;
+        else lo = mid;
+      }
+      ct = hi;
+    }
+    if (ct < bestT) {
+      bestT = ct;
+      hitKind = cover.kind;
+    }
+  }
+
+  return bestT < Infinity ? { distM: Math.max(1, Math.round(bestT * maxDist)), kind: hitKind } : null;
 }
 
 function renderResult(match) {
@@ -971,6 +1070,8 @@ window.addEventListener('resize', resize);
 resize();
 
 let lastMs = performance.now();
+let lastRenderMs = 0;
+let renderDtAcc = 0;
 function frame(now) {
   const dt = Math.min(0.05, (now - lastMs) / 1000);
   lastMs = now;
@@ -1063,6 +1164,11 @@ function frame(now) {
     } else if (!pauseOpen) {
       desiredAimYaw = wrapAngle(desiredAimYaw - yawStep);
       desiredAimPitch = Math.max(-0.36, Math.min(0.52, desiredAimPitch + pitchStep));
+      if (effectiveView === 'gunner' && selfSpec?.casemateYawLimitDeg > 0) {
+        const lim = (selfSpec.casemateYawLimitDeg * Math.PI) / 180;
+        const rel = wrapAngle(desiredAimYaw - self.hullYaw);
+        if (Math.abs(rel) > lim) desiredAimYaw = wrapAngle(self.hullYaw + Math.sign(rel) * lim);
+      }
     }
     wasSelfAlive = Boolean(self.alive);
   }
@@ -1141,6 +1247,19 @@ function frame(now) {
     else finishElapsed += dt;
   }
 
+  // Option B: Uniform 30fps render cap when >= 10 tanks (sim/inputs remain 60Hz!)
+  renderDtAcc += dt;
+  const tankCount = latestSnap?.tanks?.length || 0;
+  const cap30 = tankCount >= 10;
+  if (cap30 && lastRenderMs > 0 && (now - lastRenderMs) < 32.5) {
+    renderResult(matchEnded && finishElapsed >= 1.8 ? latestSnap.match : null);
+    requestAnimationFrame(frame);
+    return;
+  }
+  const renderDt = Math.min(0.08, renderDtAcc);
+  renderDtAcc = 0;
+  lastRenderMs = now;
+
   const rendered = renderer.render(latestSnap, {
     playerId: watchedTankId,
     viewMode: effectiveView,
@@ -1151,7 +1270,7 @@ function frame(now) {
     commanderLookYaw,
     commanderLookPitch,
     cinematicOrbit: finishElapsed,
-  }, dt);
+  }, renderDt);
 
   if (self) {
     const spec = getTankSpec(self.tankType);
@@ -1160,11 +1279,19 @@ function frame(now) {
       prevWatchedId = self.id;
       prevTurretYaw = self.turretYaw;
       prevShifting = Boolean(self.shifting);
+      prevReloadTimer = self.reloadTimer || 0;
+      prevReloadMax = self.reloadMax || 0;
     }
     const turretYawSpeed = prevTurretYaw == null ? 0 : Math.abs(wrapAngle(self.turretYaw - prevTurretYaw)) / Math.max(0.008, dt);
     const turretMoving = self.alive && turretYawSpeed > 0.07;
     if (self.alive && self.shifting && !prevShifting) {
       audio.playShift();
+    }
+    if (!self.alive) {
+      prevReloadTimer = self.reloadTimer || 0;
+      prevReloadMax = self.reloadMax || 0;
+    } else if (prevReloadTimer > 0 && (self.reloadTimer || 0) <= 0 && prevReloadMax > 0.5) {
+      audio.playReloadReady();
     }
     const throttleLoad = Math.min(1, Math.abs(driveOut.throttle) + Math.abs(driveOut.steer) * 0.35 + Math.abs(self.gearNotch || 0) * 0.25);
     audio.updateMotion({
@@ -1178,9 +1305,30 @@ function frame(now) {
     });
     prevTurretYaw = self.turretYaw;
     prevShifting = Boolean(self.shifting);
+    prevReloadTimer = self.reloadTimer || 0;
+    prevReloadMax = self.reloadMax || 0;
     const disp = (gunnerOpticsActive ? 0.0022 : 0.011) + speedRatio * 0.028 * (1 - spec.stabilizer);
     const penPreview = computePenPreview(latestSnap, self);
     const targetInfo = computeTargetInfo(latestSnap, self, penPreview, renderer, hud.width, hud.height);
+    const rangefinder = computeRangefinder(latestSnap, self, {
+      viewMode: effectiveView,
+      desiredAimYaw,
+      desiredAimPitch,
+      commanderLookYaw,
+      commanderLookPitch,
+      isAiWatch,
+    });
+    let topLeftOffsetY = 14;
+    if (isTouch) {
+      topLeftOffsetY = 0;
+    } else {
+      if (showDebugBar && tankDebugBar) {
+        topLeftOffsetY = Math.max(topLeftOffsetY, Math.ceil(tankDebugBar.getBoundingClientRect().bottom) + 8);
+      }
+      if (isAiWatch && tankAiBar) {
+        topLeftOffsetY = Math.max(topLeftOffsetY, Math.ceil(tankAiBar.getBoundingClientRect().bottom) + 8);
+      }
+    }
     hud.draw({
       snapshot: latestSnap,
       self,
@@ -1195,11 +1343,13 @@ function frame(now) {
       dispersionRad: disp,
       penPreview,
       targetInfo,
+      rangefinder,
       lastHit: lastHitFeedback,
       hitMarker,
       damageIndicators,
       killFeed,
       isTouch,
+      topLeftOffsetY,
       toast,
       injuryFlash,
       finishOverlay: matchEnded ? { progress: Math.min(1, finishElapsed / 1.8) } : null,

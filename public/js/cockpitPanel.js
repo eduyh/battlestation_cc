@@ -769,20 +769,6 @@ function renderPanelCanvas(ctx, state, theme = COCKPIT_THEMES.mustang, aircraftT
     ctx.moveTo(24, 280);
     ctx.lineTo(1000, 280);
     ctx.stroke();
-
-    // Small IJN aluminum placard tags on lower shoulders
-    ctx.fillStyle = '#252c26';
-    ctx.strokeStyle = '#535e54';
-    ctx.lineWidth = 1.5;
-    ctx.fillRect(36, 232, 118, 26);
-    ctx.strokeRect(36, 232, 118, 26);
-    ctx.fillRect(870, 232, 118, 26);
-    ctx.strokeRect(870, 232, 118, 26);
-    ctx.fillStyle = '#e6dec2';
-    ctx.font = 'bold 12px monospace';
-    ctx.textAlign = 'center';
-    ctx.fillText('零式艦戦 計器板', 95, 249);
-    ctx.fillText('発動機 空冷', 929, 249);
     ctx.restore();
 
     // Upper central arch: ASI, AI (king), ALT

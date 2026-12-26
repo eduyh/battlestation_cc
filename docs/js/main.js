@@ -1822,7 +1822,7 @@ function handleEvents(events) {
       }
     } else if (evt.type === 'balloonPop') {
       if (evt.pos) renderer.spawnBalloonPop(evt.pos, evt.team);
-      audioList[0]?.playHit(true);
+      audioList[0]?.playSignal('chime');
       if (evt.playerId === primaryPlayerPane.slotId) {
         if (evt.popped != null) {
           const text = evt.remaining === 0
@@ -1856,7 +1856,7 @@ function handleEvents(events) {
         ? { text: `${evt.label || 'B-29'} 撃墜！ 残り ${rem}機（HP・弾+50%補給）`, color: '#ffd24d', timer: 2.8 }
         : { text: 'B-29 編隊全滅！ MISSION CLEAR!', color: '#ffd24d', timer: 3.0 };
     } else if (evt.type === 'kingChanged') {
-      audioList[0]?.playHit(true);
+      audioList[0]?.playSignal('chime');
       if (evt.kingId == null) {
         modeToast = { text: '👑 ACE 空位（次の撃墜で獲得！）', color: '#ffd24d', timer: 2.2 };
       } else if (evt.kingId === primaryPlayerPane.slotId) {
@@ -1865,11 +1865,11 @@ function handleEvents(events) {
         modeToast = { text: `👑 NEW ACE: ${evt.kingName || ''}`, color: '#ffe082', timer: 2.2 };
       }
     } else if (evt.type === 'takeoffGo') {
-      audioList[0]?.playHit(true);
+      audioList[0]?.playSignal('takeoff');
     } else if (evt.type === 'goFight') {
-      audioList[0]?.playHit(true);
+      audioList[0]?.playSignal('fight');
     } else if (evt.type === 'landingGrade') {
-      audioList[0]?.playHit(true);
+      audioList[0]?.playSignal('chime');
       if (evt.playerId === primaryPlayerPane.slotId) {
         modeToast = { text: `着陸評価 ${evt.grade}  +${evt.points}pt (${evt.baseName})`, color: '#4dff91', timer: 3.0 };
       }
@@ -1971,6 +1971,7 @@ function connect() {
       startMode = quickLaunch.startParam;
       serverRules = { ...quickLaunch.rules };
     }
+    const preserveController = Boolean(quickLaunch && Array.isArray(quickLaunch.customSlots));
     if (isSpectatorApp) {
       ws.send(JSON.stringify({ type: 'hello', role: 'spectator', name: pilotName || 'Spectator' }));
     } else if (isSplit) {
@@ -1980,9 +1981,16 @@ function connect() {
         slotIds: playerPanes.map((p) => p.slotId),
         spectatorPanes: spectatorPanes.length,
         name: pilotName || 'Split Host',
+        preserveController,
       }));
     } else {
-      ws.send(JSON.stringify({ type: 'hello', role: 'player', slotId: primaryPlayerPane.slotId, name: pilotName }));
+      ws.send(JSON.stringify({
+        type: 'hello',
+        role: 'player',
+        slotId: primaryPlayerPane.slotId,
+        name: pilotName,
+        preserveController,
+      }));
       if (params.get('demo') === '1') {
         ws.send(JSON.stringify({ type: 'setDemo', enabled: true }));
       }
@@ -2112,7 +2120,7 @@ function frame(now) {
   const curHoldSec = latestSnapshot?.startSeq?.holdSec || 0;
   const curTick = curHoldSec > 0 && curHoldSec <= 3.0 ? Math.ceil(curHoldSec) : 0;
   if (curTick > 0 && curTick !== lastCountdownTick) {
-    audioList[0]?.playHit(false);
+    audioList[0]?.playSignal('tick');
   }
   lastCountdownTick = curTick;
   for (const pane of panes) {

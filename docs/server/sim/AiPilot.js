@@ -255,6 +255,7 @@ export function computeAiInput(ac, enemyArg, world, dt = 1 / 60) {
     if ((world.startHoldTimer || 0) > 0) {
       ac.aiTakeoffHeading = -euler.yaw;
       ac.aiTakeoffOrigin = { x: ac.pos.x, y: ac.pos.y, z: ac.pos.z };
+      ac.aiTakeoffWaitSec = 0;
       input.throttleTarget = 0.45;
       input.brake = true;
       input.roll = 0;
@@ -267,20 +268,35 @@ export function computeAiInput(ac, enemyArg, world, dt = 1 / 60) {
     if (ac.aiTakeoffHeading == null || !ac.aiTakeoffOrigin) {
       ac.aiTakeoffHeading = -euler.yaw;
       ac.aiTakeoffOrigin = { x: ac.pos.x, y: ac.pos.y, z: ac.pos.z };
+      ac.aiTakeoffWaitSec = 0;
     }
 
-    // Yield briefly if any aircraft is rolling directly ahead in the same lateral column
+    // Yield briefly if another aircraft is ahead in the same column, with bounded wait
+    // so an idle/stationary aircraft (e.g. human player at row 0) never deadlocks the AI behind it
     const myFwd = Quat.rotateVec({ x: 0, y: 0, z: -1 }, ac.quat);
     const myRight = Quat.rotateVec({ x: 1, y: 0, z: 0 }, ac.quat);
     let waitAhead = false;
-    for (const mate of world.aircraft) {
-      if (!mate.alive || mate.id === ac.id || !mate.onGround) continue;
-      const toMate = Vec3.sub(mate.pos, ac.pos);
-      const dist = Vec3.length(toMate);
-      const latDist = Math.abs(Vec3.dot(toMate, myRight));
-      if (dist > 1 && dist < 52 && latDist < 11 && Vec3.dot(toMate, myFwd) > 5) {
+    if (ac.airspeed < 4.0) {
+      const waited = ac.aiTakeoffWaitSec || 0;
+      let blockedByRolling = false;
+      let blockedByStationary = false;
+      for (const mate of world.aircraft) {
+        if (!mate.alive || mate.id === ac.id || !mate.onGround) continue;
+        const toMate = Vec3.sub(mate.pos, ac.pos);
+        const dist = Vec3.length(toMate);
+        const latDist = Math.abs(Vec3.dot(toMate, myRight));
+        if (dist > 1 && dist < 52 && latDist < 11 && Vec3.dot(toMate, myFwd) > 5) {
+          if (mate.airspeed >= 2.5) blockedByRolling = true;
+          else blockedByStationary = true;
+        }
+      }
+      if (blockedByRolling && waited < 5.0) {
         waitAhead = true;
-        break;
+      } else if (blockedByStationary && waited < 1.0) {
+        waitAhead = true;
+      }
+      if (waitAhead) {
+        ac.aiTakeoffWaitSec = waited + dt;
       }
     }
 
@@ -310,6 +326,7 @@ export function computeAiInput(ac, enemyArg, world, dt = 1 / 60) {
   }
   ac.aiTakeoffHeading = null;
   ac.aiTakeoffOrigin = null;
+  ac.aiTakeoffWaitSec = 0;
 
   // Right after takeoff, retract gear (for landplanes) while climbing straight to safe altitude
   if (!spec.isSeaplane && ac.agl < 160 && ac.gearTarget > 0.5) {

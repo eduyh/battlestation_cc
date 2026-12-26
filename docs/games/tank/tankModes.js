@@ -1,9 +1,10 @@
 // Shared game modes and rule presets for BATTLE STATION : TANK
+import { normalizeTankMapId } from './tankTerrain.js';
 
 export const TANK_GAME_MODES = {
   team_battle: {
     id: 'team_battle',
-    name: 'チーム戦（4vs4）',
+    name: 'チーム戦',
     shortName: 'TEAM BATTLE',
     isTeamMode: true,
     hasCapZones: false,
@@ -15,7 +16,7 @@ export const TANK_GAME_MODES = {
     shortName: 'CONQUEST',
     isTeamMode: true,
     hasCapZones: true,
-    description: '北丘陵（A）・廃墟村（B）・南の森（C）の占領数でスコアを加算し、目標点到達で勝利。',
+    description: '拠点 A・B・C の占領数でスコアを加算し、目標点到達で勝利。',
   },
   deathmatch: {
     id: 'deathmatch',
@@ -23,7 +24,7 @@ export const TANK_GAME_MODES = {
     shortName: 'DEATHMATCH',
     isTeamMode: false,
     hasCapZones: false,
-    description: '自分以外は全員敵（最大8両）。撃破数で個人順位を決定。',
+    description: '自分以外は全員敵（最大20両）。撃破数で個人順位を決定。',
   },
 };
 
@@ -48,6 +49,7 @@ export const TANK_RULE_PRESETS = Object.freeze({
     killLimit: 12,
     conquestTarget: 400,
     gameMode: 'conquest',
+    mapId: 'eastern_front',
   }),
   casual: Object.freeze({
     showPenMarker: true,
@@ -59,6 +61,7 @@ export const TANK_RULE_PRESETS = Object.freeze({
     killLimit: 12,
     conquestTarget: 400,
     gameMode: 'conquest',
+    mapId: 'eastern_front',
   }),
   standard: Object.freeze({
     showPenMarker: true,
@@ -70,6 +73,7 @@ export const TANK_RULE_PRESETS = Object.freeze({
     killLimit: 12,
     conquestTarget: 500,
     gameMode: 'conquest',
+    mapId: 'eastern_front',
   }),
   sim: Object.freeze({
     showPenMarker: false,
@@ -81,6 +85,7 @@ export const TANK_RULE_PRESETS = Object.freeze({
     killLimit: 12,
     conquestTarget: 500,
     gameMode: 'conquest',
+    mapId: 'eastern_front',
   }),
 });
 
@@ -100,5 +105,6 @@ export function normalizeTankRules(raw = {}, presetKey = 'casual') {
     killLimit: Number.isInteger(parsedKills) && parsedKills >= 0 && parsedKills <= 99 ? parsedKills : base.killLimit,
     conquestTarget: Number.isInteger(parsedCap) && parsedCap >= 50 && parsedCap <= 2000 ? parsedCap : base.conquestTarget,
     gameMode: normalizeTankMode(src.gameMode || base.gameMode),
+    mapId: normalizeTankMapId(src.mapId || base.mapId),
   };
 }

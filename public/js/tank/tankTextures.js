@@ -37,21 +37,25 @@ function finalizeTexture(canvas, { repeatX = 1, repeatY = 1, isColor = true, wra
 }
 
 function buildGroundDetailTexture() {
-  const size = 256;
+  const size = 512;
   const c = makeCanvas(size, size);
   const ctx = c.getContext('2d');
-  // Bright neutral base so terrain vertex colors control overall hue cleanly
-  ctx.fillStyle = '#e8e8e4';
+  // Bright neutral base so terrain vertex colors control overall biome hue cleanly
+  ctx.fillStyle = '#e6e6e0';
   ctx.fillRect(0, 0, size, size);
 
-  // Broad soft soil/grass patches
-  for (let i = 0; i < 65; i++) {
+  // Broad multi-scale soil / grass / dry-earth blotches (seamless toroidal wrap)
+  for (let i = 0; i < 120; i++) {
     const x = hash2(i, 1) * size;
     const y = hash2(i, 2) * size;
-    const r = 10 + hash2(i, 3) * 28;
-    const dark = hash2(i, 4) < 0.52;
-    const alpha = 0.05 + hash2(i, 5) * 0.08;
-    ctx.fillStyle = dark ? `rgba(55,62,40,${alpha})` : `rgba(255,252,235,${alpha})`;
+    const r = 16 + hash2(i, 3) * 48;
+    const roll = hash2(i, 4);
+    const alpha = 0.05 + hash2(i, 5) * 0.09;
+    ctx.fillStyle = roll < 0.42
+      ? `rgba(54,60,36,${alpha})`
+      : roll < 0.72
+        ? `rgba(116,96,62,${alpha * 0.85})`
+        : `rgba(255,250,224,${alpha})`;
     for (const ox of [-size, 0, size]) {
       for (const oy of [-size, 0, size]) {
         ctx.beginPath();
@@ -61,17 +65,161 @@ function buildGroundDetailTexture() {
     }
   }
 
-  // Fine blade & grit speckles
-  for (let i = 0; i < 1600; i++) {
+  // Subtle organic furrow/track streaks
+  for (let i = 0; i < 38; i++) {
+    const y = hash2(i, 7) * size;
+    const h = 3 + hash2(i, 8) * 7;
+    ctx.fillStyle = `rgba(68,62,42,${0.03 + hash2(i, 9) * 0.04})`;
+    ctx.fillRect(0, y, size, h);
+  }
+
+  // Fine grass tufts, grit & pebbles
+  for (let i = 0; i < 3600; i++) {
     const x = Math.floor(hash2(i, 11) * size);
     const y = Math.floor(hash2(i, 12) * size);
-    const sz = hash2(i, 13) < 0.8 ? 1 : 2;
-    const v = 165 + Math.floor(hash2(i, 14) * 85);
-    const a = 0.14 + hash2(i, 15) * 0.16;
-    ctx.fillStyle = `rgba(${v},${clampByte(v + 4)},${clampByte(v - 8)},${a})`;
+    const sz = hash2(i, 13) < 0.76 ? 1 : (hash2(i, 16) < 0.8 ? 2 : 3);
+    const v = 148 + Math.floor(hash2(i, 14) * 98);
+    const a = 0.14 + hash2(i, 15) * 0.18;
+    ctx.fillStyle = `rgba(${v},${clampByte(v + 4)},${clampByte(v - 10)},${a})`;
     ctx.fillRect(x, y, sz, sz);
   }
-  return finalizeTexture(c, { repeatX: 96, repeatY: 96, isColor: true });
+  return finalizeTexture(c, { repeatX: 54, repeatY: 54, isColor: true });
+}
+
+function buildGroundBumpTexture() {
+  const size = 512;
+  const c = makeCanvas(size, size);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 160; i++) {
+    const x = hash2(i, 61) * size;
+    const y = hash2(i, 62) * size;
+    const r = 10 + hash2(i, 63) * 32;
+    const bright = hash2(i, 64) < 0.5;
+    ctx.fillStyle = bright ? 'rgba(220,220,220,0.16)' : 'rgba(38,38,38,0.16)';
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        ctx.beginPath();
+        ctx.arc(x + ox, y + oy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  for (let i = 0; i < 2800; i++) {
+    const x = Math.floor(hash2(i, 71) * size);
+    const y = Math.floor(hash2(i, 72) * size);
+    const lum = 70 + Math.floor(hash2(i, 73) * 145);
+    ctx.fillStyle = `rgba(${lum},${lum},${lum},0.30)`;
+    ctx.fillRect(x, y, 2, 2);
+  }
+  return finalizeTexture(c, { repeatX: 54, repeatY: 54, isColor: false });
+}
+
+function buildUrbanGroundTexture() {
+  const size = 512;
+  const c = makeCanvas(size, size);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#cbc6be';
+  ctx.fillRect(0, 0, size, size);
+
+  // Subtle European stone slab grid
+  const step = 64;
+  ctx.strokeStyle = 'rgba(72,66,58,0.22)';
+  ctx.lineWidth = 2;
+  for (let p = 0; p < size; p += step) {
+    ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, size); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(size, p); ctx.stroke();
+  }
+  // Slightly varied paving slab tones
+  for (let gx = 0; gx < size / step; gx++) {
+    for (let gy = 0; gy < size / step; gy++) {
+      const delta = (hash2(gx + 13, gy + 7) - 0.5) * 32;
+      const v = clampByte(200 + delta);
+      ctx.fillStyle = `rgba(${v},${clampByte(v - 4)},${clampByte(v - 10)},0.25)`;
+      ctx.fillRect(gx * step + 2, gy * step + 2, step - 4, step - 4);
+    }
+  }
+  // Soot & plaster dust blotches
+  for (let i = 0; i < 85; i++) {
+    const x = hash2(i, 81) * size;
+    const y = hash2(i, 82) * size;
+    const r = 14 + hash2(i, 83) * 42;
+    const soot = hash2(i, 84) < 0.55;
+    ctx.fillStyle = soot ? 'rgba(42,38,34,0.12)' : 'rgba(220,210,192,0.13)';
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        ctx.beginPath();
+        ctx.arc(x + ox, y + oy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  // Scattered pebble & brick rubble grit
+  for (let i = 0; i < 2400; i++) {
+    const x = Math.floor(hash2(i, 91) * size);
+    const y = Math.floor(hash2(i, 92) * size);
+    const roll = hash2(i, 93);
+    ctx.fillStyle = roll < 0.14 ? 'rgba(138,76,60,0.28)' : roll < 0.5 ? 'rgba(72,66,60,0.24)' : 'rgba(230,224,212,0.24)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+  return finalizeTexture(c, { repeatX: 62, repeatY: 62, isColor: true });
+}
+
+function buildCraterTexture() {
+  const size = 256;
+  const c = makeCanvas(size, size);
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, size, size);
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+
+  // Soft outer blasted dirt rim
+  const rim = ctx.createRadialGradient(cx, cy, 42, cx, cy, 122);
+  rim.addColorStop(0.0, 'rgba(26, 22, 18, 0.92)');
+  rim.addColorStop(0.42, 'rgba(54, 44, 34, 0.85)');
+  rim.addColorStop(0.68, 'rgba(104, 86, 62, 0.55)');
+  rim.addColorStop(0.86, 'rgba(84, 70, 50, 0.22)');
+  rim.addColorStop(1.0, 'rgba(60, 50, 38, 0)');
+  ctx.fillStyle = rim;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 124, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Scattered radial ejecta dirt clods
+  for (let i = 0; i < 90; i++) {
+    const ang = hash2(i, 101) * Math.PI * 2;
+    const rad = 28 + hash2(i, 102) * 86;
+    const sz = 2 + hash2(i, 103) * 5;
+    ctx.fillStyle = hash2(i, 104) < 0.5 ? 'rgba(32,26,20,0.62)' : 'rgba(122,102,74,0.45)';
+    ctx.fillRect(cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad, sz, sz);
+  }
+  return finalizeTexture(c, { repeatX: 1, repeatY: 1, isColor: true, wrap: THREE.ClampToEdgeWrapping });
+}
+
+function buildMudPatchTexture() {
+  const size = 256;
+  const c = makeCanvas(size, size);
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, size, size);
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+
+  // Multi-lobe irregular organic patch (tinted dynamically by material color!)
+  for (let i = 0; i < 14; i++) {
+    const ox = (hash2(i, 111) - 0.5) * 86;
+    const oy = (hash2(i, 112) - 0.5) * 86;
+    const rad = 36 + hash2(i, 113) * 44;
+    const g = ctx.createRadialGradient(cx + ox, cy + oy, rad * 0.15, cx + ox, cy + oy, rad);
+    g.addColorStop(0.0, 'rgba(255,255,255,0.46)');
+    g.addColorStop(0.6, 'rgba(255,255,255,0.22)');
+    g.addColorStop(1.0, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx + ox, cy + oy, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return finalizeTexture(c, { repeatX: 1, repeatY: 1, isColor: true, wrap: THREE.ClampToEdgeWrapping });
 }
 
 function buildRoadTexture() {
@@ -399,9 +547,62 @@ function buildCapBadgeTexture(id) {
   return finalizeTexture(c, { repeatX: 1, repeatY: 1, isColor: true, wrap: THREE.ClampToEdgeWrapping });
 }
 
+function buildHouseFacadeCanvas(hex, isBrick = false) {
+  const size = 256;
+  const c = makeCanvas(size, size);
+  const ctx = c.getContext('2d');
+  const base = isBrick ? buildBrickCanvas(hex, false) : buildPlasterCanvas(hex, false);
+  ctx.drawImage(base, 0, 0);
+
+  // Baked upper stone cornice band under eaves
+  ctx.fillStyle = '#d0c6b5';
+  ctx.fillRect(0, 0, size, 12);
+  ctx.fillStyle = 'rgba(20,16,12,0.28)';
+  ctx.fillRect(0, 12, size, 5);
+
+  // Baked lower stone foundation plinth
+  ctx.fillStyle = '#7e786e';
+  ctx.fillRect(0, size - 32, size, 32);
+  ctx.fillStyle = 'rgba(20,16,12,0.32)';
+  ctx.fillRect(0, size - 34, size, 3);
+
+  // 2 upper-floor & 2 lower-floor dark windows with green wooden shutters
+  const drawWin = (cx, cy, w, h, hasShutters = true) => {
+    const x = cx - w * 0.5;
+    const y = cy - h * 0.5;
+    if (hasShutters) {
+      ctx.fillStyle = '#3b4d3e';
+      ctx.fillRect(x - 10, y, 9, h);
+      ctx.fillRect(x + w + 1, y, 9, h);
+    }
+    ctx.fillStyle = '#c8bfb0';
+    ctx.fillRect(x - 2, y - 3, w + 4, 4);
+    ctx.fillRect(x - 3, y + h, w + 6, 4);
+    ctx.fillStyle = '#1b2026';
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = 'rgba(195,190,178,0.45)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx, y); ctx.lineTo(cx, y + h);
+    ctx.moveTo(x, cy); ctx.lineTo(x + w, cy);
+    ctx.stroke();
+  };
+  drawWin(74, 86, 36, 48, true);
+  drawWin(182, 86, 36, 48, true);
+  drawWin(74, 178, 34, 42, true);
+  // Subtle wooden entrance door on lower right
+  ctx.fillStyle = '#4b3322';
+  ctx.fillRect(166, 158, 32, 66);
+  ctx.strokeStyle = '#2d1e14';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(166, 158, 32, 66);
+  return c;
+}
+
 export function createBattlefieldTextures() {
   const brickCache = new Map();
   const plasterCache = new Map();
+  const facadeCache = new Map();
   const roofCache = new Map();
   const badgeCache = new Map();
 
@@ -413,6 +614,10 @@ export function createBattlefieldTextures() {
 
   return {
     groundTex: buildGroundDetailTexture(),
+    groundBump: buildGroundBumpTexture(),
+    urbanGroundTex: buildUrbanGroundTexture(),
+    craterTex: buildCraterTexture(),
+    mudPatchTex: buildMudPatchTexture(),
     roadTex: buildRoadTexture(),
     plazaTex: buildPlazaTexture(),
     sandbagTex: buildSandbagTexture(),
@@ -447,6 +652,13 @@ export function createBattlefieldTextures() {
         badgeCache.set(id, buildCapBadgeTexture(id));
       }
       return badgeCache.get(id);
+    },
+    makeHouseFacadeTex(hex, isBrick = false) {
+      const key = `${hex}_${isBrick ? 'b' : 'p'}`;
+      if (!facadeCache.has(key)) {
+        facadeCache.set(key, finalizeTexture(buildHouseFacadeCanvas(hex, isBrick), { repeatX: 1, repeatY: 1, isColor: true }));
+      }
+      return facadeCache.get(key);
     },
   };
 }

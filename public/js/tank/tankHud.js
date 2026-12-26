@@ -1,5 +1,12 @@
 // 2D Canvas HUD for BATTLE STATION : TANK
-import { BUILDINGS, CAP_ZONES, REPAIR_BASES, TANK_MAP_HALF } from '../../games/tank/tankTerrain.js';
+import {
+  TANK_BOUNDARY,
+  TANK_MAP_HALF,
+  getBuildingStateLevel,
+  getRiverCenter,
+  getTankMap,
+  isBuildingPassable,
+} from '../../games/tank/tankTerrain.js';
 import { getTankSpec } from '../../games/tank/tankTypes.js';
 
 export class TankHud {
@@ -34,11 +41,13 @@ export class TankHud {
     dispersionRad,
     penPreview,
     targetInfo = null,
+    rangefinder = null,
     lastHit,
     hitMarker,
     damageIndicators,
     killFeed,
     isTouch,
+    topLeftOffsetY = 14,
     toast,
     injuryFlash,
     finishOverlay,
@@ -87,17 +96,18 @@ export class TankHud {
       this._drawDamageIndicators(ctx, w, h, damageIndicators);
     }
 
-    // 4. Score bar (top center)
+    // 4. Score bar (top center) & Team Status panel (top left)
     this._drawScoreBar(ctx, w, snapshot, self, compact);
+    this._drawTeamStatusPanel(ctx, w, h, snapshot, self, compact, Boolean(isTouch), topLeftOffsetY);
 
     // 5. Large WING-style Tank Silhouette & Telemetry Console (bottom-left on desktop, compact top-left on touch)
     if (isTouch) {
       this._drawMobileStatusPanel(ctx, w, h, self, spec, viewMode, lastHit, damageIndicators);
-      this._drawMobileFireBar(ctx, w, h, self, spec, viewMode, zoomActive, scopeMag, targetInfo, rules.showPenMarker !== false);
+      this._drawMobileFireBar(ctx, w, h, self, spec, viewMode, zoomActive, scopeMag, targetInfo, rangefinder, rules.showPenMarker !== false);
     } else {
       this._drawStatusPanel(ctx, w, h, self, spec, viewMode, lastHit, compact, false, damageIndicators);
       // 6. Fire-Control & Weapons Console (bottom-right, symmetrically matched height to bottom-left)
-      this._drawFireControlPanel(ctx, w, h, self, spec, viewMode, zoomActive, scopeMag, penPreview, targetInfo, rules.showPenMarker !== false, compact);
+      this._drawFireControlPanel(ctx, w, h, self, spec, viewMode, zoomActive, scopeMag, penPreview, targetInfo, rangefinder, rules.showPenMarker !== false, compact);
     }
 
     // 7. Minimap (top-right) & compact kill feed below it
@@ -1067,6 +1077,257 @@ export class TankHud {
     ctx.restore();
   }
 
+  _drawTeamStatusPanel(ctx, w, h, snapshot, self, compact, isTouch, topLeftOffsetY = 14) {
+    const tanks = snapshot.tanks || [];
+    if (tanks.length === 0) return;
+    const isTeamMode = snapshot.mode?.isTeamMode !== false;
+
+    const drawPip = (px, py, pw, ph, t, teamColor, showHp) => {
+      ctx.save();
+      if (!t.alive) {
+        ctx.fillStyle = 'rgba(20, 26, 32, 0.72)';
+        ctx.fillRect(px, py, pw, ph);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(px, py, pw, ph);
+        ctx.strokeStyle = 'rgba(255, 110, 96, 0.55)';
+        ctx.beginPath();
+        ctx.moveTo(px + 2, py + 2); ctx.lineTo(px + pw - 2, py + ph - 2);
+        ctx.moveTo(px + pw - 2, py + 2); ctx.lineTo(px + 2, py + ph - 2);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = 'rgba(10, 16, 22, 0.80)';
+        ctx.fillRect(px, py, pw, ph);
+        const pct = showHp ? Math.max(0.15, Math.min(1, t.hp / Math.max(1, t.maxHp))) : 1;
+        ctx.fillStyle = teamColor;
+        ctx.fillRect(px, py, pw * pct, ph);
+        if (t.id === self.id) {
+          ctx.strokeStyle = '#4dff91';
+          ctx.lineWidth = 1.5;
+          ctx.strokeRect(px - 0.5, py - 0.5, pw + 1, ph + 1);
+        }
+      }
+      ctx.restore();
+    };
+
+    if (isTouch) {
+      // Compact single-strip bar right below _drawMobileStatusPanel (y: 44..128)
+      const x = 12;
+      const y = 132;
+      const pw = 216;
+      const ph = 30;
+      ctx.save();
+      ctx.fillStyle = 'rgba(9, 15, 22, 0.78)';
+      ctx.fillRect(x, y, pw, ph);
+      ctx.strokeStyle = 'rgba(130, 190, 240, 0.28)';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(x, y, pw, ph);
+
+      if (isTeamMode) {
+        const blue = tanks.filter((t) => t.team === 'blue');
+        const red = tanks.filter((t) => t.team === 'red');
+        const bAlive = blue.filter((t) => t.alive).length;
+        const rAlive = red.filter((t) => t.alive).length;
+        // Split top accent bar
+        ctx.fillStyle = 'rgba(94, 176, 255, 0.75)';
+        ctx.fillRect(x, y, pw * 0.5, 2);
+        ctx.fillStyle = 'rgba(255, 107, 92, 0.75)';
+        ctx.fillRect(x + pw * 0.5, y, pw * 0.5, 2);
+
+        ctx.textBaseline = 'middle';
+        ctx.font = '800 9.5px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#5eb0ff';
+        ctx.fillText(`B ${bAlive}/${blue.length}`, x + 6, y + 10.5);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#ff6b5c';
+        ctx.fillText(`${rAlive}/${red.length} R`, x + pw - 6, y + 10.5);
+        ctx.textAlign = 'center';
+        ctx.font = '700 8px monospace';
+        ctx.fillStyle = 'rgba(200, 216, 232, 0.55)';
+        ctx.fillText('VS', x + pw * 0.5, y + 10.5);
+
+        const maxSide = Math.max(1, blue.length, red.length);
+        const pipGap = 2;
+        const halfW = pw * 0.5 - 10;
+        const pipW = Math.max(5, Math.min(12, Math.floor((halfW - pipGap * (maxSide - 1)) / maxSide)));
+        const pipY = y + 19;
+        blue.forEach((t, idx) => drawPip(x + 6 + idx * (pipW + pipGap), pipY, pipW, 6, t, '#5eb0ff', t.team === self.team));
+        red.forEach((t, idx) => drawPip(x + pw - 6 - pipW - idx * (pipW + pipGap), pipY, pipW, 6, t, '#ff6b5c', t.team === self.team));
+      } else {
+        const aliveCnt = tanks.filter((t) => t.alive).length;
+        ctx.textBaseline = 'middle';
+        ctx.font = '800 9.5px monospace';
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#dce8f4';
+        ctx.fillText(`生存 ${aliveCnt}/${tanks.length}`, x + 6, y + 10.5);
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#ffe082';
+        ctx.fillText(`撃破 ${self.kills || 0}`, x + pw - 6, y + 10.5);
+        const pipGap = 2;
+        const pipW = Math.max(4, Math.min(11, Math.floor((pw - 12 - pipGap * (tanks.length - 1)) / Math.max(1, tanks.length))));
+        tanks.forEach((t, idx) => drawPip(x + 6 + idx * (pipW + pipGap), y + 19, pipW, 6, t, t.id === self.id ? '#4dff91' : '#e08b63', t.id === self.id));
+      }
+      ctx.restore();
+      return;
+    }
+
+    // Desktop / Gamepad top-left panel
+    const x = 16;
+    const y = topLeftOffsetY;
+    const pw = compact ? 236 : 272;
+    ctx.save();
+
+    if (isTeamMode) {
+      const blue = tanks.filter((t) => t.team === 'blue');
+      const red = tanks.filter((t) => t.team === 'red');
+      const bAlive = blue.filter((t) => t.alive).length;
+      const rAlive = red.filter((t) => t.alive).length;
+      const maxSide = Math.max(blue.length, red.length);
+      const compactPips = maxSide > 5;
+      const headerH = 24;
+      const rowH = compact ? 16 : 18;
+      const bodyH = compactPips
+        ? (Math.ceil(maxSide / 5) * 14 + 10)
+        : (maxSide * rowH + 8);
+      const ph = headerH + bodyH;
+
+      ctx.fillStyle = 'rgba(9, 15, 22, 0.78)';
+      ctx.fillRect(x, y, pw, ph);
+      ctx.strokeStyle = 'rgba(130, 190, 240, 0.28)';
+      ctx.lineWidth = 1.25;
+      ctx.strokeRect(x, y, pw, ph);
+      // Blue / Red split top accent strip
+      ctx.fillStyle = 'rgba(94, 176, 255, 0.78)';
+      ctx.fillRect(x, y, pw * 0.5, 2.5);
+      ctx.fillStyle = 'rgba(255, 107, 92, 0.78)';
+      ctx.fillRect(x + pw * 0.5, y, pw * 0.5, 2.5);
+
+      ctx.textBaseline = 'middle';
+      ctx.font = `800 ${compact ? 10 : 11}px monospace`;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#5eb0ff';
+      ctx.fillText(`BLUE ${bAlive}/${blue.length}`, x + 8, y + 13);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#ff6b5c';
+      ctx.fillText(`${rAlive}/${red.length} RED`, x + pw - 8, y + 13);
+      ctx.textAlign = 'center';
+      ctx.font = '700 9px monospace';
+      ctx.fillStyle = 'rgba(190, 210, 228, 0.58)';
+      ctx.fillText('VS', x + pw * 0.5, y + 13);
+
+      // Divider
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.10)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(x + 6, y + headerH);
+      ctx.lineTo(x + pw - 6, y + headerH);
+      ctx.moveTo(x + pw * 0.5, y + headerH + 3);
+      ctx.lineTo(x + pw * 0.5, y + ph - 5);
+      ctx.stroke();
+
+      if (compactPips) {
+        // 6v6..10v10 compact 5-per-row pip grid
+        const pipGap = 4;
+        const colW = pw * 0.5 - 16;
+        const pipW = Math.floor((colW - pipGap * 4) / 5);
+        blue.forEach((t, idx) => {
+          const col = idx % 5;
+          const row = Math.floor(idx / 5);
+          drawPip(x + 8 + col * (pipW + pipGap), y + headerH + 6 + row * 14, pipW, 9, t, '#5eb0ff', t.team === self.team);
+        });
+        red.forEach((t, idx) => {
+          const col = idx % 5;
+          const row = Math.floor(idx / 5);
+          drawPip(x + pw * 0.5 + 8 + col * (pipW + pipGap), y + headerH + 6 + row * 14, pipW, 9, t, '#ff6b5c', t.team === self.team);
+        });
+      } else {
+        // 2-column compact roster (up to 5v5)
+        const colW = pw * 0.5 - 10;
+        const drawTeamColumn = (list, colX, teamCol, isAllyTeam) => {
+          list.forEach((t, idx) => {
+            const ry = y + headerH + 4 + idx * rowH + rowH * 0.5;
+            const spec = getTankSpec(t.tankType);
+            const isSelf = t.id === self.id;
+            const dotCol = !t.alive ? 'rgba(130,140,150,0.45)' : (isSelf ? '#4dff91' : teamCol);
+            ctx.fillStyle = dotCol;
+            ctx.beginPath();
+            ctx.arc(colX + 4, ry, isSelf ? 3.5 : 2.8, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.textAlign = 'left';
+            ctx.font = `${isSelf ? 800 : 700} ${compact ? 9.5 : 10.5}px sans-serif`;
+            ctx.fillStyle = !t.alive
+              ? 'rgba(160, 172, 184, 0.48)'
+              : (isSelf ? '#ffe082' : '#d8e4f0');
+            const nameMaxW = t.alive ? (isAllyTeam ? colW - 44 : colW - 14) : colW - 34;
+            ctx.fillText(spec.shortName, colX + 11, ry + 0.5, nameMaxW);
+
+            if (!t.alive) {
+              ctx.textAlign = 'right';
+              ctx.font = '700 9px monospace';
+              ctx.fillStyle = '#ff9185';
+              ctx.fillText(`${Math.ceil(t.respawnTimer || 0)}s`, colX + colW - 2, ry + 0.5);
+            } else if (isAllyTeam) {
+              // Show slim HP bar ONLY for allied team (preserves enemy HP fog-of-war)
+              const bw = 28;
+              const bx = colX + colW - bw - 2;
+              const hpPct = Math.max(0, Math.min(1, t.hp / Math.max(1, t.maxHp)));
+              ctx.fillStyle = 'rgba(255,255,255,0.12)';
+              ctx.fillRect(bx, ry - 2.5, bw, 5);
+              ctx.fillStyle = hpPct > 0.5 ? '#4dff91' : hpPct > 0.25 ? '#ffd24d' : '#ff5b4d';
+              ctx.fillRect(bx, ry - 2.5, bw * hpPct, 5);
+            }
+          });
+        };
+        drawTeamColumn(blue, x + 6, '#5eb0ff', self.team === 'blue');
+        drawTeamColumn(red, x + pw * 0.5 + 4, '#ff6b5c', self.team === 'red');
+      }
+    } else {
+      // Deathmatch (FFA): alive count + pip strip + top 3 kill leaders
+      const aliveCnt = tanks.filter((t) => t.alive).length;
+      const leaders = [...tanks].sort((a, b) => (b.kills || 0) - (a.kills || 0) || (b.damageDealt || 0) - (a.damageDealt || 0)).slice(0, 3);
+      const headerH = 24;
+      const ph = headerH + 16 + leaders.length * 16 + 6;
+      ctx.fillStyle = 'rgba(9, 15, 22, 0.78)';
+      ctx.fillRect(x, y, pw, ph);
+      ctx.strokeStyle = 'rgba(130, 190, 240, 0.28)';
+      ctx.lineWidth = 1.25;
+      ctx.strokeRect(x, y, pw, ph);
+      ctx.fillStyle = 'rgba(240, 191, 98, 0.72)';
+      ctx.fillRect(x, y, pw, 2.5);
+
+      ctx.textBaseline = 'middle';
+      ctx.font = `800 ${compact ? 10 : 11}px monospace`;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#dce8f4';
+      ctx.fillText(`生存 ${aliveCnt}/${tanks.length}`, x + 8, y + 13);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#ffe082';
+      ctx.fillText(`撃破 ${self.kills || 0}`, x + pw - 8, y + 13);
+
+      const pipGap = 3;
+      const pipW = Math.max(5, Math.min(16, Math.floor((pw - 16 - pipGap * (tanks.length - 1)) / Math.max(1, tanks.length))));
+      tanks.forEach((t, idx) => {
+        drawPip(x + 8 + idx * (pipW + pipGap), y + headerH + 3, pipW, 8, t, t.id === self.id ? '#4dff91' : '#e08b63', t.id === self.id);
+      });
+
+      leaders.forEach((t, idx) => {
+        const ry = y + headerH + 22 + idx * 16;
+        const isSelf = t.id === self.id;
+        ctx.textAlign = 'left';
+        ctx.font = `${isSelf ? 800 : 700} 10px sans-serif`;
+        ctx.fillStyle = isSelf ? '#4dff91' : (t.alive ? '#dce8f4' : 'rgba(160,172,184,0.52)');
+        ctx.fillText(`${idx + 1}. ${t.name}`, x + 8, ry, pw - 52);
+        ctx.textAlign = 'right';
+        ctx.font = '700 10px monospace';
+        ctx.fillStyle = '#ffe082';
+        ctx.fillText(`${t.kills || 0}K`, x + pw - 8, ry);
+      });
+    }
+    ctx.restore();
+  }
+
   _drawStatusPanel(ctx, w, h, self, spec, viewMode, lastHit, compact, isTouch, damageIndicators = []) {
     const pw = isTouch ? 256 : (compact ? 256 : 336);
     const ph = isTouch ? 152 : (compact ? 148 : 188);
@@ -1162,7 +1423,8 @@ export class TankHud {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillStyle = '#081016';
-      ctx.fillText(ready ? 'READY' : `装填 ${self.reloadTimer.toFixed(1)}s`, tx + tw * 0.5, rY + rH * 0.5 + 0.5);
+      const clipSuffix = (self.clipSize || 1) > 1 ? ` [${self.clipLeft ?? 0}/${self.clipSize}]` : '';
+      ctx.fillText(ready ? `READY${clipSuffix}` : `装填 ${self.reloadTimer.toFixed(1)}s`, tx + tw * 0.5, rY + rH * 0.5 + 0.5);
 
       // Compact ammo row
       ctx.textBaseline = 'alphabetic';
@@ -1297,15 +1559,15 @@ export class TankHud {
 
     // Turret + Gun Barrel (always upright / points in aim direction)
     const turBad = Boolean(self.turretDamaged);
-    ctx.strokeStyle = turBad ? '#ff6b5c' : '#ffe082';
-    ctx.fillStyle = turBad ? 'rgba(255, 107, 92, 0.38)' : 'rgba(255, 224, 130, 0.22)';
+    ctx.strokeStyle = turBad ? '#ff6b5c' : '#b5e8c6';
+    ctx.fillStyle = turBad ? 'rgba(255, 107, 92, 0.38)' : 'rgba(181, 232, 198, 0.26)';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.arc(0, -1, 12.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     // Barrel pointing UP
-    ctx.strokeStyle = turBad ? '#ff6b5c' : '#ffe082';
+    ctx.strokeStyle = turBad ? '#ff6b5c' : '#b5e8c6';
     ctx.lineWidth = 3.2;
     ctx.beginPath();
     ctx.moveTo(0, -13);
@@ -1470,7 +1732,7 @@ export class TankHud {
     ctx.restore();
   }
 
-  _drawFireControlPanel(ctx, w, h, self, spec, viewMode, zoomActive, scopeMag, penPreview, targetInfo, showPenMarker, compact) {
+  _drawFireControlPanel(ctx, w, h, self, spec, viewMode, zoomActive, scopeMag, penPreview, targetInfo, rangefinder, showPenMarker, compact) {
     const pw = compact ? 256 : 336;
     const ph = compact ? 148 : 188;
     const x = w - pw - 16;
@@ -1493,17 +1755,18 @@ export class TankHud {
       : viewMode === 'commander'
         ? (zoomActive && open ? '双眼鏡 3.2x' : open ? '車長（開）' : '車長（閉 🛡）')
         : '車体外';
-    const effRange = self.ammoType === 'he' ? (spec?.effectiveRangeHe || 450) : (spec?.effectiveRangeAp || 600);
+    const rfTxt = rangefinder ? `${rangefinder.distM}m` : '---';
+    const rfColor = rangefinder?.kind === 'tank' ? '#4dff91' : rangefinder ? '#ffe082' : '#7f97ad';
 
-    // Row 1: View & Own Effective Range
+    // Row 1: View & Real-Time Rangefinder
     ctx.textAlign = 'left';
     ctx.font = `800 ${compact ? 12 : 14}px sans-serif`;
     ctx.fillStyle = '#9ed4ff';
     ctx.fillText(viewLabel, tx, y + (compact ? 22 : 28));
     ctx.textAlign = 'right';
     ctx.font = `800 ${compact ? 11 : 12}px monospace`;
-    ctx.fillStyle = self.ammoType === 'he' ? '#ff9f43' : '#ffe082';
-    ctx.fillText(`有効射程 ${effRange}m`, tx + tw, y + (compact ? 22 : 28));
+    ctx.fillStyle = rfColor;
+    ctx.fillText(`測距 ${rfTxt}`, tx + tw, y + (compact ? 22 : 28));
 
     // Row 2: Enlarged Main Gun Reload Bar (primary reload indicator for gunner optics!)
     const rMax = Math.max(0.1, self.reloadMax || spec?.reloadSec || 5);
@@ -1520,7 +1783,8 @@ export class TankHud {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#081016';
-    ctx.fillText(ready ? 'MAIN GUN READY' : `装填中  ${self.reloadTimer.toFixed(1)}s`, tx + tw * 0.5, rY + rH * 0.5 + 0.5);
+    const clipSuffix = (self.clipSize || 1) > 1 ? ` [${self.clipLeft ?? 0}/${self.clipSize}]` : '';
+    ctx.fillText(ready ? `MAIN GUN READY${clipSuffix}` : `装填中  ${self.reloadTimer.toFixed(1)}s`, tx + tw * 0.5, rY + rH * 0.5 + 0.5);
     ctx.restore();
 
     // Row 3: Ammo & Smoke pill strip
@@ -1760,8 +2024,8 @@ export class TankHud {
     ctx.restore();
 
     const turBad = Boolean(self.turretDamaged);
-    ctx.strokeStyle = turBad ? '#ff6b5c' : '#ffe082';
-    ctx.fillStyle = turBad ? 'rgba(255, 107, 92, 0.4)' : 'rgba(255, 224, 130, 0.24)';
+    ctx.strokeStyle = turBad ? '#ff6b5c' : '#b5e8c6';
+    ctx.fillStyle = turBad ? 'rgba(255, 107, 92, 0.4)' : 'rgba(181, 232, 198, 0.28)';
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(0, -1, 12.5, 0, Math.PI * 2);
@@ -1876,7 +2140,7 @@ export class TankHud {
     ctx.restore();
   }
 
-  _drawMobileFireBar(ctx, w, h, self, spec, viewMode, zoomActive, scopeMag, targetInfo, showPenMarker) {
+  _drawMobileFireBar(ctx, w, h, self, spec, viewMode, zoomActive, scopeMag, targetInfo, rangefinder, showPenMarker) {
     if (w < 540) return;
     const bw = Math.max(188, Math.min(268, w - 390));
     const bh = 44;
@@ -1942,12 +2206,13 @@ export class TankHud {
     const rx = bx + badgeSize + 8;
     const rw = x + bw - rx - 8;
 
-    // Top row: reload bar + own effective range
+    // Top row: reload bar + real-time rangefinder
     const rMax = Math.max(0.1, self.reloadMax || spec?.reloadSec || 5);
     const ready = self.reloadTimer <= 0;
     const reloadPct = ready ? 1 : Math.max(0, Math.min(1, 1 - self.reloadTimer / rMax));
-    const rangeTxt = `${self.ammoType === 'he' ? (spec?.effectiveRangeHe || 450) : (spec?.effectiveRangeAp || 600)}m`;
-    const rangeW = 36;
+    const rangeTxt = rangefinder ? `${rangefinder.distM}m` : '---';
+    const rangeColor = rangefinder?.kind === 'tank' ? '#4dff91' : rangefinder ? '#ffe082' : '#7f97ad';
+    const rangeW = 38;
     const barW = Math.max(60, rw - rangeW - 4);
     const barY = y + 8;
     const barH = 12;
@@ -1960,11 +2225,12 @@ export class TankHud {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = '#07100a';
-    ctx.fillText(ready ? 'READY' : `装填 ${self.reloadTimer.toFixed(1)}s`, rx + barW * 0.5, barY + barH * 0.5 + 0.5);
+    const clipSuffix = (self.clipSize || 1) > 1 ? ` [${self.clipLeft ?? 0}/${self.clipSize}]` : '';
+    ctx.fillText(ready ? `READY${clipSuffix}` : `装填 ${self.reloadTimer.toFixed(1)}s`, rx + barW * 0.5, barY + barH * 0.5 + 0.5);
 
     ctx.textAlign = 'right';
     ctx.font = '800 9.5px monospace';
-    ctx.fillStyle = self.ammoType === 'he' ? '#ff9f43' : '#ffe082';
+    ctx.fillStyle = rangeColor;
     ctx.fillText(rangeTxt, rx + rw, barY + barH * 0.5 + 0.5);
 
     // Bottom row: closest visible contact or optics / NO TARGET INFO
@@ -2009,32 +2275,82 @@ export class TankHud {
     const size = isTouch ? 92 : (compact ? 116 : 172);
     const x0 = w - size - (isTouch ? 12 : 16);
     const y0 = isTouch ? 10 : 14;
+    const cx = x0 + size * 0.5;
+    const cy = y0 + size * 0.5;
+    const radius = size * 0.5;
     const toMap = (wx, wz) => ({
       mx: x0 + ((wx + TANK_MAP_HALF) / (TANK_MAP_HALF * 2)) * size,
       my: y0 + ((wz + TANK_MAP_HALF) / (TANK_MAP_HALF * 2)) * size,
     });
 
     ctx.save();
+    // Circular radar backdrop
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(18, 26, 20, 0.86)';
-    ctx.fillRect(x0, y0, size, size);
-    ctx.strokeStyle = 'rgba(130, 190, 240, 0.34)';
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(x0, y0, size, size);
-    ctx.fillStyle = 'rgba(240, 191, 98, 0.58)';
-    ctx.fillRect(x0, y0, size, 2);
+    ctx.fill();
 
-    // Stream band
-    ctx.fillStyle = 'rgba(47, 109, 130, 0.7)';
-    const st = toMap(0, 265);
-    ctx.fillRect(x0, st.my - 2, size, 4);
+    // Clip all terrain, buildings, and icons cleanly to the circular radar
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius - 1, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Faint radar range ring & crosshairs
+    ctx.strokeStyle = 'rgba(130, 190, 240, 0.14)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * 0.5, 0, Math.PI * 2);
+    ctx.moveTo(cx - radius, cy);
+    ctx.lineTo(cx + radius, cy);
+    ctx.moveTo(cx, cy - radius);
+    ctx.lineTo(cx, cy + radius);
+    ctx.stroke();
+
+    const map = getTankMap(snapshot.mapId);
+    const mapScale = size / (TANK_MAP_HALF * 2);
+
+    // River / stream band
+    if (map.river) {
+      ctx.fillStyle = map.river.passable ? 'rgba(47, 109, 130, 0.72)' : 'rgba(38, 104, 152, 0.88)';
+      if (map.river.axis === 'ns') {
+        const hw = Math.max(4, map.river.halfWidth * mapScale * 2);
+        ctx.beginPath();
+        for (let z = -TANK_MAP_HALF; z <= TANK_MAP_HALF; z += 40) {
+          const rx = getRiverCenter(map.river, z);
+          const pt = toMap(rx, z);
+          if (z === -TANK_MAP_HALF) ctx.moveTo(pt.mx, pt.my);
+          else ctx.lineTo(pt.mx, pt.my);
+        }
+        ctx.strokeStyle = 'rgba(42, 118, 168, 0.90)';
+        ctx.lineWidth = hw;
+        ctx.stroke();
+      } else {
+        const stPt = toMap(0, map.river.center);
+        ctx.fillRect(x0, stPt.my - 2, size, 4);
+      }
+    }
+
+    // Bridges (clearly highlighted across rivers)
+    for (const br of map.bridges || []) {
+      const bm = toMap(br.x, br.z);
+      const bw = Math.max(4, br.w * mapScale);
+      const bd = Math.max(4, br.l * mapScale);
+      ctx.fillStyle = '#dfd4be';
+      ctx.fillRect(bm.mx - bw * 0.5, bm.my - bd * 0.5, bw, bd);
+    }
 
     // Cover footprints (houses, ruins, bunkers, walls, bocage hedgerows, boulders, wrecks)
-    const mapScale = size / (TANK_MAP_HALF * 2);
-    for (const b of BUILDINGS) {
+    for (const b of map.buildings) {
+      const st = getBuildingStateLevel(snapshot.buildingStates, b.id);
+      if (isBuildingPassable(b, st)) continue;
       const bm = toMap(b.x, b.z);
       const bw = Math.max(2, b.w * mapScale);
       const bd = Math.max(2, b.d * mapScale);
-      if (b.kind === 'hedge') ctx.fillStyle = 'rgba(54, 105, 44, 0.82)';
+      if (st >= 2) ctx.fillStyle = 'rgba(85, 82, 78, 0.55)';
+      else if (st === 1) ctx.fillStyle = 'rgba(96, 78, 66, 0.72)';
+      else if (b.kind === 'hedge') ctx.fillStyle = 'rgba(54, 105, 44, 0.82)';
+      else if (b.kind === 'fallen_tree') ctx.fillStyle = 'rgba(130, 96, 62, 0.85)';
       else if (b.kind === 'church' || b.kind === 'tower') ctx.fillStyle = 'rgba(225, 178, 118, 0.95)';
       else if (b.kind === 'barricade') ctx.fillStyle = 'rgba(196, 152, 98, 0.88)';
       else if (b.kind === 'rock') ctx.fillStyle = 'rgba(116, 122, 128, 0.82)';
@@ -2047,7 +2363,7 @@ export class TankHud {
     // Repair bases (pulsing when player needs persistent RTB repair)
     const needsRtb = Boolean(self.turretDamaged || self.engineDamaged || self.commanderInjured);
     const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.008);
-    for (const base of REPAIR_BASES) {
+    for (const base of map.repairBases) {
       const m = toMap(base.x, base.z);
       const isOwn = base.team === self.team;
       ctx.strokeStyle = base.team === 'blue' ? '#4ca3ff' : '#ff6b5c';
@@ -2097,6 +2413,40 @@ export class TankHud {
         ctx.stroke();
       }
     }
+
+    // Subtle dashed playable boundary ring inside radar
+    ctx.save();
+    ctx.setLineDash([4, 4]);
+    ctx.strokeStyle = 'rgba(224, 138, 76, 0.45)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius * (TANK_BOUNDARY / TANK_MAP_HALF), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // End circular clip
+    ctx.restore();
+
+    // Crisp outer circular border & golden top heading arc
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(130, 190, 240, 0.42)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, -Math.PI * 0.72, -Math.PI * 0.28);
+    ctx.strokeStyle = 'rgba(240, 191, 98, 0.7)';
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+
+    // Compact North label
+    ctx.fillStyle = 'rgba(240, 191, 98, 0.9)';
+    ctx.font = `800 ${isTouch ? 8 : 9}px monospace`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('N', cx, y0 + 7);
+
     ctx.restore();
   }
 
