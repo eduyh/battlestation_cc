@@ -6,6 +6,7 @@ import { AIRCRAFT_TYPES } from '../shared/aircraftTypes.js';
 import { VALID_GAME_MODES } from '../shared/gameModes.js';
 import { TANK_GAME_MODES } from '../games/tank/tankModes.js';
 import { normalizeTankMapId } from '../games/tank/tankTerrain.js';
+import { normalizeArmyMapId } from '../games/army/armyTerrain.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -19,9 +20,12 @@ const VALID_PRESETS = new Set(['test', 'solo', 'solo2v2', '1v1', '2v2', '3v3']);
 const VALID_DOWNED_MODES = new Set(['parachute', 'rtb']);
 const VALID_DAMAGE_MODES = new Set(['part', 'uniform', 'smoke']);
 const VALID_SPECTATOR_MODES = new Set(['broadcast', 'single', 'split2', 'split4', 'none']);
-const VALID_ACTIVE_TITLES = new Set(['wing', 'tank']);
+const VALID_ACTIVE_TITLES = new Set(['wing', 'tank', 'army']);
 const VALID_TANK_PRESETS = new Set(['1v1', '2v2', '3v3', '4v4', '5v5', '6v6', '8v8', '10v10']);
 const VALID_TANK_SPECTATOR_MODES = new Set(['single', 'split2', 'split4', 'none']);
+const VALID_ARMY_PRESETS = new Set(['6v6', '8v8', '12v12', '16v16']);
+const VALID_ARMY_AI_SKILLS = new Set(['rookie', 'normal', 'veteran']);
+const VALID_ARMY_SPECTATOR_MODES = new Set(['overview', 'tps', 'fps', 'none']);
 const VALID_AIRCRAFT = new Set(Object.keys(AIRCRAFT_TYPES));
 
 function defaultServerName() {
@@ -69,6 +73,16 @@ export const DEFAULT_CONFIG = Object.freeze({
   tankMatchTimeSec: 480,
   tankKillLimit: 12,
   tankSpectatorMode: 'single',
+  armyPreset: '12v12',
+  armyMap: 'ramelle_bridge',
+  armyAiFill: true,
+  armyAiSkill: 'rookie',
+  armyAllowAutoAim: true,
+  armyShowMarkers: true,
+  armyAllowTps: true,
+  armyExplosiveFriendlyFire: true,
+  armyMatchTimeSec: 480,
+  armySpectatorMode: 'overview',
 });
 
 export function sanitizeConfig(raw = {}, base = DEFAULT_CONFIG) {
@@ -140,6 +154,17 @@ export function sanitizeConfig(raw = {}, base = DEFAULT_CONFIG) {
   const parsedTankKills = Number.parseInt(String(src.tankKillLimit ?? b.tankKillLimit), 10);
   const tankKillLimit = Number.isInteger(parsedTankKills) && parsedTankKills >= 0 && parsedTankKills <= 99 ? parsedTankKills : DEFAULT_CONFIG.tankKillLimit;
   const tankSpectatorMode = VALID_TANK_SPECTATOR_MODES.has(src.tankSpectatorMode) ? src.tankSpectatorMode : (VALID_TANK_SPECTATOR_MODES.has(b.tankSpectatorMode) ? b.tankSpectatorMode : DEFAULT_CONFIG.tankSpectatorMode);
+  const armyPreset = VALID_ARMY_PRESETS.has(src.armyPreset) ? src.armyPreset : (VALID_ARMY_PRESETS.has(b.armyPreset) ? b.armyPreset : DEFAULT_CONFIG.armyPreset);
+  const armyMap = normalizeArmyMapId(src.armyMap || b.armyMap || DEFAULT_CONFIG.armyMap);
+  const armyAiFill = typeof src.armyAiFill === 'boolean' ? src.armyAiFill : Boolean(b.armyAiFill);
+  const armyAiSkill = VALID_ARMY_AI_SKILLS.has(src.armyAiSkill) ? src.armyAiSkill : (VALID_ARMY_AI_SKILLS.has(b.armyAiSkill) ? b.armyAiSkill : DEFAULT_CONFIG.armyAiSkill);
+  const armyAllowAutoAim = typeof src.armyAllowAutoAim === 'boolean' ? src.armyAllowAutoAim : Boolean(b.armyAllowAutoAim);
+  const armyShowMarkers = typeof src.armyShowMarkers === 'boolean' ? src.armyShowMarkers : Boolean(b.armyShowMarkers);
+  const armyAllowTps = typeof src.armyAllowTps === 'boolean' ? src.armyAllowTps : Boolean(b.armyAllowTps);
+  const armyExplosiveFriendlyFire = typeof src.armyExplosiveFriendlyFire === 'boolean' ? src.armyExplosiveFriendlyFire : Boolean(b.armyExplosiveFriendlyFire);
+  const parsedArmyTime = Number.parseInt(String(src.armyMatchTimeSec ?? b.armyMatchTimeSec), 10);
+  const armyMatchTimeSec = Number.isInteger(parsedArmyTime) && parsedArmyTime >= 0 && parsedArmyTime <= 3600 ? parsedArmyTime : DEFAULT_CONFIG.armyMatchTimeSec;
+  const armySpectatorMode = VALID_ARMY_SPECTATOR_MODES.has(src.armySpectatorMode) ? src.armySpectatorMode : (VALID_ARMY_SPECTATOR_MODES.has(b.armySpectatorMode) ? b.armySpectatorMode : DEFAULT_CONFIG.armySpectatorMode);
 
   return {
     serverName,
@@ -181,6 +206,16 @@ export function sanitizeConfig(raw = {}, base = DEFAULT_CONFIG) {
     tankMatchTimeSec,
     tankKillLimit,
     tankSpectatorMode,
+    armyPreset,
+    armyMap,
+    armyAiFill,
+    armyAiSkill,
+    armyAllowAutoAim,
+    armyShowMarkers,
+    armyAllowTps,
+    armyExplosiveFriendlyFire,
+    armyMatchTimeSec,
+    armySpectatorMode,
   };
 }
 

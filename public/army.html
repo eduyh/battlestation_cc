@@ -1,0 +1,1163 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BATTLE STATION : ARMY - Lobby</title>
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body class="launcher-body">
+  <div class="launcher-wrap">
+    <header class="launcher-header">
+      <div>
+        <h1>BATTLE STATION : ARMY - <span id="header-server-name">Lobby</span></h1>
+        <p class="subtitle">Allies vs Axis— 12vs12+AIの戦術級地上戦FPSバトル</p>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <a href="./index.html" class="btn btn-sm" style="text-decoration:none;">← ポータルへ</a>
+        <span id="header-port-pill" class="status-pill">PORT --</span>
+        <div id="ws-status" class="status-pill">サーバー接続中...</div>
+      </div>
+    </header>
+
+    <nav class="mode-tabs" id="mode-tabs" aria-label="表示モード切替">
+      <button type="button" class="mode-tab active" id="tab-client">クライアントモード</button>
+      <button type="button" class="mode-tab" id="tab-server">サーバモード</button>
+    </nav>
+
+    <div id="stale-server-banner" class="match-banner hidden-view" style="background:rgba(245,185,66,0.16);border-color:rgba(245,185,66,0.65);color:#ffe4a8;">
+      <span>⚠ 旧バージョンのサーバ（ARMY マルチ未対応）が起動中です。「サーバ再起動」で最新機能を反映してください。</span>
+      <button type="button" class="btn btn-sm btn-accent" id="a-btn-restart-banner">サーバ再起動</button>
+    </div>
+
+    <!-- ===================================================== -->
+    <!-- CLIENT MODE                                           -->
+    <!-- ===================================================== -->
+    <main id="view-client" class="view-stack">
+      <!-- 1. Quick Launch (collapsed by default) -->
+      <section class="card">
+        <details class="quick-accordion" id="army-quick-accordion">
+          <summary class="quick-accordion-summary">
+            <span class="quick-accordion-title">
+              <span class="quick-accordion-chevron" aria-hidden="true">▶</span>
+              <h2 style="margin:0;">クイック出撃</h2>
+              <span class="muted" style="font-size:0.78rem;font-weight:400;">ソロ / AI戦 / 俯瞰観戦</span>
+            </span>
+            <span class="quick-accordion-hint"></span>
+          </summary>
+          <div class="quick-accordion-body">
+            <div class="quick-rules-panel">
+              <div class="config-grid">
+                <label class="config-field">
+                  <span>マップ</span>
+                  <select id="q-army-map">
+                    <option value="ramelle_bridge" selected>運河にかかる橋</option>
+                    <option value="arnhem_station">廃墟の駅前広場</option>
+                    <option value="normandy_beach">上陸戦</option>
+                    <option value="bunker_maze">要塞の迷宮</option>
+                    <option value="abbey_courtyard">修道院の中庭</option>
+                    <option value="bocage_crossroads">ボカージュの交差点</option>
+                    <option value="toy_sandbox">箱庭の砂場</option>
+                  </select>
+                </label>
+                <label class="config-field">
+                  <span>人数</span>
+                  <select id="q-army-size">
+                    <option value="6">6v6（12人）</option>
+                    <option value="8">8v8（16人）</option>
+                    <option value="12" selected>12v12（24人）</option>
+                    <option value="16">16v16（32人）</option>
+                  </select>
+                </label>
+                <label class="config-field">
+                  <span>AIの腕前</span>
+                  <select id="q-army-ai-skill">
+                    <option value="rookie">ルーキー</option>
+                    <option value="normal" selected>ノーマル</option>
+                    <option value="veteran">ベテラン</option>
+                  </select>
+                </label>
+              </div>
+              <div class="config-grid" style="margin-top:12px;">
+                <label class="config-field">
+                  <span>所属する軍</span>
+                  <select id="q-army-team">
+                    <option value="blue" selected>Allies（連合軍）</option>
+                    <option value="red">Axis（枢軸軍）</option>
+                  </select>
+                </label>
+                <label class="config-field">
+                  <span>初期兵科</span>
+                  <select id="q-army-class">
+                    <option value="officer">オフィサー（Thompson / MP40）</option>
+                    <option value="rifleman" selected>ライフルマン（M1 Garand / G43）</option>
+                    <option value="sniper">スナイパー（Springfield / Kar98k）</option>
+                    <option value="gunner">ガンナー（BAR / MG34）</option>
+                  </select>
+                </label>
+              </div>
+              <div class="config-grid" style="margin-top:10px;padding-top:10px;border-top:1px solid #1e2c3a;">
+                <label class="config-field config-field-check" style="padding-top:2px;">
+                  <input type="checkbox" id="q-army-autoaim" checked>
+                  <span>オートエイム（ADS時のみ）</span>
+                </label>
+                <label class="config-field config-field-check" style="padding-top:2px;">
+                  <input type="checkbox" id="q-army-markers" checked>
+                  <span>兵士頭上マーカー表示</span>
+                </label>
+                <label class="config-field config-field-check" style="padding-top:2px;">
+                  <input type="checkbox" id="q-army-explosive-ff" checked>
+                  <span>爆発物のフレンドリーファイア（迫撃砲など）</span>
+                </label>
+              </div>
+            </div>
+            <div class="quick-launch-bar">
+              <button type="button" class="btn btn-accent" id="q-btn-launch">出撃</button>
+              <button type="button" class="btn btn-p1" id="q-btn-spectate">AI観戦（俯瞰）</button>
+              <button type="button" class="btn btn-touch" id="q-btn-mobile" style="margin-left:auto;">スマホで出撃</button>
+            </div>
+            <div class="mode-row lan-only-section" style="margin-top:12px;padding-top:10px;border-top:1px solid #1e2c3a;">
+              <button type="button" class="btn btn-sm" id="btn-restart-client">サーバ再起動</button>
+              <span class="muted" id="restart-status-client"></span>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <!-- 2. LAN Discovery & Join -->
+      <section class="card lan-only-section" id="section-lan-client">
+        <h2>LAN内サーバ探索 &amp; 接続</h2>
+        <div class="lan-form-row">
+          <label class="lan-field">
+            <span>兵士名（未入力ならランダム）</span>
+            <input id="lan-pilot-name" type="text" maxlength="16" placeholder="未入力ならランダム割当">
+          </label>
+          <label class="lan-field lan-field-grow">
+            <span>初期兵科</span>
+            <select id="lan-class-select">
+              <option value="officer">オフィサー（Thompson / MP40）</option>
+              <option value="rifleman" selected>ライフルマン（M1 Garand / G43）</option>
+              <option value="sniper">スナイパー（Springfield / Kar98k）</option>
+              <option value="gunner">ガンナー（BAR / MG34）</option>
+            </select>
+          </label>
+        </div>
+        <div class="lan-form-row">
+          <label class="lan-field lan-field-grow">
+            <span>サーバ選択（ホスト中タイトル表示）</span>
+            <select id="lan-server-select"></select>
+          </label>
+          <button type="button" class="btn btn-sm btn-p1" id="btn-scan-lan">LANをスキャン</button>
+          <button type="button" class="btn btn-sm btn-accent" id="btn-join-selected-server" disabled>選択サーバへ接続</button>
+        </div>
+        <div id="selected-server-settings" class="rule-badges"></div>
+        <div class="mode-row" style="margin-top:4px;">
+          <span class="muted" id="lan-scan-status">UDP自動探索待機中...</span>
+          <div style="display:flex;gap:6px;margin-left:auto;align-items:center;flex-wrap:wrap;">
+            <input id="manual-url" type="text" placeholder="手動接続 (例: 192.168.10.5:3000)"
+              style="background:#0a0f14;color:var(--text);border:1px solid var(--panel-border);border-radius:6px;padding:5px 8px;width:220px;font-size:0.8rem;">
+            <button type="button" class="btn btn-sm" id="btn-manual-connect">手動接続</button>
+          </div>
+        </div>
+        <div class="lan-server-list" id="lan-server-list"></div>
+      </section>
+
+      <!-- 3. Matching Status (hidden until connected to a matching ARMY server) -->
+      <section class="card lan-only-section hidden-view" id="section-matching">
+        <div class="lan-box" id="match-connected-server-bar" style="margin-bottom:10px;padding:7px 10px;">
+          <span class="badge online" id="match-connected-title">ARMY</span>
+          <span class="muted">接続中のサーバ:</span>
+          <strong id="match-connected-server-name">-</strong>
+          <span class="muted" id="match-connected-server-url" style="font-size:0.76rem;"></span>
+          <button type="button" class="btn btn-sm" id="btn-disconnect-server" style="margin-left:auto;">切断する</button>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+          <h2 style="margin:0;">マッチング状況</h2>
+          <span class="muted" id="match-ready-summary">準備完了: 0 / 0 人</span>
+        </div>
+
+        <div id="match-started-banner" class="match-banner hidden-view">
+          <span id="match-banner-text">マッチが開始されました！自動で開かない場合や再入室は下から出撃してください。</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-p1" id="btn-banner-enter">ゲーム画面へ出撃</button>
+            <button type="button" class="btn btn-sm btn-touch" id="btn-banner-enter-touch">スマホで出撃</button>
+          </div>
+        </div>
+
+        <div class="rule-badges" id="match-rules-summary"></div>
+
+        <div class="grid-2" style="margin-bottom:14px;">
+          <div class="team-column">
+            <div class="team-header blue">
+              <h2 style="margin:0;color:var(--p1);font-size:0.95rem;">ALLIES（連合軍）</h2>
+            </div>
+            <div class="slot-list" id="match-blue-list"></div>
+          </div>
+          <div class="team-column">
+            <div class="team-header red">
+              <h2 style="margin:0;color:var(--p2);font-size:0.95rem;">AXIS（枢軸軍）</h2>
+            </div>
+            <div class="slot-list" id="match-red-list"></div>
+          </div>
+        </div>
+
+        <div class="quick-launch-bar">
+          <button type="button" class="btn btn-accent" id="btn-toggle-ready">参加して準備完了にする</button>
+          <button type="button" class="btn btn-touch" id="btn-enter-matched-touch">スマホで参戦する</button>
+          <button type="button" class="btn btn-sm" id="btn-leave-lobby" style="display:none;">待機枠を離脱</button>
+          <span class="muted" id="my-slot-status">このサーバのマッチングに未参加</span>
+        </div>
+      </section>
+
+      <!-- 4. Controls Guide (collapsed by default) -->
+      <section class="card">
+        <details class="quick-accordion" id="army-controls-accordion">
+          <summary class="quick-accordion-summary">
+            <span class="quick-accordion-title">
+              <span class="quick-accordion-chevron" aria-hidden="true">▶</span>
+              <h2 style="margin:0;">操作説明</h2>
+              <span class="muted" style="font-size:0.78rem;font-weight:400;">キーボード / マウス / ゲームパッド / スマホ / 観戦</span>
+            </span>
+            <span class="quick-accordion-hint"></span>
+          </summary>
+          <div class="quick-accordion-body">
+            <div class="grid-2">
+              <div class="card">
+                <h2>キーボード &amp; マウス</h2>
+                <table class="controls-table">
+                  <thead><tr><th>操作</th><th>入力</th></tr></thead>
+                  <tbody>
+                    <tr><td>前後左右移動</td><td>W / A / S / D</td></tr>
+                    <tr><td>ダッシュ（ADSで解除）</td><td>Shift</td></tr>
+                    <tr><td>しゃがみ / 立ち切替</td><td>C</td></tr>
+                    <tr><td>覗き出し（リーン）</td><td>Z / X（手動左右） ／ 遮蔽・角で ADS 自動ピーク＆オートリーン</td></tr>
+                    <tr><td>視点・照準移動</td><td>マウス（クリックでロック / Esc解除）</td></tr>
+                    <tr><td>射撃 / ADS（スコープ）</td><td>左クリック（Space） / 右クリック</td></tr>
+                    <tr><td>リロード / 視点切替</td><td>R / V（FPS ⇄ TPS）</td></tr>
+                    <tr><td>兵科変更予約</td><td>1: オフィサー / 2: ライフルマン / 3: スナイパー / 4: ガンナー</td></tr>
+                    <tr><td>特殊スキル</td><td>Q / B（オフィサー: 双眼鏡＋迫撃砲30s / ライフルマン: 土嚢設置 / スナイパー: タコツボ掘り / ガンナー: スモーク弾）</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="card">
+                <h2>ゲームパッド / スマホ / 観戦</h2>
+                <table class="controls-table">
+                  <thead><tr><th>操作</th><th>入力</th></tr></thead>
+                  <tbody>
+                    <tr><td>移動 / 視点（パッド）</td><td>左スティック / 右スティック</td></tr>
+                    <tr><td>射撃（迫撃砲要請）（パッド）</td><td>LT / RT</td></tr>
+                    <tr><td>左右リーン（パッド）</td><td>LB / RB</td></tr>
+                    <tr><td>ADS（自動ピーク＆リーン）（パッド）</td><td>A（トグル）</td></tr>
+                    <tr><td>特殊スキル / リロード（パッド）</td><td>B / X</td></tr>
+                    <tr><td>ダッシュ（パッド）</td><td>Y / L3</td></tr>
+                    <tr><td>立ち・しゃがみ / 視点切替（パッド）</td><td>R3 / BACK</td></tr>
+                    <tr><td>戦死中の出撃兵科選択（パッド）</td><td>左右入力で選択 → Aで決定</td></tr>
+                    <tr><td>スマホ操作</td><td>左スティック移動（奥でダッシュ） / 画面ドラッグ視点 / 右下ボタン</td></tr>
+                    <tr><td>観戦カメラ操作</td><td>ドラッグ回転 / ホイール拡大縮小 / WASD移動 / V切替 / Tab・[ ] 兵士切替</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </details>
+      </section>
+    </main>
+
+    <!-- ===================================================== -->
+    <!-- SERVER MODE                                           -->
+    <!-- ===================================================== -->
+    <main id="view-server" class="view-stack hidden-view">
+      <!-- 0. Host Title Switcher -->
+      <section class="card">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+          <div>
+            <h2 style="margin:0;">ホストするタイトル</h2>
+            <span class="muted" style="font-size:0.8rem;">LANサーバでホストするゲームを WING / TANK / ARMY で切り替えます</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-p1" id="btn-host-wing">← WING へ切替</button>
+            <button type="button" class="btn btn-sm" id="btn-host-tank" style="background:rgba(212,163,76,0.22);border-color:rgba(240,191,98,0.65);color:#ffe099;">← TANK へ切替</button>
+            <button type="button" class="btn btn-sm btn-accent" id="btn-host-army" disabled>ARMY（現在ホスト中）</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 1. Server Config -->
+      <section class="card">
+        <h2>サーバコンフィグ（<code>config.json</code> に自動保存）</h2>
+        <div class="lan-box" style="margin-bottom:14px;">
+          <span class="muted">このサーバの共有URL:</span>
+          <span class="lan-url" id="lan-url">取得中...</span>
+          <button type="button" class="btn btn-sm" id="btn-copy-url">URLコピー</button>
+          <span id="lan-advertise-badge" class="badge online">LAN公開中</span>
+          <span class="muted" id="client-summary" style="margin-left:auto;">接続: 0</span>
+        </div>
+
+        <div class="config-group">
+          <div class="config-group-head">
+            <span class="config-group-title">サーバに関する設定</span>
+          </div>
+          <div class="config-grid">
+            <label class="config-field">
+              <span>サーバ名（LAN一覧に表示）</span>
+              <input id="cfg-server-name" type="text" maxlength="40" placeholder="My Hangar">
+            </label>
+            <label class="config-field">
+              <span>待機ポート（次回起動時に反映）</span>
+              <input id="cfg-port" type="number" min="1024" max="65535" step="1">
+            </label>
+            <label class="config-field">
+              <span>デフォルト対戦人数</span>
+              <select id="cfg-preset">
+                <option value="6v6">6v6（12人）</option>
+                <option value="8v8">8v8（16人）</option>
+                <option value="12v12" selected>12v12（24人）</option>
+                <option value="16v16">16v16（32人）</option>
+              </select>
+            </label>
+            <label class="config-field config-field-check">
+              <input id="cfg-lan-advertise" type="checkbox" checked>
+              <span>LAN内にこのサーバを公開する</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="config-group">
+          <div class="config-group-head">
+            <span class="config-group-title">ゲームに関する設定</span>
+            <button type="button" class="btn btn-sm btn-p1" id="rule-preset-mobile">スマホ</button>
+            <button type="button" class="btn btn-sm" id="rule-preset-casual">カジュアル</button>
+            <button type="button" class="btn btn-sm" id="rule-preset-hardcore">ハードコア</button>
+          </div>
+          <div class="config-grid">
+            <label class="config-field">
+              <span>マップ</span>
+              <select id="cfg-army-map">
+                <option value="ramelle_bridge" selected>運河にかかる橋</option>
+                <option value="arnhem_station">廃墟の駅前広場</option>
+                <option value="normandy_beach">上陸戦</option>
+                <option value="bunker_maze">要塞の迷宮</option>
+                <option value="abbey_courtyard">修道院の中庭</option>
+                <option value="bocage_crossroads">ボカージュの交差点</option>
+                <option value="toy_sandbox">箱庭の砂場</option>
+              </select>
+            </label>
+            <label class="config-field">
+              <span>マッチ時間</span>
+              <select id="cfg-match-time">
+                <option value="0">無制限</option>
+                <option value="300">5分</option>
+                <option value="480" selected>8分</option>
+                <option value="600">10分</option>
+                <option value="900">15分</option>
+              </select>
+            </label>
+            <label class="config-field">
+              <span>AIの腕前（全体デフォルト）</span>
+              <select id="cfg-ai-skill">
+                <option value="rookie" selected>ルーキー</option>
+                <option value="normal">ノーマル</option>
+                <option value="veteran">ベテラン</option>
+              </select>
+            </label>
+            <label class="config-field config-field-check" style="padding-top:4px;">
+              <input id="cfg-ai-fill" type="checkbox" checked>
+              <span>AI賑やかし補充（空き枠をAI兵士で埋める）</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="config-group">
+          <div class="config-group-head">
+            <span class="config-group-title">詳細設定（全クライアント強制）</span>
+          </div>
+          <div class="config-grid">
+            <label class="config-field config-field-check" style="padding-top:4px;">
+              <input id="cfg-allow-autoaim" type="checkbox" checked>
+              <span>オートエイム許可（ADS時のみ）</span>
+            </label>
+            <label class="config-field config-field-check" style="padding-top:4px;">
+              <input id="cfg-show-markers" type="checkbox" checked>
+              <span>兵士頭上マーカー許可（OFFで非表示）</span>
+            </label>
+            <label class="config-field config-field-check" style="padding-top:4px;">
+              <input id="cfg-allow-tps" type="checkbox" checked>
+              <span>TPS視点許可（OFFでFPS固定）</span>
+            </label>
+            <label class="config-field config-field-check" style="padding-top:4px;">
+              <input id="cfg-explosive-ff" type="checkbox" checked>
+              <span>爆発物のフレンドリーファイア（ONで味方にも被弾）</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="config-actions">
+          <button type="button" class="btn btn-accent btn-sm" id="btn-save-config">設定を保存して反映</button>
+          <button type="button" class="btn btn-sm" id="btn-restart-server">サーバ再起動</button>
+          <span class="save-toast" id="config-save-status"></span>
+        </div>
+      </section>
+
+      <!-- 2. Team Assignment -->
+      <section class="card">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+          <h2 style="margin:0;">接続プレイヤーのチーム分け（Allies vs Axis）</h2>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <span class="muted" id="server-slot-count" style="margin-right:4px;">人間 0 / 24 人（総員 24 人）</span>
+            <span class="muted" id="server-ready-summary" style="margin-right:6px;">準備完了: 0 / 0 人</span>
+            <button type="button" class="btn btn-sm" id="btn-kick-all" style="color:#ffbe8a;border-color:#8a5a32;">全員退席</button>
+            <button type="button" class="btn btn-sm btn-p1" id="btn-balance-teams">バランス自動振分</button>
+            <button type="button" class="btn btn-sm" id="preset-6v6">6v6</button>
+            <button type="button" class="btn btn-sm" id="preset-8v8">8v8</button>
+            <button type="button" class="btn btn-sm" id="preset-12v12">12v12</button>
+            <button type="button" class="btn btn-sm" id="preset-16v16">16v16</button>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="team-column">
+            <div class="team-header blue">
+              <h2 style="margin:0;color:var(--p1);">ALLIES（連合軍）</h2>
+            </div>
+            <div class="slot-list" id="blue-slots"></div>
+          </div>
+          <div class="team-column">
+            <div class="team-header red">
+              <h2 style="margin:0;color:var(--p2);">AXIS（枢軸軍）</h2>
+            </div>
+            <div class="slot-list" id="red-slots"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. Game Start & Spectator -->
+      <section class="card">
+        <h2>ゲームスタート &amp; 観戦設定</h2>
+        <div class="server-start-bar">
+          <label class="lan-field" style="min-width:220px;">
+            <span>ホスト観戦モード</span>
+            <select id="cfg-spectator-mode">
+              <option value="overview" selected>俯瞰マップ（推奨）</option>
+              <option value="tps">兵士TPS（追尾）</option>
+              <option value="fps">兵士FPS（一人称）</option>
+              <option value="none">観戦しない</option>
+            </select>
+          </label>
+          <button type="button" class="btn btn-accent" id="btn-server-start" style="padding:12px 24px;font-size:1rem;">ゲームスタート</button>
+          <button type="button" class="btn" id="btn-server-end" style="padding:12px 18px;font-size:0.95rem;color:#ffb4a8;border-color:#a8463a;background:rgba(168,54,44,0.22);">ゲームを終了する</button>
+          <button type="button" class="btn" id="btn-server-return-lobby" style="padding:12px 16px;font-size:0.92rem;color:#ffd580;border-color:#9a7232;background:rgba(154,114,50,0.18);">全員ロビーへ戻す</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-left:auto;">
+            <button type="button" class="btn btn-sm" id="btn-reset-match">マッチリセット</button>
+          </div>
+        </div>
+        <div class="score-row">
+          <span style="color: var(--p1);">ALLIES チケット: <span id="team-tickets-blue">240</span></span>
+          <span style="color: var(--muted);">vs</span>
+          <span style="color: var(--p2);">AXIS チケット: <span id="team-tickets-red">240</span></span>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module">
+    const staleBanner = document.getElementById('stale-server-banner');
+    const restartBannerBtn = document.getElementById('a-btn-restart-banner');
+    const doRestart = async (btn, statusEl) => {
+      if (btn) { btn.disabled = true; btn.textContent = '再起動中...'; }
+      if (statusEl) statusEl.textContent = 'サーバを再起動しています...';
+      try { await fetch('./api/restart', { method: 'POST' }); } catch { /* ignore */ }
+      setTimeout(() => location.reload(), 1600);
+    };
+    restartBannerBtn?.addEventListener('click', () => doRestart(restartBannerBtn));
+
+    const urlParams = new URLSearchParams(location.search);
+    if (urlParams.get('reset') === '1') {
+      urlParams.delete('reset');
+      const qs = urlParams.toString();
+      history.replaceState(null, '', location.pathname + (qs ? `?${qs}` : ''));
+    }
+
+    const CLASS_LABELS = { officer: 'オフィサー', rifleman: 'ライフルマン', sniper: 'スナイパー', gunner: 'ガンナー' };
+    const isStaticMode = location.hostname.endsWith('.github.io') || location.protocol === 'file:';
+    const wsStatus = document.getElementById('ws-status');
+    const headerPortPill = document.getElementById('header-port-pill');
+    const headerServerName = document.getElementById('header-server-name');
+    const tabClient = document.getElementById('tab-client');
+    const tabServer = document.getElementById('tab-server');
+    const modeTabs = document.getElementById('mode-tabs');
+    const viewClient = document.getElementById('view-client');
+    const viewServer = document.getElementById('view-server');
+
+    function setActiveTab(tab) {
+      const isClient = tab !== 'server';
+      tabClient.classList.toggle('active', isClient);
+      tabServer.classList.toggle('active', !isClient);
+      viewClient.classList.toggle('hidden-view', !isClient);
+      viewServer.classList.toggle('hidden-view', isClient);
+    }
+    tabClient.addEventListener('click', () => setActiveTab('client'));
+    tabServer.addEventListener('click', () => setActiveTab('server'));
+
+    if (isStaticMode) {
+      tabServer.classList.add('hidden-view');
+      modeTabs.classList.add('hidden-view');
+      for (const el of document.querySelectorAll('.lan-only-section')) el.classList.add('hidden-view');
+      wsStatus.textContent = 'オフライン / ブラウザ単体モード';
+      headerPortPill.style.display = 'none';
+    } else if (urlParams.get('mode') === 'server' || urlParams.get('tab') === 'server') {
+      setActiveTab('server');
+    }
+
+    // Quick Launch controls
+    const qMap = document.getElementById('q-army-map');
+    const qTeam = document.getElementById('q-army-team');
+    const qSize = document.getElementById('q-army-size');
+    const qClass = document.getElementById('q-army-class');
+    const qAiSkill = document.getElementById('q-army-ai-skill');
+    const qAutoAim = document.getElementById('q-army-autoaim');
+    const qMarkers = document.getElementById('q-army-markers');
+    const qExplosiveFf = document.getElementById('q-army-explosive-ff');
+    function openQuick(opts = {}) {
+      const sp = new URLSearchParams();
+      const validMaps = ['ramelle_bridge', 'arnhem_station', 'normandy_beach', 'bunker_maze', 'abbey_courtyard', 'bocage_crossroads', 'toy_sandbox'];
+      sp.set('map', validMaps.includes(qMap?.value) ? qMap.value : 'ramelle_bridge');
+      sp.set('team', qTeam?.value === 'red' ? 'red' : 'blue');
+      sp.set('size', qSize.value || '12');
+      sp.set('class', qClass.value || 'rifleman');
+      sp.set('skill', qAiSkill?.value || 'normal');
+      sp.set('autoaim', qAutoAim?.checked === false ? '0' : '1');
+      sp.set('markers', qMarkers?.checked === false ? '0' : '1');
+      sp.set('eff', qExplosiveFf?.checked === false ? '0' : '1');
+      if (opts.touch) sp.set('touch', '1');
+      if (opts.spectate) sp.set('spectate', '1');
+      location.href = `./army-fps.html?${sp.toString()}`;
+    }
+    document.getElementById('q-btn-launch')?.addEventListener('click', () => openQuick({}));
+    document.getElementById('q-btn-spectate')?.addEventListener('click', () => openQuick({ spectate: true }));
+    document.getElementById('q-btn-mobile')?.addEventListener('click', () => openQuick({ touch: true }));
+
+    // Server / Lobby WebSocket state
+    const lanPilotName = document.getElementById('lan-pilot-name');
+    const lanClassSelect = document.getElementById('lan-class-select');
+    const lanServerSelect = document.getElementById('lan-server-select');
+    const lanScanStatus = document.getElementById('lan-scan-status');
+    const lanServerList = document.getElementById('lan-server-list');
+    const manualUrl = document.getElementById('manual-url');
+    const selectedServerSettings = document.getElementById('selected-server-settings');
+    const sectionMatching = document.getElementById('section-matching');
+    const matchConnectedServerName = document.getElementById('match-connected-server-name');
+    const matchConnectedServerUrl = document.getElementById('match-connected-server-url');
+    const btnJoinSelectedServer = document.getElementById('btn-join-selected-server');
+    const btnDisconnectServer = document.getElementById('btn-disconnect-server');
+    const matchReadySummary = document.getElementById('match-ready-summary');
+    const matchRulesSummary = document.getElementById('match-rules-summary');
+    const matchStartedBanner = document.getElementById('match-started-banner');
+    const matchBlueList = document.getElementById('match-blue-list');
+    const matchRedList = document.getElementById('match-red-list');
+    const btnToggleReady = document.getElementById('btn-toggle-ready');
+    const btnEnterMatchedTouch = document.getElementById('btn-enter-matched-touch');
+    const btnLeaveLobby = document.getElementById('btn-leave-lobby');
+    const mySlotStatus = document.getElementById('my-slot-status');
+
+    const lanUrlEl = document.getElementById('lan-url');
+    const lanAdvertiseBadge = document.getElementById('lan-advertise-badge');
+    const clientSummary = document.getElementById('client-summary');
+    const cfgName = document.getElementById('cfg-server-name');
+    const cfgPort = document.getElementById('cfg-port');
+    const cfgPreset = document.getElementById('cfg-preset');
+    const cfgArmyMap = document.getElementById('cfg-army-map');
+    const cfgLanAdv = document.getElementById('cfg-lan-advertise');
+    const cfgMatchTime = document.getElementById('cfg-match-time');
+    const cfgAiFill = document.getElementById('cfg-ai-fill');
+    const cfgAiSkill = document.getElementById('cfg-ai-skill');
+    const cfgAllowAutoAim = document.getElementById('cfg-allow-autoaim');
+    const cfgShowMarkers = document.getElementById('cfg-show-markers');
+    const cfgAllowTps = document.getElementById('cfg-allow-tps');
+    const cfgExplosiveFf = document.getElementById('cfg-explosive-ff');
+    const cfgSpecMode = document.getElementById('cfg-spectator-mode');
+    const configSaveStatus = document.getElementById('config-save-status');
+    const serverSlotCount = document.getElementById('server-slot-count');
+    const serverReadySummary = document.getElementById('server-ready-summary');
+    const blueSlots = document.getElementById('blue-slots');
+    const redSlots = document.getElementById('red-slots');
+    const teamTicketsBlue = document.getElementById('team-tickets-blue');
+    const teamTicketsRed = document.getElementById('team-tickets-red');
+
+    const THIS_TITLE = 'army';
+    const THIS_PAGE = 'army.html';
+    const TITLE_LABELS = { wing: 'WING', tank: 'TANK', army: 'ARMY' };
+    const TITLE_PAGES = { wing: 'wing.html', tank: 'tank.html', army: 'army.html' };
+    const wantAutoConnect = urlParams.get('connect') === '1';
+    let ws = null;
+    let wsConnected = false;
+    let connectedToMatch = false;
+    let configInit = false;
+    let mySlotId = null;
+    let myName = '';
+    let myReady = false;
+    let latestLobby = null;
+    let currentServerInfo = null;
+    let discoveredServers = [];
+    let matchLaunchedOnce = false;
+
+    const send = (obj) => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); };
+
+    function getMatchingServers() {
+      const list = [];
+      if (currentServerInfo && (currentServerInfo.activeTitle || 'wing') === THIS_TITLE) {
+        list.push({ ...currentServerInfo, isCurrent: true, url: location.origin + '/' });
+      }
+      for (const s of discoveredServers) {
+        if ((s.activeTitle || 'wing') === THIS_TITLE) list.push({ ...s, isCurrent: false });
+      }
+      return list;
+    }
+
+    function updateConnectionUi() {
+      const curTitle = currentServerInfo?.activeTitle || 'wing';
+      const curMatches = Boolean(currentServerInfo && curTitle === THIS_TITLE);
+      if (connectedToMatch && !curMatches) {
+        connectedToMatch = false;
+      }
+      sectionMatching?.classList.toggle('hidden-view', isStaticMode || !connectedToMatch);
+      if (connectedToMatch && currentServerInfo) {
+        if (matchConnectedServerName) matchConnectedServerName.textContent = currentServerInfo.serverName || 'BATTLE STATION';
+        if (matchConnectedServerUrl) matchConnectedServerUrl.textContent = location.origin + '/';
+      }
+      if (!isStaticMode && wsStatus) {
+        if (!wsConnected) {
+          wsStatus.textContent = 'サーバ未接続 / 再接続中...';
+          wsStatus.className = 'status-pill';
+          wsStatus.style.color = '#ffd580';
+          wsStatus.style.borderColor = '';
+        } else if (connectedToMatch && currentServerInfo) {
+          wsStatus.textContent = `接続中: ${currentServerInfo.serverName}`;
+          wsStatus.className = 'status-pill connected';
+          wsStatus.style.color = '#8effb7';
+          wsStatus.style.borderColor = 'rgba(77,255,145,0.5)';
+        } else if (curMatches) {
+          wsStatus.textContent = `未接続（${TITLE_LABELS[THIS_TITLE]} サーバ検出）`;
+          wsStatus.className = 'status-pill';
+          wsStatus.style.color = '#cbd8e6';
+          wsStatus.style.borderColor = '';
+        } else {
+          wsStatus.textContent = `待機中（現在 ${TITLE_LABELS[curTitle] || 'WING'} ホスト中）`;
+          wsStatus.className = 'status-pill';
+          wsStatus.style.color = '#ffd580';
+          wsStatus.style.borderColor = 'rgba(255,213,128,0.45)';
+        }
+      }
+    }
+
+    function disconnectFromServer() {
+      if (mySlotId) {
+        send({ type: 'armyLeaveLobby' });
+        mySlotId = null;
+        myReady = false;
+      }
+      connectedToMatch = false;
+      matchLaunchedOnce = false;
+      matchStartedBanner?.classList.add('hidden-view');
+      const sp = new URLSearchParams(location.search);
+      if (sp.has('connect')) {
+        sp.delete('connect');
+        history.replaceState(null, '', location.pathname + (sp.toString() ? `?${sp.toString()}` : ''));
+      }
+      updateConnectionUi();
+    }
+    btnDisconnectServer?.addEventListener('click', disconnectFromServer);
+
+    document.getElementById('btn-restart-client')?.addEventListener('click', () => doRestart(document.getElementById('btn-restart-client'), document.getElementById('restart-status-client')));
+    document.getElementById('btn-restart-server')?.addEventListener('click', () => doRestart(document.getElementById('btn-restart-server'), configSaveStatus));
+    document.getElementById('btn-copy-url')?.addEventListener('click', () => navigator.clipboard?.writeText(lanUrlEl.textContent));
+
+    document.getElementById('btn-host-wing')?.addEventListener('click', () => {
+      send({ type: 'setActiveTitle', title: 'wing' });
+      setTimeout(() => { location.href = './wing.html?tab=server'; }, 120);
+    });
+    document.getElementById('btn-host-tank')?.addEventListener('click', () => {
+      send({ type: 'setActiveTitle', title: 'tank' });
+      setTimeout(() => { location.href = './tank.html?tab=server'; }, 120);
+    });
+
+    function summarizeRulesBadges(container, rules) {
+      if (!container || !rules) return;
+      container.innerHTML = '';
+      const add = (text, cls = '') => {
+        const sp = document.createElement('span');
+        sp.className = `badge ${cls}`;
+        sp.textContent = text;
+        container.appendChild(sp);
+      };
+      const mapLabels = {
+        ramelle_bridge: '運河にかかる橋',
+        arnhem_station: '廃墟の駅前広場',
+        normandy_beach: '上陸戦',
+        bunker_maze: '要塞の迷宮',
+        abbey_courtyard: '修道院の中庭',
+        bocage_crossroads: 'ボカージュの交差点',
+        toy_sandbox: '箱庭の砂場',
+      };
+      add(mapLabels[rules.mapId] || '運河にかかる橋');
+      add(`${rules.perTeam || 12}v${rules.perTeam || 12}`, 'online');
+      add(rules.matchTimeSec > 0 ? `制限 ${Math.round(rules.matchTimeSec / 60)}分` : '時間無制限');
+      add(rules.aiFill !== false ? 'AI補充: ON' : 'AI補充: OFF');
+      const aiSkillLabels = { rookie: 'ルーキー', normal: 'ノーマル', veteran: 'ベテラン' };
+      add(`AI: ${aiSkillLabels[rules.aiSkill] || 'ノーマル'}`);
+      add(rules.allowAutoAim !== false ? 'Auto照準: 許可' : 'Auto照準: 禁止');
+      add(rules.showMarkers !== false ? '頭上マーカー: ON' : '頭上マーカー: OFF');
+      add(rules.allowTps !== false ? 'TPS: 許可' : 'FPS固定');
+      add(rules.explosiveFriendlyFire !== false ? '爆発物FF: ON' : '爆発物FF: OFF');
+      const pt = rules.perTeam || 12;
+      const cap = pt >= 16 ? 3 : (pt >= 8 ? 2 : 1);
+      add(`特別兵科上限: 各${cap}`);
+    }
+
+    function applyConfigToUi(cfg, force = false) {
+      if (!cfg) return;
+      headerServerName.textContent = cfg.serverName || 'Lobby';
+      lanAdvertiseBadge.textContent = cfg.lanAdvertise ? 'LAN公開中' : 'LAN非公開';
+      lanAdvertiseBadge.className = cfg.lanAdvertise ? 'badge online' : 'badge';
+      if (force || !configInit) {
+        configInit = true;
+        cfgName.value = cfg.serverName || '';
+        cfgPort.value = String(cfg.port || 3000);
+        cfgPreset.value = ['6v6', '8v8', '12v12', '16v16'].includes(cfg.armyPreset) ? cfg.armyPreset : '12v12';
+        if (cfgArmyMap) cfgArmyMap.value = ['ramelle_bridge', 'arnhem_station', 'normandy_beach', 'bunker_maze', 'abbey_courtyard', 'bocage_crossroads', 'toy_sandbox'].includes(cfg.armyMap) ? cfg.armyMap : 'ramelle_bridge';
+        cfgLanAdv.checked = Boolean(cfg.lanAdvertise);
+        cfgMatchTime.value = String(cfg.armyMatchTimeSec ?? 480);
+        cfgAiFill.checked = cfg.armyAiFill !== false;
+        if (cfgAiSkill) cfgAiSkill.value = ['rookie', 'normal', 'veteran'].includes(cfg.armyAiSkill) ? cfg.armyAiSkill : 'rookie';
+        cfgAllowAutoAim.checked = cfg.armyAllowAutoAim !== false;
+        if (cfgShowMarkers) cfgShowMarkers.checked = cfg.armyShowMarkers !== false;
+        cfgAllowTps.checked = cfg.armyAllowTps !== false;
+        if (cfgExplosiveFf) cfgExplosiveFf.checked = cfg.armyExplosiveFriendlyFire !== false;
+        cfgSpecMode.value = ['overview', 'tps', 'fps', 'none'].includes(cfg.armySpectatorMode) ? cfg.armySpectatorMode : 'overview';
+      }
+    }
+
+    function saveServerConfig() {
+      const payload = {
+        serverName: cfgName.value.trim(),
+        port: Number.parseInt(cfgPort.value, 10) || 3000,
+        armyPreset: cfgPreset.value,
+        armyMap: cfgArmyMap ? cfgArmyMap.value : 'ramelle_bridge',
+        lanAdvertise: cfgLanAdv.checked,
+        armyMatchTimeSec: Number.parseInt(cfgMatchTime.value, 10) || 0,
+        armyAiFill: cfgAiFill.checked,
+        armyAiSkill: cfgAiSkill ? cfgAiSkill.value : 'rookie',
+        armyAllowAutoAim: cfgAllowAutoAim.checked,
+        armyShowMarkers: cfgShowMarkers ? cfgShowMarkers.checked : true,
+        armyAllowTps: cfgAllowTps.checked,
+        armyExplosiveFriendlyFire: cfgExplosiveFf ? cfgExplosiveFf.checked : true,
+        armySpectatorMode: cfgSpecMode.value,
+      };
+      send({ type: 'updateConfig', config: payload });
+      configSaveStatus.textContent = '保存して反映しました';
+      setTimeout(() => { configSaveStatus.textContent = ''; }, 2400);
+    }
+    document.getElementById('btn-save-config')?.addEventListener('click', saveServerConfig);
+
+    const setRulePreset = (mode) => {
+      if (mode === 'mobile') {
+        cfgAllowAutoAim.checked = true;
+        if (cfgShowMarkers) cfgShowMarkers.checked = true;
+        cfgAllowTps.checked = true;
+        if (cfgAiSkill) cfgAiSkill.value = 'rookie';
+      } else if (mode === 'casual') {
+        cfgAllowAutoAim.checked = true;
+        if (cfgShowMarkers) cfgShowMarkers.checked = true;
+        cfgAllowTps.checked = true;
+        if (cfgAiSkill) cfgAiSkill.value = 'normal';
+      } else if (mode === 'hardcore') {
+        cfgAllowAutoAim.checked = false;
+        if (cfgShowMarkers) cfgShowMarkers.checked = false;
+        cfgAllowTps.checked = false;
+        if (cfgAiSkill) cfgAiSkill.value = 'veteran';
+      }
+      saveServerConfig();
+    };
+    document.getElementById('rule-preset-mobile')?.addEventListener('click', () => setRulePreset('mobile'));
+    document.getElementById('rule-preset-casual')?.addEventListener('click', () => setRulePreset('casual'));
+    document.getElementById('rule-preset-hardcore')?.addEventListener('click', () => setRulePreset('hardcore'));
+
+    // Server team & preset buttons
+    document.getElementById('btn-kick-all')?.addEventListener('click', () => send({ type: 'armyKickAll' }));
+    document.getElementById('btn-balance-teams')?.addEventListener('click', () => send({ type: 'armyBalanceTeams' }));
+    for (const key of ['6v6', '8v8', '12v12', '16v16']) {
+      document.getElementById(`preset-${key}`)?.addEventListener('click', () => send({ type: 'armyApplyPreset', preset: key }));
+    }
+
+    function openGameUrl(opts = {}) {
+      const sp = new URLSearchParams();
+      sp.set('online', '1');
+      if (opts.spectate) {
+        sp.set('spectate', opts.spectate);
+      } else {
+        sp.set('slot', String(opts.slotId || mySlotId || 1));
+        if (myName || lanPilotName.value.trim()) sp.set('name', myName || lanPilotName.value.trim());
+        sp.set('class', lanClassSelect.value || 'rifleman');
+        if (opts.touch) sp.set('touch', '1');
+      }
+      location.href = `./army-fps.html?${sp.toString()}`;
+    }
+
+    document.getElementById('btn-server-start')?.addEventListener('click', () => {
+      const sm = cfgSpecMode.value || 'overview';
+      send({ type: 'updateConfig', config: { armySpectatorMode: sm } });
+      send({ type: 'armyLaunchMatch', spectatorMode: sm });
+      if (sm !== 'none') {
+        setTimeout(() => openGameUrl({ spectate: sm }), 180);
+      }
+    });
+    document.getElementById('btn-server-end')?.addEventListener('click', () => send({ type: 'armyEndMatch' }));
+    document.getElementById('btn-server-return-lobby')?.addEventListener('click', () => send({ type: 'armyReturnToLobby' }));
+    document.getElementById('btn-reset-match')?.addEventListener('click', () => send({ type: 'armyResetMatch' }));
+
+    // Client lobby actions
+    function joinOrToggleReady(isMobile = false) {
+      if (!mySlotId) {
+        send({
+          type: 'armyJoinLobby',
+          name: lanPilotName.value.trim(),
+          classId: lanClassSelect.value || 'rifleman',
+          ready: true,
+          isMobile,
+        });
+      } else {
+        myReady = !myReady;
+        send({ type: 'armySetReady', ready: myReady, isMobile });
+      }
+    }
+    btnToggleReady?.addEventListener('click', () => joinOrToggleReady(false));
+    btnEnterMatchedTouch?.addEventListener('click', () => {
+      if (!mySlotId) {
+        send({
+          type: 'armyJoinLobby',
+          name: lanPilotName.value.trim(),
+          classId: lanClassSelect.value || 'rifleman',
+          ready: true,
+          isMobile: true,
+        });
+      } else {
+        openGameUrl({ slotId: mySlotId, touch: true });
+      }
+    });
+    btnLeaveLobby?.addEventListener('click', () => send({ type: 'armyLeaveLobby' }));
+    lanClassSelect?.addEventListener('change', () => {
+      if (mySlotId) send({ type: 'armySetClass', slotId: mySlotId, classId: lanClassSelect.value, immediate: true });
+    });
+    document.getElementById('btn-banner-enter')?.addEventListener('click', () => openGameUrl({ slotId: mySlotId }));
+    document.getElementById('btn-banner-enter-touch')?.addEventListener('click', () => openGameUrl({ slotId: mySlotId, touch: true }));
+
+    function renderSlotRow(s, isServerView) {
+      const row = document.createElement('div');
+      row.className = 'slot-card';
+      if (s.id === mySlotId) row.style.borderColor = 'rgba(95, 195, 255, 0.85)';
+
+      const info = document.createElement('div');
+      info.style.display = 'flex';
+      info.style.alignItems = 'center';
+      info.style.gap = '6px';
+      info.style.flexWrap = 'wrap';
+      info.style.minWidth = '0';
+
+      const badge = document.createElement('span');
+      badge.className = `badge ${s.controller === 'human' ? (s.ready ? 'online' : '') : ''}`;
+      badge.textContent = s.controller === 'human' ? (s.ready ? 'READY' : '待機') : 'AI';
+      const name = document.createElement('span');
+      name.style.fontWeight = '700';
+      name.style.fontSize = '0.82rem';
+      name.textContent = s.name + (s.isMobile ? ' 📱' : '');
+      const clsTag = document.createElement('span');
+      clsTag.className = 'muted';
+      clsTag.style.fontSize = '0.74rem';
+      clsTag.textContent = `[${CLASS_LABELS[s.classId] || s.classId}]`;
+      info.append(badge, name, clsTag);
+      row.appendChild(info);
+
+      if (isServerView) {
+        const actions = document.createElement('div');
+        actions.style.display = 'flex';
+        actions.style.gap = '4px';
+        actions.style.marginLeft = 'auto';
+        actions.style.flexWrap = 'wrap';
+
+        const swapBtn = document.createElement('button');
+        swapBtn.type = 'button';
+        swapBtn.className = 'btn btn-sm';
+        swapBtn.textContent = '⇄';
+        swapBtn.title = '陣営移動';
+        swapBtn.addEventListener('click', () => send({ type: 'armySetTeam', slotId: s.id, team: s.team === 'blue' ? 'red' : 'blue' }));
+        actions.appendChild(swapBtn);
+
+        const clsSel = document.createElement('select');
+        clsSel.style.fontSize = '0.72rem';
+        clsSel.style.padding = '2px 4px';
+        clsSel.style.background = '#0d151d';
+        clsSel.style.color = '#e8f1fa';
+        clsSel.style.border = '1px solid #2b3d4f';
+        clsSel.style.borderRadius = '4px';
+        for (const [k, label] of Object.entries(CLASS_LABELS)) {
+          const o = document.createElement('option');
+          o.value = k; o.textContent = label;
+          if (k === s.classId) o.selected = true;
+          clsSel.appendChild(o);
+        }
+        clsSel.addEventListener('change', () => send({ type: 'armySetClass', slotId: s.id, classId: clsSel.value, immediate: true }));
+        actions.appendChild(clsSel);
+
+        if (s.controller === 'human') {
+          const kickBtn = document.createElement('button');
+          kickBtn.type = 'button';
+          kickBtn.className = 'btn btn-sm';
+          kickBtn.textContent = '退席';
+          kickBtn.addEventListener('click', () => send({ type: 'armyKickSlot', slotId: s.id }));
+          actions.appendChild(kickBtn);
+        } else {
+          const skSel = document.createElement('select');
+          skSel.style.fontSize = '0.70rem';
+          skSel.style.padding = '2px 3px';
+          skSel.style.background = '#0d151d';
+          skSel.style.color = '#cbd8e6';
+          skSel.style.border = '1px solid #2b3d4f';
+          skSel.style.borderRadius = '4px';
+          for (const [k, label] of [['rookie', 'ルーキー'], ['normal', 'ノーマル'], ['veteran', 'ベテラン']]) {
+            const o = document.createElement('option');
+            o.value = k; o.textContent = label;
+            if (k === s.aiSkill) o.selected = true;
+            skSel.appendChild(o);
+          }
+          skSel.addEventListener('change', () => send({ type: 'armySetAiSkill', slotId: s.id, skill: skSel.value }));
+          actions.appendChild(skSel);
+        }
+        row.appendChild(actions);
+      }
+      return row;
+    }
+
+    function renderLobby(lobby) {
+      latestLobby = lobby;
+      if (!lobby) return;
+      applyConfigToUi(lobby.config);
+      summarizeRulesBadges(matchRulesSummary, lobby.rules);
+      const soldiers = lobby.soldiers || [];
+      const blue = soldiers.filter((s) => s.team === 'blue');
+      const red = soldiers.filter((s) => s.team === 'red');
+      const readyText = `準備完了: ${lobby.clients?.readyCount ?? 0} / ${lobby.clients?.humanTotal ?? 0} 人`;
+      matchReadySummary.textContent = readyText;
+      serverReadySummary.textContent = readyText;
+      serverSlotCount.textContent = `人間 ${lobby.clients?.humanTotal ?? 0} / ${lobby.clients?.maxHumans ?? 24} 人（総員 ${soldiers.length} 人）`;
+      clientSummary.textContent = `接続: ${lobby.clients?.total ?? 0}`;
+      teamTicketsBlue.textContent = String(lobby.tickets?.blue ?? 0);
+      teamTicketsRed.textContent = String(lobby.tickets?.red ?? 0);
+
+      matchBlueList.innerHTML = '';
+      matchRedList.innerHTML = '';
+      blueSlots.innerHTML = '';
+      redSlots.innerHTML = '';
+      // Show humans first, then AI
+      const sortFn = (a, b) => (a.controller === 'human' ? 0 : 1) - (b.controller === 'human' ? 0 : 1) || a.id - b.id;
+      for (const s of [...blue].sort(sortFn)) {
+        matchBlueList.appendChild(renderSlotRow(s, false));
+        blueSlots.appendChild(renderSlotRow(s, true));
+      }
+      for (const s of [...red].sort(sortFn)) {
+        matchRedList.appendChild(renderSlotRow(s, false));
+        redSlots.appendChild(renderSlotRow(s, true));
+      }
+
+      const me = mySlotId ? soldiers.find((s) => s.id === mySlotId) : null;
+      if (me) {
+        myReady = Boolean(me.ready);
+        mySlotStatus.textContent = `参加中: #${me.id} ${me.name} [${me.team === 'blue' ? 'Allies' : 'Axis'} / ${CLASS_LABELS[me.classId] || me.classId}]`;
+        btnToggleReady.textContent = me.ready ? '準備完了を解除' : '準備完了にする';
+        btnLeaveLobby.style.display = '';
+      } else {
+        mySlotId = null;
+        myReady = false;
+        mySlotStatus.textContent = 'このサーバのマッチングに未参加';
+        btnToggleReady.textContent = '参加して準備完了にする';
+        btnLeaveLobby.style.display = 'none';
+      }
+      matchStartedBanner.classList.toggle('hidden-view', !matchLaunchedOnce);
+    }
+
+    function renderLanServers(servers, available = true) {
+      discoveredServers = Array.isArray(servers) ? servers : [];
+      const matching = getMatchingServers();
+      const prevVal = lanServerSelect.value;
+      lanServerSelect.innerHTML = '';
+      if (matching.length === 0) {
+        const o = document.createElement('option');
+        o.value = '';
+        o.disabled = true;
+        o.selected = true;
+        const curTitle = currentServerInfo?.activeTitle || 'wing';
+        o.textContent = currentServerInfo && curTitle !== THIS_TITLE
+          ? `${TITLE_LABELS[THIS_TITLE]} ホスト中のサーバがありません（現在: ${TITLE_LABELS[curTitle]} ホスト中）`
+          : `${TITLE_LABELS[THIS_TITLE]} ホスト中のサーバが見つかりません`;
+        lanServerSelect.appendChild(o);
+        if (btnJoinSelectedServer) btnJoinSelectedServer.disabled = true;
+      } else {
+        matching.forEach((s, idx) => {
+          const o = document.createElement('option');
+          o.value = String(idx);
+          const tag = s.isCurrent ? '[現在] ' : '';
+          o.textContent = `${tag}[${TITLE_LABELS[THIS_TITLE]}] ${s.serverName || 'BATTLE STATION'}`;
+          lanServerSelect.appendChild(o);
+        });
+        if (prevVal && Number.parseInt(prevVal, 10) < matching.length) {
+          lanServerSelect.value = prevVal;
+        }
+        if (btnJoinSelectedServer) btnJoinSelectedServer.disabled = false;
+      }
+      const curTitle = currentServerInfo?.activeTitle || 'wing';
+      if (!available) {
+        lanScanStatus.textContent = 'UDP探索不可（手動接続を使用してください）';
+      } else if (matching.length === 0 && currentServerInfo && curTitle !== THIS_TITLE) {
+        lanScanStatus.textContent = `現在のサーバは [${TITLE_LABELS[curTitle]}] をホスト中です。${TITLE_LABELS[THIS_TITLE]} サーバを選択するか、サーバモードで切り替えてください。`;
+      } else if (discoveredServers.length > 0) {
+        lanScanStatus.textContent = `${discoveredServers.length} 台のLANサーバを検出（${TITLE_LABELS[THIS_TITLE]} 対応: ${matching.length} 台）`;
+      } else if (matching.length > 0) {
+        lanScanStatus.textContent = `${TITLE_LABELS[THIS_TITLE]} サーバに接続可能です（「選択サーバへ接続」を押してください）`;
+      } else {
+        lanScanStatus.textContent = '公開中のLANサーバは見つかりませんでした';
+      }
+      lanServerList.innerHTML = '';
+      discoveredServers.forEach((s) => {
+        const sTitle = s.activeTitle || 'wing';
+        const card = document.createElement('div');
+        card.className = 'lan-server-card';
+        const meta = document.createElement('div');
+        meta.className = 'lan-server-meta';
+        const name = document.createElement('span');
+        name.className = 'lan-server-name';
+        name.textContent = `[${TITLE_LABELS[sTitle] || 'WING'}] ${s.serverName}`;
+        const sub = document.createElement('span');
+        sub.className = 'muted';
+        sub.textContent = s.url;
+        meta.append(name, sub);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn btn-sm btn-p1';
+        btn.textContent = sTitle === THIS_TITLE ? '移動して接続' : `${TITLE_LABELS[sTitle] || 'WING'} ロビーを開く`;
+        btn.addEventListener('click', () => {
+          const pname = lanPilotName.value.trim();
+          const targetPage = TITLE_PAGES[sTitle] || THIS_PAGE;
+          location.href = `${s.url}${targetPage}?connect=1${pname ? `&name=${encodeURIComponent(pname)}` : ''}`;
+        });
+        card.append(meta, btn);
+        lanServerList.appendChild(card);
+      });
+      updateConnectionUi();
+    }
+
+    document.getElementById('btn-scan-lan')?.addEventListener('click', () => send({ type: 'scanLan' }));
+    btnJoinSelectedServer?.addEventListener('click', () => {
+      const matching = getMatchingServers();
+      const idx = Number.parseInt(lanServerSelect.value, 10) || 0;
+      const target = matching[idx] || matching[0];
+      if (!target) return;
+      if (target.isCurrent) {
+        connectedToMatch = true;
+        updateConnectionUi();
+        if (latestLobby) renderLobby(latestLobby);
+        sectionMatching?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      } else {
+        const pname = lanPilotName.value.trim();
+        location.href = `${target.url}${THIS_PAGE}?connect=1${pname ? `&name=${encodeURIComponent(pname)}` : ''}`;
+      }
+    });
+    document.getElementById('btn-manual-connect')?.addEventListener('click', () => {
+      let raw = (manualUrl.value || '').trim();
+      if (!raw) return;
+      if (!/^https?:\/\//i.test(raw)) raw = `http://${raw}`;
+      if (!raw.endsWith('/')) raw += '/';
+      const pname = lanPilotName.value.trim();
+      location.href = `${raw}${THIS_PAGE}?connect=1${pname ? `&name=${encodeURIComponent(pname)}` : ''}`;
+    });
+
+    if (!isStaticMode) {
+      const connect = () => {
+        const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        ws = new WebSocket(`${proto}//${location.host}`);
+        ws.addEventListener('open', () => {
+          wsConnected = true;
+          updateConnectionUi();
+          send({ type: 'armyHello', role: 'lobby', name: lanPilotName.value.trim() });
+          send({ type: 'scanLan' });
+        });
+        ws.addEventListener('message', (ev) => {
+          let msg;
+          try { msg = JSON.parse(ev.data); } catch { return; }
+          if (msg.type === 'serverInfo') {
+            currentServerInfo = { serverId: msg.serverId, serverName: msg.serverName, activeTitle: msg.activeTitle || 'wing' };
+            if (!msg.capabilities?.armyMulti) staleBanner?.classList.remove('hidden-view');
+            headerPortPill.textContent = `PORT ${msg.port || '--'}`;
+            lanUrlEl.textContent = (msg.lanUrls && msg.lanUrls[0]) ? `${msg.lanUrls[0]}army.html` : `${location.origin}/army.html`;
+            applyConfigToUi(msg.config);
+            if (wantAutoConnect && currentServerInfo.activeTitle === THIS_TITLE) {
+              connectedToMatch = true;
+            } else if (currentServerInfo.activeTitle !== THIS_TITLE) {
+              connectedToMatch = false;
+            }
+            renderLanServers(msg.lanServers || [], msg.discoveryAvailable !== false);
+          } else if (msg.type === 'activeTitleChanged') {
+            const nextTitle = msg.activeTitle || 'wing';
+            if (currentServerInfo) currentServerInfo.activeTitle = nextTitle;
+            if (nextTitle !== THIS_TITLE) {
+              if (mySlotId) { send({ type: 'armyLeaveLobby' }); mySlotId = null; myReady = false; }
+              connectedToMatch = false;
+              matchLaunchedOnce = false;
+            }
+            renderLanServers(discoveredServers, true);
+          } else if (msg.type === 'lanServers') {
+            renderLanServers(msg.servers || [], msg.available !== false);
+          } else if (msg.type === 'armyLobbyState') {
+            renderLobby(msg);
+          } else if (msg.type === 'armyLobbyJoined') {
+            mySlotId = msg.slotId;
+            myName = msg.name;
+            myReady = Boolean(msg.ready);
+            if (currentServerInfo?.activeTitle === THIS_TITLE) connectedToMatch = true;
+            updateConnectionUi();
+            if (msg.isMobile) {
+              setTimeout(() => openGameUrl({ slotId: mySlotId, touch: true }), 120);
+            }
+          } else if (msg.type === 'armyLobbyLeft' || msg.type === 'armyKicked') {
+            mySlotId = null;
+            myReady = false;
+            if (msg.type === 'armyKicked') alert('管理者により退席しました');
+          } else if (msg.type === 'armyLobbyFull') {
+            alert(msg.message || '満員です（最大24名）');
+          } else if (msg.type === 'armyClassFull') {
+            alert(`${CLASS_LABELS[msg.classId] || msg.classId} は上限（各チーム${msg.cap}名）に達しています`);
+          } else if (msg.type === 'armyMatchStarted') {
+            if (connectedToMatch || mySlotId) {
+              matchLaunchedOnce = true;
+              matchStartedBanner.classList.remove('hidden-view');
+              if (mySlotId) openGameUrl({ slotId: mySlotId, touch: false });
+            }
+          } else if (msg.type === 'armyReturnToLobby') {
+            matchLaunchedOnce = false;
+            matchStartedBanner.classList.add('hidden-view');
+          } else if (msg.type === 'configUpdated') {
+            if (msg.config?.activeTitle && currentServerInfo) {
+              currentServerInfo.activeTitle = msg.config.activeTitle;
+            }
+            applyConfigToUi(msg.config, true);
+            renderLanServers(discoveredServers, true);
+          }
+        });
+        ws.addEventListener('close', () => {
+          wsConnected = false;
+          updateConnectionUi();
+          setTimeout(connect, 1400);
+        });
+      };
+      connect();
+    }
+  </script>
+</body>
+</html>

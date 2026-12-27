@@ -249,7 +249,7 @@
             <select id="lan-server-select"></select>
           </label>
           <button type="button" class="btn btn-sm btn-p1" id="btn-scan-lan">LANをスキャン</button>
-          <button type="button" class="btn btn-sm btn-accent" id="btn-join-selected-server">選択サーバへ参加</button>
+          <button type="button" class="btn btn-sm btn-accent" id="btn-join-selected-server" disabled>選択サーバへ接続</button>
         </div>
 
         <div id="selected-server-settings" class="rule-badges"></div>
@@ -266,8 +266,15 @@
         <div class="lan-server-list" id="lan-server-list"></div>
       </section>
 
-      <!-- 3. Matching Status (hidden on GitHub Pages / static mode) -->
-      <section class="card lan-only-section" id="section-matching">
+      <!-- 3. Matching Status (hidden until connected to a matching WING server) -->
+      <section class="card lan-only-section hidden-view" id="section-matching">
+        <div class="lan-box" id="match-connected-server-bar" style="margin-bottom:10px;padding:7px 10px;">
+          <span class="badge online" id="match-connected-title">WING</span>
+          <span class="muted">接続中のサーバ:</span>
+          <strong id="match-connected-server-name">-</strong>
+          <span class="muted" id="match-connected-server-url" style="font-size:0.76rem;"></span>
+          <button type="button" class="btn btn-sm" id="btn-disconnect-server" style="margin-left:auto;">切断する</button>
+        </div>
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
           <h2 style="margin:0;">マッチング状況</h2>
           <span class="muted" id="match-ready-summary">準備完了: 0 / 0 人</span>
@@ -326,7 +333,7 @@
             <tbody>
               <tr><td>ピッチ（下に引くと上昇） / ロール</td><td>左スティック（LT中は精密エイム）</td></tr>
               <tr><td>コックピット見回し</td><td>右スティック</td></tr>
-              <tr><td>視点切替（コックピット / 後方）</td><td>R3（右スティック押し込み）</td></tr>
+              <tr><td>視点切替（コックピット / 後方）</td><td>BACK（View / −）</td></tr>
               <tr><td>ラダー（ヨー左右）</td><td>LB / RB（L / R）</td></tr>
               <tr><td>強ブレーキ（地上）／エアブレーキ（Me 263空中）</td><td>LB + RB 同時押し（L + R）</td></tr>
               <tr><td>スロットル アップ / ダウン（100%止＋WEP）</td><td>Y / A（上 X / 下 B）</td></tr>
@@ -381,6 +388,7 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button type="button" class="btn btn-sm btn-accent" id="btn-host-wing" disabled>WING（現在ホスト中）</button>
             <button type="button" class="btn btn-sm" id="btn-host-tank" style="background:rgba(212,163,76,0.22);border-color:rgba(240,191,98,0.65);color:#ffe099;">TANK へ切替 →</button>
+            <button type="button" class="btn btn-sm" id="btn-host-army" style="background:rgba(62,198,118,0.22);border-color:rgba(98,232,152,0.65);color:#8effb7;">ARMY へ切替 →</button>
           </div>
         </div>
       </section>
@@ -715,6 +723,11 @@
     const lanScanStatus = document.getElementById('lan-scan-status');
     const lanServerList = document.getElementById('lan-server-list');
     const manualUrlInput = document.getElementById('manual-url');
+    const sectionMatching = document.getElementById('section-matching');
+    const matchConnectedServerName = document.getElementById('match-connected-server-name');
+    const matchConnectedServerUrl = document.getElementById('match-connected-server-url');
+    const btnJoinSelectedServer = document.getElementById('btn-join-selected-server');
+    const btnDisconnectServer = document.getElementById('btn-disconnect-server');
     const matchReadySummary = document.getElementById('match-ready-summary');
     const matchStartedBanner = document.getElementById('match-started-banner');
     const matchRulesSummary = document.getElementById('match-rules-summary');
@@ -913,6 +926,14 @@
         }
       } catch { /* ignore */ }
       setTimeout(() => { location.href = './tank.html?tab=server'; }, 120);
+    });
+    document.getElementById('btn-host-army')?.addEventListener('click', () => {
+      try {
+        if (ws && ws.readyState === 1) {
+          ws.send(JSON.stringify({ type: 'setActiveTitle', title: 'army' }));
+        }
+      } catch { /* ignore */ }
+      setTimeout(() => { location.href = './army.html?tab=server'; }, 120);
     });
 
     function enterStaticMode() {
@@ -1213,9 +1234,17 @@
     document.getElementById('q-launch-touch').addEventListener('click', () => launchQuick('touch'));
 
     // --- LAN Server Discovery & Selector (Client Mode) ---
+    const THIS_TITLE = 'wing';
+    const THIS_PAGE = 'wing.html';
+    const TITLE_LABELS = { wing: 'WING', tank: 'TANK', army: 'ARMY' };
+    const TITLE_PAGES = { wing: 'wing.html', tank: 'tank.html', army: 'army.html' };
+    const wantAutoConnect = urlParams.get('connect') === '1';
+    let wsConnected = false;
+    let connectedToMatch = false;
+
     function getAllSelectableServers() {
       const list = [];
-      if (currentServerInfo) {
+      if (currentServerInfo && (currentServerInfo.activeTitle || 'wing') === THIS_TITLE) {
         list.push({
           ...currentServerInfo,
           isCurrent: true,
@@ -1223,10 +1252,65 @@
         });
       }
       for (const s of discoveredServers) {
-        list.push({ ...s, isCurrent: false });
+        if ((s.activeTitle || 'wing') === THIS_TITLE) {
+          list.push({ ...s, isCurrent: false });
+        }
       }
       return list;
     }
+
+    function updateConnectionUi() {
+      const curTitle = currentServerInfo?.activeTitle || 'wing';
+      const curMatches = Boolean(currentServerInfo && curTitle === THIS_TITLE);
+      if (connectedToMatch && !curMatches) connectedToMatch = false;
+      sectionMatching?.classList.toggle('hidden-view', isStaticMode || !connectedToMatch);
+      if (connectedToMatch && currentServerInfo) {
+        if (matchConnectedServerName) matchConnectedServerName.textContent = currentServerInfo.serverName || 'BATTLE STATION';
+        if (matchConnectedServerUrl) matchConnectedServerUrl.textContent = location.origin + '/';
+      }
+      if (!isStaticMode && wsStatus) {
+        if (!wsConnected) {
+          wsStatus.textContent = '切断 — 再接続中...';
+          wsStatus.className = 'status-pill';
+          wsStatus.style.color = '#ffd580';
+          wsStatus.style.borderColor = '';
+        } else if (connectedToMatch && currentServerInfo) {
+          wsStatus.textContent = `接続中: ${currentServerInfo.serverName}`;
+          wsStatus.className = 'status-pill online';
+          wsStatus.style.color = '#8effb7';
+          wsStatus.style.borderColor = 'rgba(77,255,145,0.5)';
+        } else if (curMatches) {
+          wsStatus.textContent = `未接続（${TITLE_LABELS[THIS_TITLE]} サーバ検出）`;
+          wsStatus.className = 'status-pill';
+          wsStatus.style.color = '#cbd8e6';
+          wsStatus.style.borderColor = '';
+        } else {
+          wsStatus.textContent = `待機中（現在 ${TITLE_LABELS[curTitle] || 'TANK'} ホスト中）`;
+          wsStatus.className = 'status-pill';
+          wsStatus.style.color = '#ffd580';
+          wsStatus.style.borderColor = 'rgba(255,213,128,0.45)';
+        }
+      }
+    }
+
+    function disconnectFromServer() {
+      if (myLobbySlotId) {
+        send({ type: 'leaveLobby' });
+        myLobbySlotId = null;
+        myLobbyReady = false;
+        myLobbyMobile = false;
+      }
+      connectedToMatch = false;
+      matchStartedBanner?.classList.add('hidden-view');
+      const sp = new URLSearchParams(location.search);
+      if (sp.has('connect')) {
+        sp.delete('connect');
+        history.replaceState(null, '', location.pathname + (sp.toString() ? `?${sp.toString()}` : ''));
+      }
+      updateLobbyButtons();
+      updateConnectionUi();
+    }
+    btnDisconnectServer?.addEventListener('click', disconnectFromServer);
 
     function renderSelectedServerSettings() {
       const all = getAllSelectableServers();
@@ -1244,32 +1328,49 @@
       const prevVal = lanServerSelect.value;
       lanServerSelect.innerHTML = '';
       const all = getAllSelectableServers();
-      all.forEach((s, idx) => {
+      if (all.length === 0) {
         const opt = document.createElement('option');
-        opt.value = String(idx);
-        const tag = s.isCurrent ? '[現在のサーバ] ' : '';
-        const titleTag = s.activeTitle === 'tank' ? '[TANK] ' : '[WING] ';
-        const count = s.aircraftCount != null ? ` | 機:${s.aircraftCount}` : '';
-        const cli = s.onlineClients != null ? ` / 接続:${s.onlineClients}` : '';
-        opt.textContent = `${tag}${titleTag}${s.serverName || 'BATTLE STATION'} (${summarizeRulesText(s.startMode || startMode, s.rules || latestRules)}${count}${cli})`;
+        opt.value = '';
+        opt.disabled = true;
+        opt.selected = true;
+        const curTitle = currentServerInfo?.activeTitle || 'wing';
+        opt.textContent = currentServerInfo && curTitle !== THIS_TITLE
+          ? `${TITLE_LABELS[THIS_TITLE]} ホスト中のサーバがありません（現在: ${TITLE_LABELS[curTitle]} ホスト中）`
+          : `${TITLE_LABELS[THIS_TITLE]} ホスト中のサーバが見つかりません`;
         lanServerSelect.appendChild(opt);
-      });
-      if (prevVal && Number.parseInt(prevVal, 10) < all.length) {
-        lanServerSelect.value = prevVal;
+        if (btnJoinSelectedServer) btnJoinSelectedServer.disabled = true;
+      } else {
+        all.forEach((s, idx) => {
+          const opt = document.createElement('option');
+          opt.value = String(idx);
+          const tag = s.isCurrent ? '[現在] ' : '';
+          const count = s.aircraftCount != null ? ` | 機:${s.aircraftCount}` : '';
+          const cli = s.onlineClients != null ? ` / 接続:${s.onlineClients}` : '';
+          opt.textContent = `${tag}[${TITLE_LABELS[THIS_TITLE]}] ${s.serverName || 'BATTLE STATION'} (${summarizeRulesText(s.startMode || startMode, s.rules || latestRules)}${count}${cli})`;
+          lanServerSelect.appendChild(opt);
+        });
+        if (prevVal && Number.parseInt(prevVal, 10) < all.length) {
+          lanServerSelect.value = prevVal;
+        }
+        if (btnJoinSelectedServer) btnJoinSelectedServer.disabled = false;
       }
       renderSelectedServerSettings();
 
       lanServerList.innerHTML = '';
+      const curTitle = currentServerInfo?.activeTitle || 'wing';
       if (!available) {
         lanScanStatus.textContent = 'UDP探索はこの環境では利用不可です（手動接続を使用してください）';
-        return;
+      } else if (all.length === 0 && currentServerInfo && curTitle !== THIS_TITLE) {
+        lanScanStatus.textContent = `現在のサーバは [${TITLE_LABELS[curTitle]}] をホスト中です。${TITLE_LABELS[THIS_TITLE]} サーバを選択するか、サーバモードで切り替えてください。`;
+      } else if (discoveredServers.length > 0) {
+        lanScanStatus.textContent = `${discoveredServers.length} 台のLANサーバを検出（${TITLE_LABELS[THIS_TITLE]} 対応: ${all.length} 台）`;
+      } else if (all.length > 0) {
+        lanScanStatus.textContent = `${TITLE_LABELS[THIS_TITLE]} サーバに接続可能です（「選択サーバへ接続」を押してください）`;
+      } else {
+        lanScanStatus.textContent = '公開中のLANサーバは見つかりませんでした';
       }
-      if (discoveredServers.length === 0) {
-        lanScanStatus.textContent = '他PCの公開サーバは見つかりませんでした（現在のサーバに参加可能）';
-        return;
-      }
-      lanScanStatus.textContent = `${discoveredServers.length} 台のLANサーバを検出`;
       for (const s of discoveredServers) {
+        const sTitle = s.activeTitle || 'wing';
         const card = document.createElement('div');
         card.className = 'lan-server-card';
 
@@ -1277,8 +1378,7 @@
         meta.className = 'lan-server-meta';
         const nameEl = document.createElement('span');
         nameEl.className = 'lan-server-name';
-        const titleTag = s.activeTitle === 'tank' ? '[TANK] ' : '[WING] ';
-        nameEl.textContent = `${titleTag}${s.serverName || 'BATTLE STATION Server'}`;
+        nameEl.textContent = `[${TITLE_LABELS[sTitle] || 'WING'}] ${s.serverName || 'BATTLE STATION Server'}`;
         const subEl = document.createElement('span');
         subEl.className = 'muted';
         subEl.textContent = `${s.url}  |  ${summarizeRulesText(s.startMode, s.rules)}  |  機:${s.aircraftCount} / 接続:${s.onlineClients}`;
@@ -1287,16 +1387,18 @@
         const connectBtn = document.createElement('button');
         connectBtn.type = 'button';
         connectBtn.className = 'btn btn-sm btn-p1';
-        connectBtn.textContent = '移動して接続';
+        connectBtn.textContent = sTitle === THIS_TITLE ? '移動して接続' : `${TITLE_LABELS[sTitle] || 'WING'} ロビーを開く`;
         connectBtn.addEventListener('click', () => {
           const pname = lanPilotNameInput.value.trim();
-          const target = s.url + (pname ? `?name=${encodeURIComponent(pname)}` : '');
+          const targetPage = TITLE_PAGES[sTitle] || THIS_PAGE;
+          const target = `${s.url}${targetPage}?connect=1${pname ? `&name=${encodeURIComponent(pname)}` : ''}`;
           location.href = target;
         });
 
         card.append(meta, connectBtn);
         lanServerList.appendChild(card);
       }
+      updateConnectionUi();
     }
 
     lanServerSelect.addEventListener('change', renderSelectedServerSettings);
@@ -1306,23 +1408,19 @@
       send({ type: 'scanLan' });
     });
 
-    document.getElementById('btn-join-selected-server').addEventListener('click', () => {
+    btnJoinSelectedServer?.addEventListener('click', () => {
       const all = getAllSelectableServers();
-      const idx = Number.parseInt(lanServerSelect.value, 10);
+      const idx = Number.parseInt(lanServerSelect.value, 10) || 0;
       const chosen = all[idx] || all[0];
-      if (!chosen || chosen.isCurrent) {
-        send({
-          type: 'joinLobby',
-          name: lanPilotNameInput.value.trim(),
-          aircraftType: lanAircraftSelect.value,
-          ready: myLobbyReady,
-          isMobile: myLobbyMobile,
-        });
-        document.getElementById('section-matching')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      if (!chosen) return;
+      if (chosen.isCurrent) {
+        connectedToMatch = true;
+        updateConnectionUi();
+        sectionMatching?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         return;
       }
       const pname = lanPilotNameInput.value.trim();
-      location.href = chosen.url + (pname ? `?name=${encodeURIComponent(pname)}` : '');
+      location.href = `${chosen.url}${THIS_PAGE}?connect=1${pname ? `&name=${encodeURIComponent(pname)}` : ''}`;
     });
 
     document.getElementById('btn-manual-connect').addEventListener('click', () => {
@@ -1331,7 +1429,7 @@
       if (!/^https?:\/\//i.test(raw)) raw = `http://${raw}`;
       if (!raw.endsWith('/')) raw += '/';
       const pname = lanPilotNameInput.value.trim();
-      location.href = raw + (pname ? `?name=${encodeURIComponent(pname)}` : '');
+      location.href = `${raw}${THIS_PAGE}?connect=1${pname ? `&name=${encodeURIComponent(pname)}` : ''}`;
     });
 
     lanPilotNameInput.addEventListener('change', () => {
@@ -1919,19 +2017,20 @@
       ws = new WebSocket(`${proto}//${location.host}`);
       ws.addEventListener('open', () => {
         opened = true;
+        wsConnected = true;
         clearTimeout(fallbackTimer);
-        wsStatus.textContent = 'ロビー接続中 (60Hz)';
-        wsStatus.className = 'status-pill online';
+        updateConnectionUi();
         send({ type: 'hello', role: 'lobby' });
+        send({ type: 'scanLan' });
       });
       ws.addEventListener('close', () => {
         clearTimeout(fallbackTimer);
+        wsConnected = false;
         if (!opened) {
           enterStaticMode();
           return;
         }
-        wsStatus.textContent = '切断 — 再接続中...';
-        wsStatus.className = 'status-pill';
+        updateConnectionUi();
         setTimeout(connect, 1000);
       });
       ws.addEventListener('message', (ev) => {
@@ -1956,16 +2055,30 @@
           currentServerInfo = {
             serverId: msg.serverId || 'current',
             serverName: msg.serverName || msg.config?.serverName || 'BATTLE STATION Server',
+            activeTitle: msg.activeTitle || msg.config?.activeTitle || 'wing',
             startMode,
             rules: { ...latestRules },
           };
+          if (wantAutoConnect && currentServerInfo.activeTitle === THIS_TITLE) connectedToMatch = true;
+          else if (currentServerInfo.activeTitle !== THIS_TITLE) connectedToMatch = false;
           renderRuleBadges(matchRulesSummary, startMode, latestRules);
           renderLanServers(msg.lanServers || discoveredServers, msg.discoveryAvailable !== false);
+        } else if (msg.type === 'activeTitleChanged') {
+          const nextTitle = msg.activeTitle || 'wing';
+          if (currentServerInfo) currentServerInfo.activeTitle = nextTitle;
+          if (nextTitle !== THIS_TITLE) {
+            if (myLobbySlotId) { send({ type: 'leaveLobby' }); myLobbySlotId = null; myLobbyReady = false; myLobbyMobile = false; }
+            connectedToMatch = false;
+            matchStartedBanner.classList.add('hidden-view');
+            updateLobbyButtons();
+          }
+          renderLanServers(discoveredServers, true);
         } else if (msg.type === 'configUpdated') {
           if (msg.rules) latestRules = { ...latestRules, ...msg.rules };
           if (msg.config) applyConfigToUi(msg.config);
           if (currentServerInfo) {
             currentServerInfo.serverName = msg.serverName || currentServerInfo.serverName;
+            if (msg.config?.activeTitle) currentServerInfo.activeTitle = msg.config.activeTitle;
             currentServerInfo.rules = { ...latestRules };
           }
           renderRuleBadges(matchRulesSummary, startMode, latestRules);
@@ -1982,11 +2095,13 @@
           myLobbySlotId = msg.slotId;
           myLobbyReady = Boolean(msg.ready);
           myLobbyMobile = Boolean(msg.isMobile);
+          if (currentServerInfo?.activeTitle === THIS_TITLE) connectedToMatch = true;
           if (msg.name && !lanPilotNameInput.value.trim()) {
             lanPilotNameInput.value = msg.name;
           }
           if (msg.aircraftType) lanAircraftSelect.value = msg.aircraftType;
           updateLobbyButtons();
+          updateConnectionUi();
         } else if (msg.type === 'lobbyLeft') {
           myLobbySlotId = null;
           myLobbyReady = false;

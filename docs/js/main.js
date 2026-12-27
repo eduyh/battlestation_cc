@@ -1676,7 +1676,7 @@ function readBrowserGamepadForPane(pane, padIdx, pads) {
     throttleStepDown: Boolean(pad.buttons[0]?.pressed), // A: throttle down
     throttleHoldUp: Boolean(pad.buttons[3]?.pressed),
     throttleHoldDown: Boolean(pad.buttons[0]?.pressed),
-    toggleView: Boolean(pad.buttons[11]?.pressed), // R3: view toggle
+    toggleView: Boolean(pad.buttons[8]?.pressed), // BACK: view toggle
     toggleMenu: Boolean(pad.buttons[9]?.pressed), // Start (+): open Start menu
     respawn: false,
     toggleGear: Boolean(pad.buttons[13]?.pressed), // D-Pad Down: landing gear
@@ -2050,7 +2050,7 @@ function connect() {
       }
     } else if (msg.type === 'returnToLobby') {
       if (!isSpectatorApp) {
-        location.href = './wing.html';
+        location.href = './wing.html?connect=1';
       }
     } else if (msg.type === 'startMode' && msg.startMode) {
       startMode = msg.startMode;

@@ -16,6 +16,16 @@ import { MAP_VERSION } from '../shared/terrainMath.js';
 import { computeTankAiInput } from '../games/tank/TankAi.js';
 import { MAX_TANK_SLOTS, TANK_SIM_DT, TankWorld } from '../games/tank/TankWorld.js';
 import { getTankSpec } from '../games/tank/tankTypes.js';
+import { computeArmyAiInput } from '../games/army/ArmyAi.js';
+import {
+  ARMY_MAX_HUMAN_PER_TEAM,
+  ARMY_MAX_PER_TEAM,
+  ARMY_SIM_DT,
+  ArmyWorld,
+  buildArmyRoster,
+  defaultArmyAiName,
+} from '../games/army/ArmyWorld.js';
+import { normalizeArmyClass } from '../games/army/armyClasses.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -66,6 +76,8 @@ function resolveStaticFile(urlPath) {
     relPath = 'wing.html';
   } else if (cleanPath === '/tank' || cleanPath === '/tank/') {
     relPath = 'tank.html';
+  } else if (cleanPath === '/army' || cleanPath === '/army/') {
+    relPath = 'army.html';
   } else if (cleanPath.startsWith('/games/')) {
     baseDir = GAMES_DIR;
     relPath = cleanPath.slice('/games/'.length);
@@ -248,6 +260,34 @@ export async function createGameServer({
   const tankRemoteInputs = new Map();
   let tankAccumulator = 0;
 
+  const ARMY_PRESET_PER_TEAM = { '6v6': 6, '8v8': 8, '12v12': 12, '16v16': 16 };
+  function armyPresetPerTeam(presetKey) {
+    return ARMY_PRESET_PER_TEAM[presetKey] || 12;
+  }
+  function armyRulesFromConfig(cfg) {
+    return {
+      mapId: cfg.armyMap || 'ramelle_bridge',
+      perTeam: armyPresetPerTeam(cfg.armyPreset || '12v12'),
+      aiFill: cfg.armyAiFill !== false,
+      aiSkill: cfg.armyAiSkill || 'rookie',
+      matchTimeSec: cfg.armyMatchTimeSec ?? 480,
+      allowAutoAim: cfg.armyAllowAutoAim !== false,
+      showMarkers: cfg.armyShowMarkers !== false,
+      allowTps: cfg.armyAllowTps !== false,
+      explosiveFriendlyFire: cfg.armyExplosiveFriendlyFire !== false,
+    };
+  }
+  const armyWorld = new ArmyWorld({
+    mapId: config.armyMap || 'ramelle_bridge',
+    perTeam: armyPresetPerTeam(config.armyPreset || '12v12'),
+    humanBlue: 0,
+    humanRed: 0,
+    aiFill: true,
+    rules: armyRulesFromConfig(config),
+  });
+  const armyRemoteInputs = new Map();
+  let armyAccumulator = 0;
+
   const inputManager = new InputManager();
   if (enableSdl) {
     await inputManager.init();
@@ -276,7 +316,7 @@ export async function createGameServer({
       onlineClients: clients.size,
       scores,
       rules: { ...world.rules },
-      capabilities: { quickMatch: true, partDamage: true, lobbyReady: true, restart: Boolean(onRestart), mapVersion: MAP_VERSION, gameModes: true, kick: true, maxSlots: MAX_SLOTS, titleSwitch: true, tankMulti: true },
+      capabilities: { quickMatch: true, partDamage: true, lobbyReady: true, restart: Boolean(onRestart), mapVersion: MAP_VERSION, gameModes: true, kick: true, maxSlots: MAX_SLOTS, titleSwitch: true, tankMulti: true, armyMulti: true },
       config,
       discoveryAvailable: Boolean(discovery?.available),
     };
@@ -322,6 +362,15 @@ export async function createGameServer({
     tankWorld.setRules(tankRulesFromConfig(config));
     if (((partial?.tankGameMode && config.tankGameMode !== prevTankMode) || (partial?.tankMap && config.tankMap !== prevTankMap)) && !skipReset) {
       tankWorld.resetMatchState(true);
+    }
+    const prevArmyPreset = config.armyPreset;
+    const prevArmyMap = config.armyMap;
+    armyWorld.setRules(armyRulesFromConfig(config));
+    if (partial?.armyMap && config.armyMap !== prevArmyMap && !skipReset) {
+      armyWorld.setMap(config.armyMap);
+    }
+    if (partial?.armyPreset && config.armyPreset !== prevArmyPreset && !skipReset) {
+      applyArmyPresetPreservingHumans(config.armyPreset);
     }
     broadcastJson({ type: 'configUpdated', config, rules: { ...world.rules }, serverName: config.serverName });
     return config;
@@ -549,6 +598,128 @@ export async function createGameServer({
     }
   }
 
+  function releaseArmySlotIfUnoccupied(slotId, excludingClient = null) {
+    const s = armyWorld.getSoldier(slotId);
+    if (!s) return;
+    for (const c of clients) {
+      if (c === excludingClient) continue;
+      if (c.armyLobbySlotId === slotId || c.armySlotId === slotId) return;
+    }
+    s.lobbyClientId = null;
+    s.ready = false;
+    s.isMobile = false;
+    s.controller = 'ai';
+    s.name = defaultArmyAiName(s.team, s.classId, s.id);
+    armyRemoteInputs.delete(slotId);
+  }
+
+  function applyArmyPresetPreservingHumans(presetKey) {
+    const perTeam = armyPresetPerTeam(presetKey);
+    const maxHuman = Math.min(perTeam, ARMY_MAX_HUMAN_PER_TEAM);
+    const blueHumans = armyWorld.soldiers.filter((s) => s.team === 'blue' && s.controller === 'human').slice(0, maxHuman);
+    const redHumans = armyWorld.soldiers.filter((s) => s.team === 'red' && s.controller === 'human').slice(0, maxHuman);
+    const clientByOldId = new Map();
+    for (const c of clients) {
+      if (c.armyLobbySlotId) clientByOldId.set(c.armyLobbySlotId, c);
+      if (c.armySlotId) clientByOldId.set(c.armySlotId, c);
+    }
+    const baseRoster = buildArmyRoster({ perTeam, humanBlue: blueHumans.length, humanRed: redHumans.length, aiFill: true, aiSkill: armyWorld.rules.aiSkill });
+    const remap = new Map();
+    let bIdx = 0;
+    let rIdx = 0;
+    baseRoster.forEach((entry, idx) => {
+      if (entry.controller === 'human') {
+        const src = entry.team === 'blue' ? blueHumans[bIdx++] : redHumans[rIdx++];
+        if (src) {
+          entry.classId = src.classId;
+          entry.name = src.name;
+          entry.ready = Boolean(src.ready);
+          entry.isMobile = Boolean(src.isMobile);
+          entry.lobbyClientId = src.lobbyClientId ?? null;
+          remap.set(src.id, idx + 1);
+        }
+      }
+    });
+    armyWorld.applyCustomRoster(baseRoster);
+    armyRemoteInputs.clear();
+    for (const c of clients) {
+      if (c.armyLobbySlotId) c.armyLobbySlotId = remap.get(c.armyLobbySlotId) || null;
+      if (c.armySlotId) c.armySlotId = remap.get(c.armySlotId) || null;
+    }
+    for (const [oldId, c] of clientByOldId.entries()) {
+      if (!remap.has(oldId) && c.ws.readyState === 1) {
+        c.ws.send(JSON.stringify({ type: 'armyKicked', slotId: oldId }));
+      }
+    }
+  }
+
+  function buildArmyLobbyPayload() {
+    const bySlot = {};
+    let lobbyCount = 0;
+    for (const c of clients) {
+      if (c.armyRole === 'lobby' && c.armyLobbySlotId) {
+        lobbyCount++;
+        const s = armyWorld.getSoldier(c.armyLobbySlotId);
+        if (s && !bySlot[c.armyLobbySlotId]) {
+          bySlot[c.armyLobbySlotId] = { clientId: c.id, name: s.name, inLobby: true, inGame: false, ready: Boolean(s.ready), isMobile: Boolean(s.isMobile) };
+        }
+      } else if (c.armyRole === 'player' && c.armySlotId) {
+        const s = armyWorld.getSoldier(c.armySlotId);
+        bySlot[c.armySlotId] = { clientId: c.id, name: s?.name || c.name, inLobby: false, inGame: true, ready: Boolean(s?.ready), isMobile: Boolean(s?.isMobile) };
+      }
+    }
+    const humanSoldiers = armyWorld.soldiers.filter((s) => s.controller === 'human');
+    return {
+      type: 'armyLobbyState',
+      activeTitle: config.activeTitle || 'wing',
+      matchEnded: Boolean(armyWorld.matchEnded),
+      rules: { ...armyWorld.rules },
+      classCaps: {
+        officer: armyWorld.getClassCap('officer'),
+        sniper: armyWorld.getClassCap('sniper'),
+        gunner: armyWorld.getClassCap('gunner'),
+      },
+      classUsage: {
+        blue: armyWorld.getTeamClassUsage('blue', { aliveOnly: false }),
+        red: armyWorld.getTeamClassUsage('red', { aliveOnly: false }),
+      },
+      tickets: { blue: Math.ceil(armyWorld.tickets.blue), red: Math.ceil(armyWorld.tickets.red) },
+      config,
+      clients: {
+        total: clients.size,
+        lobbyCount,
+        humanTotal: humanSoldiers.length,
+        maxHumans: ARMY_MAX_HUMAN_PER_TEAM * 2,
+        readyCount: humanSoldiers.filter((s) => s.ready).length,
+        bySlot,
+      },
+      soldiers: armyWorld.soldiers.map((s) => ({
+        id: s.id,
+        name: s.name,
+        team: s.team,
+        controller: s.controller,
+        classId: s.classId,
+        aiSkill: s.aiSkill || 'normal',
+        ready: Boolean(s.ready),
+        isMobile: Boolean(s.isMobile),
+        lobbyClientId: s.lobbyClientId ?? null,
+      })),
+    };
+  }
+
+  function broadcastArmyLobby() {
+    broadcastJson(buildArmyLobbyPayload());
+  }
+
+  function broadcastArmyGame(payload) {
+    const str = JSON.stringify(payload);
+    for (const c of clients) {
+      if (c.ws.readyState === 1 && (c.armyRole === 'player' || c.armyRole === 'spectator')) {
+        c.ws.send(str);
+      }
+    }
+  }
+
   function getAiMap() {
     const map = {};
     for (const ac of world.aircraft) {
@@ -636,11 +807,15 @@ export async function createGameServer({
       tankRole: 'none',
       tankSlotId: null,
       tankLobbySlotId: null,
+      armyRole: 'none',
+      armySlotId: null,
+      armyLobbySlotId: null,
       isQuickHost: false,
       name: '',
     };
     const isWingPlayerOnly = (c) => (c.role === 'player' || c.role === 'split') && !c.isQuickHost;
     const isTankPlayerOnly = (c) => c.tankRole === 'player';
+    const isArmyPlayerOnly = (c) => c.armyRole === 'player';
     clients.add(client);
 
     ws.send(JSON.stringify({
@@ -652,7 +827,7 @@ export async function createGameServer({
       lanUrls,
       startMode: world.startMode,
       rules: { ...world.rules },
-      capabilities: { quickMatch: true, partDamage: true, lobbyReady: true, restart: Boolean(onRestart), mapVersion: MAP_VERSION, gameModes: true, kick: true, maxSlots: MAX_SLOTS, titleSwitch: true, tankMulti: true },
+      capabilities: { quickMatch: true, partDamage: true, lobbyReady: true, restart: Boolean(onRestart), mapVersion: MAP_VERSION, gameModes: true, kick: true, maxSlots: MAX_SLOTS, titleSwitch: true, tankMulti: true, armyMulti: true },
       config,
       discoveryAvailable: Boolean(discovery?.available),
       lanServers: discovery ? discovery.getServers() : [],
@@ -1142,7 +1317,7 @@ export async function createGameServer({
           break;
         }
         case 'setActiveTitle': {
-          const nextTitle = msg.title === 'tank' ? 'tank' : 'wing';
+          const nextTitle = msg.title === 'tank' ? 'tank' : (msg.title === 'army' ? 'army' : 'wing');
           applyRuntimeConfig({ activeTitle: nextTitle }, { skipReset: true });
           broadcastJson({ type: 'activeTitleChanged', activeTitle: config.activeTitle, config });
           if (discovery?.available) discovery.probeNow();
@@ -1391,6 +1566,247 @@ export async function createGameServer({
           }
           break;
         }
+        case 'armyHello': {
+          const role = msg.role === 'player' ? 'player' : msg.role === 'spectator' ? 'spectator' : 'lobby';
+          client.armyRole = role;
+          if (typeof msg.name === 'string' && msg.name.trim()) client.name = msg.name.trim().slice(0, 24);
+          if (role === 'player' && Number.isInteger(msg.slotId)) {
+            const s = armyWorld.getSoldier(msg.slotId);
+            if (s) {
+              client.armySlotId = s.id;
+              s.controller = 'human';
+              if (client.name) s.name = client.name;
+            }
+          }
+          ws.send(JSON.stringify({ type: 'armyWelcome', role, slotId: client.armySlotId, activeTitle: config.activeTitle, config }));
+          ws.send(JSON.stringify(buildArmyLobbyPayload()));
+          broadcastArmyLobby();
+          break;
+        }
+        case 'armyJoinLobby': {
+          client.armyRole = 'lobby';
+          const wantName = typeof msg.name === 'string' && msg.name.trim() ? msg.name.trim().slice(0, 16) : randomPilotCallsign();
+          const wantClass = normalizeArmyClass(msg.classId || 'rifleman');
+          const wantMobile = Boolean(msg.isMobile);
+          let target = client.armyLobbySlotId ? armyWorld.getSoldier(client.armyLobbySlotId) : null;
+          if (!target) {
+            const blueHumans = armyWorld.soldiers.filter((s) => s.team === 'blue' && s.controller === 'human').length;
+            const redHumans = armyWorld.soldiers.filter((s) => s.team === 'red' && s.controller === 'human').length;
+            const preferred = blueHumans <= redHumans ? 'blue' : 'red';
+            const other = preferred === 'blue' ? 'red' : 'blue';
+            const pickFrom = (tm) => {
+              const cnt = tm === 'blue' ? blueHumans : redHumans;
+              if (cnt >= ARMY_MAX_HUMAN_PER_TEAM) return null;
+              return armyWorld.soldiers.find((s) => s.team === tm && s.controller === 'ai') || null;
+            };
+            target = pickFrom(preferred) || pickFrom(other);
+          }
+          if (!target) {
+            ws.send(JSON.stringify({ type: 'armyLobbyFull', message: '満員です（最大12v12=24名）' }));
+            break;
+          }
+          target.controller = 'human';
+          target.lobbyClientId = client.id;
+          target.name = wantName;
+          const gotClass = armyWorld.setSoldierClass(target.id, wantClass, true, { yieldAi: true, lobbyMode: true });
+          if (!gotClass) {
+            armyWorld.setSoldierClass(target.id, 'rifleman', true, { lobbyMode: true });
+          }
+          target.isMobile = wantMobile;
+          target.ready = msg.ready !== undefined ? Boolean(msg.ready) : true;
+          client.armyLobbySlotId = target.id;
+          ws.send(JSON.stringify({ type: 'armyLobbyJoined', slotId: target.id, team: target.team, name: target.name, classId: target.classId, ready: target.ready, isMobile: target.isMobile }));
+          broadcastArmyLobby();
+          break;
+        }
+        case 'armyLeaveLobby': {
+          if (client.armyLobbySlotId) {
+            const sid = client.armyLobbySlotId;
+            client.armyLobbySlotId = null;
+            releaseArmySlotIfUnoccupied(sid, client);
+          }
+          ws.send(JSON.stringify({ type: 'armyLobbyLeft' }));
+          broadcastArmyLobby();
+          break;
+        }
+        case 'armySetReady': {
+          const s = client.armyLobbySlotId ? armyWorld.getSoldier(client.armyLobbySlotId) : null;
+          if (s) {
+            s.ready = Boolean(msg.ready);
+            if (typeof msg.isMobile === 'boolean') s.isMobile = msg.isMobile;
+            broadcastArmyLobby();
+          }
+          break;
+        }
+        case 'armySetClass': {
+          const sid = Number.isInteger(msg.slotId) ? msg.slotId : (client.armySlotId || client.armyLobbySlotId);
+          if (sid) {
+            const immediate = client.armyRole === 'lobby' || Boolean(msg.immediate && !isArmyPlayerOnly(client));
+            const ok = armyWorld.setSoldierClass(sid, msg.classId, immediate, {
+              yieldAi: immediate,
+              lobbyMode: client.armyRole === 'lobby',
+            });
+            if (!ok) {
+              const norm = normalizeArmyClass(msg.classId);
+              ws.send(JSON.stringify({ type: 'armyClassFull', classId: norm, cap: armyWorld.getClassCap(norm) }));
+            }
+            broadcastArmyLobby();
+          }
+          break;
+        }
+        case 'armySetTeam': {
+          const s = armyWorld.getSoldier(msg.slotId);
+          if (s && (msg.team === 'blue' || msg.team === 'red') && s.team !== msg.team) {
+            const targetHumans = armyWorld.soldiers.filter((x) => x.team === msg.team && x.controller === 'human').length;
+            if (s.controller === 'human' && targetHumans >= ARMY_MAX_HUMAN_PER_TEAM) break;
+            armyWorld.setSoldierTeam(s.id, msg.team);
+            broadcastArmyLobby();
+          }
+          break;
+        }
+        case 'armySetController': {
+          const s = armyWorld.getSoldier(msg.slotId);
+          if (s && (msg.controller === 'human' || msg.controller === 'ai')) {
+            if (msg.controller === 'human') {
+              const teamHumans = armyWorld.soldiers.filter((x) => x.team === s.team && x.controller === 'human' && x.id !== s.id).length;
+              if (teamHumans >= ARMY_MAX_HUMAN_PER_TEAM) break;
+              s.controller = 'human';
+              s.name = `${s.team === 'blue' ? 'Allies' : 'Axis'}-P${s.id}`;
+            } else {
+              s.controller = 'ai';
+              s.ready = false;
+              s.lobbyClientId = null;
+              s.name = defaultArmyAiName(s.team, s.classId, s.id);
+              armyRemoteInputs.delete(s.id);
+            }
+            broadcastArmyLobby();
+          }
+          break;
+        }
+        case 'armySetAiSkill': {
+          const s = armyWorld.getSoldier(msg.slotId);
+          if (s && (msg.skill === 'rookie' || msg.skill === 'normal' || msg.skill === 'veteran')) {
+            s.aiSkill = msg.skill;
+            broadcastArmyLobby();
+          }
+          break;
+        }
+        case 'armyBalanceTeams': {
+          let blueH = 0;
+          let redH = 0;
+          for (const s of armyWorld.soldiers) {
+            if (s.controller !== 'human') continue;
+            if (blueH <= redH) { armyWorld.setSoldierTeam(s.id, 'blue'); blueH++; }
+            else { armyWorld.setSoldierTeam(s.id, 'red'); redH++; }
+          }
+          broadcastArmyLobby();
+          break;
+        }
+        case 'armyApplyPreset': {
+          const presetKey = ARMY_PRESET_PER_TEAM[msg.preset] ? msg.preset : '12v12';
+          applyRuntimeConfig({ armyPreset: presetKey }, { skipReset: true });
+          applyArmyPresetPreservingHumans(presetKey);
+          broadcastArmyLobby();
+          break;
+        }
+        case 'armyKickSlot': {
+          const sid = msg.slotId;
+          const s = armyWorld.getSoldier(sid);
+          if (s) {
+            for (const c of [...clients]) {
+              if (c.armyLobbySlotId === sid || c.armySlotId === sid) {
+                c.armyLobbySlotId = null;
+                c.armySlotId = null;
+                if (c.ws.readyState === 1) {
+                  c.ws.send(JSON.stringify({ type: 'armyKicked', slotId: sid }));
+                }
+              }
+            }
+            releaseArmySlotIfUnoccupied(sid);
+            broadcastArmyLobby();
+          }
+          break;
+        }
+        case 'armyKickAll': {
+          for (const c of [...clients]) {
+            if (c.armyLobbySlotId || c.armySlotId) {
+              const sid = c.armyLobbySlotId || c.armySlotId;
+              c.armyLobbySlotId = null;
+              c.armySlotId = null;
+              if (c.ws.readyState === 1) c.ws.send(JSON.stringify({ type: 'armyKicked', slotId: sid }));
+            }
+          }
+          for (const s of armyWorld.soldiers) releaseArmySlotIfUnoccupied(s.id);
+          broadcastArmyLobby();
+          break;
+        }
+        case 'armyResetMatch': {
+          if (isArmyPlayerOnly(client)) {
+            ws.send(JSON.stringify({ type: 'armyRematchDenied', message: '試合の継続・終了はサーバ側（ホスト）から操作してください' }));
+            break;
+          }
+          armyWorld.resetMatch();
+          armyRemoteInputs.clear();
+          broadcastArmyLobby();
+          broadcastJson({ type: 'armyMatchStarted', spectatorMode: config.armySpectatorMode || 'overview' });
+          break;
+        }
+        case 'armyLaunchMatch': {
+          if (isArmyPlayerOnly(client)) {
+            ws.send(JSON.stringify({ type: 'armyRematchDenied', message: '試合の継続・終了はサーバ側（ホスト）から操作してください' }));
+            break;
+          }
+          const validSpecModes = new Set(['overview', 'tps', 'fps', 'none']);
+          const specMode = validSpecModes.has(msg.spectatorMode) ? msg.spectatorMode : (config.armySpectatorMode || 'overview');
+          armyWorld.resetMatch();
+          armyRemoteInputs.clear();
+          broadcastArmyLobby();
+          broadcastJson({ type: 'armyMatchStarted', spectatorMode: specMode });
+          break;
+        }
+        case 'armyEndMatch': {
+          if (isArmyPlayerOnly(client)) {
+            ws.send(JSON.stringify({ type: 'armyRematchDenied', message: '試合の継続・終了はサーバ側（ホスト）から操作してください' }));
+            break;
+          }
+          const result = armyWorld.endMatch('host_ended');
+          broadcastArmyGame(armyWorld.consumeSnapshot());
+          broadcastArmyLobby();
+          broadcastJson({ type: 'armyMatchEnded', endReason: 'host_ended', result });
+          break;
+        }
+        case 'armyReturnToLobby': {
+          if (isArmyPlayerOnly(client)) {
+            ws.send(JSON.stringify({ type: 'armyRematchDenied', message: '試合の継続・終了はサーバ側（ホスト）から操作してください' }));
+            break;
+          }
+          armyWorld.resetMatch();
+          armyRemoteInputs.clear();
+          for (const s of armyWorld.soldiers) s.ready = false;
+          broadcastArmyLobby();
+          const msgStr = JSON.stringify({ type: 'armyReturnToLobby' });
+          for (const c of clients) {
+            if (c.ws.readyState === 1 && (c.armyRole === 'player' || c.armyRole === 'lobby')) {
+              c.ws.send(msgStr);
+            }
+          }
+          break;
+        }
+        case 'armyInput': {
+          const sid = Number.isInteger(msg.slotId) ? msg.slotId : client.armySlotId;
+          if (Number.isInteger(sid) && armyWorld.getSoldier(sid)) {
+            const prev = armyRemoteInputs.get(sid) || {};
+            armyRemoteInputs.set(sid, {
+              ...msg,
+              reload: Boolean(prev.reload || msg.reload),
+              callMortar: Boolean(prev.callMortar || msg.callMortar),
+              digTrench: Boolean(prev.digTrench || msg.digTrench),
+              placeSandbag: Boolean(prev.placeSandbag || msg.placeSandbag),
+              throwSmoke: Boolean(prev.throwSmoke || msg.throwSmoke),
+            });
+          }
+          break;
+        }
         case 'updateConfig': {
           applyRuntimeConfig(msg.config || msg);
           break;
@@ -1425,19 +1841,28 @@ export async function createGameServer({
       const heldTank = new Set();
       if (client.tankLobbySlotId) heldTank.add(client.tankLobbySlotId);
       if (client.tankSlotId) heldTank.add(client.tankSlotId);
+      const heldArmy = new Set();
+      if (client.armyLobbySlotId) heldArmy.add(client.armyLobbySlotId);
+      if (client.armySlotId) heldArmy.add(client.armySlotId);
       client.lobbySlotId = null;
       client.slotId = null;
       client.slotIds = [];
       client.tankLobbySlotId = null;
       client.tankSlotId = null;
+      client.armyLobbySlotId = null;
+      client.armySlotId = null;
       for (const sid of held) {
         releaseSlotIfUnoccupied(sid, client);
       }
       for (const sid of heldTank) {
         releaseTankSlotIfUnoccupied(sid, client);
       }
+      for (const sid of heldArmy) {
+        releaseArmySlotIfUnoccupied(sid, client);
+      }
       clients.delete(client);
       if (heldTank.size > 0) broadcastTankLobby();
+      if (heldArmy.size > 0) broadcastArmyLobby();
     });
   });
 
@@ -1615,6 +2040,39 @@ export async function createGameServer({
         }
         if (tankStepped && tankWorld.tick % 2 === 0) {
           broadcastTankGame(tankWorld.consumeSnapshot());
+        }
+      }
+
+      // ARMY simulation step (only when ARMY game/spectator client is active)
+      let hasActiveArmyViewer = false;
+      for (const c of clients) {
+        if (c.armyRole === 'player' || c.armyRole === 'spectator') {
+          hasActiveArmyViewer = true;
+          break;
+        }
+      }
+      if (hasActiveArmyViewer) {
+        armyAccumulator += elapsed;
+        let armyStepped = false;
+        while (armyAccumulator >= ARMY_SIM_DT) {
+          const aInputs = {};
+          for (const s of armyWorld.soldiers) {
+            if (s.controller === 'ai') {
+              aInputs[s.id] = computeArmyAiInput(s, armyWorld, ARMY_SIM_DT);
+            } else {
+              const rIn = armyRemoteInputs.get(s.id) || {};
+              aInputs[s.id] = rIn;
+              if (rIn.reload || rIn.callMortar || rIn.digTrench || rIn.placeSandbag || rIn.throwSmoke) {
+                armyRemoteInputs.set(s.id, { ...rIn, reload: false, callMortar: false, digTrench: false, placeSandbag: false, throwSmoke: false });
+              }
+            }
+          }
+          armyWorld.step(aInputs, ARMY_SIM_DT);
+          armyAccumulator -= ARMY_SIM_DT;
+          armyStepped = true;
+        }
+        if (armyStepped && armyWorld.tick % 2 === 0) {
+          broadcastArmyGame(armyWorld.consumeSnapshot());
         }
       }
     }, 8);

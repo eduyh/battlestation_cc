@@ -1713,7 +1713,8 @@ body.game-body {
 }
 
 /* Match result overlay */
-#result-overlay {
+#result-overlay,
+#army-result-overlay {
   position: absolute;
   inset: 0;
   z-index: 35;
@@ -1726,7 +1727,8 @@ body.game-body {
   pointer-events: auto;
 }
 
-#result-overlay.hidden {
+#result-overlay.hidden,
+#army-result-overlay.hidden {
   display: none;
 }
 
@@ -1741,7 +1743,8 @@ body.game-body {
   }
 }
 
-#result-overlay:not(.hidden) {
+#result-overlay:not(.hidden),
+#army-result-overlay:not(.hidden) {
   animation: resultFadeIn 0.35s ease-out;
 }
 
@@ -1779,7 +1782,8 @@ body.game-body {
   color: #e6eef5;
 }
 
-#result-subtitle {
+#result-subtitle,
+#army-result-sub {
   text-align: center;
   font-size: 0.9rem;
 }
@@ -1953,7 +1957,7 @@ body.game-body {
 
 .portal-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
   gap: 18px;
   margin-top: 20px;
 }
@@ -1990,6 +1994,14 @@ body.game-body {
   border-color: #f0bf62;
 }
 
+.portal-army {
+  border-top: 3px solid #56c67c;
+}
+
+.portal-army:hover {
+  border-color: #74dd98;
+}
+
 .portal-card-top {
   display: flex;
   align-items: center;
@@ -2017,6 +2029,12 @@ body.game-body {
   background: rgba(212, 163, 76, 0.22);
   border-color: rgba(240, 191, 98, 0.6);
   color: #ffe099;
+}
+
+.portal-tag.army {
+  background: rgba(86, 198, 124, 0.2);
+  border-color: rgba(116, 221, 152, 0.58);
+  color: #9af0b6;
 }
 
 .portal-tag.soon {
@@ -2054,19 +2072,25 @@ body.game-body {
 }
 
 .portal-launch-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
   text-decoration: none;
-  padding: 10px 18px;
+  padding: 11px 18px;
   font-weight: 800;
+  letter-spacing: 0.04em;
+  background: linear-gradient(135deg, #2d7bd6 0%, #1d57a3 100%);
+  border: 1px solid #6ab5ff;
+  color: #f3f9ff;
+  box-shadow: 0 4px 14px rgba(29, 87, 163, 0.35);
+  transition: filter 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
 }
 
-.tank-accent {
-  background: linear-gradient(135deg, #c99133 0%, #9b6c1d 100%) !important;
-  border-color: #f0bf62 !important;
-  color: #fff8e6 !important;
-}
-
-.tank-accent:hover {
-  filter: brightness(1.08);
+.portal-launch-btn:hover {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(45, 123, 214, 0.45);
 }
 
 .portal-sub-btn {

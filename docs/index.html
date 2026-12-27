@@ -35,7 +35,7 @@
           <li>LAN最大8枠マッチング / 2〜4分割 / 管制室観戦モニター / スマホ対応</li>
         </ul>
         <div class="portal-actions">
-          <a href="./wing.html?reset=1" class="btn btn-accent portal-launch-btn">WING を起動</a>
+          <a href="./wing.html?reset=1" class="btn portal-launch-btn">WING を起動</a>
         </div>
       </article>
 
@@ -53,7 +53,25 @@
           <li>3視点（車体外 / 車長キューポラ＋双眼鏡 / 砲手光学スコープ）・破壊可能建造物・LAN最大20枠 / 2〜4分割 / スマホ対応</li>
         </ul>
         <div class="portal-actions">
-          <a href="./tank.html?reset=1" class="btn btn-accent portal-launch-btn tank-accent">TANK を起動</a>
+          <a href="./tank.html?reset=1" class="btn portal-launch-btn">TANK を起動</a>
+        </div>
+      </article>
+
+      <!-- ARMY -->
+      <article class="portal-card portal-army">
+        <div class="portal-card-top">
+          <span class="portal-tag army">PLAYABLE BETA</span>
+        </div>
+        <h2>BATTLE STATION : ARMY</h2>
+        <p class="portal-desc">
+          Allies vs Axis— 12vs12+AIの戦術級地上戦FPSバトル
+        </p>
+        <ul class="portal-features">
+          <li>4兵科（オフィサー / ライフルマン / スナイパー / ガンナー）・迫撃砲支援・土嚢構築</li>
+          <li>LAN最大12vs12＋AI補充（最大16vs16）/ 俯瞰AI観戦 / オートエイム・スマホ対応</li>
+        </ul>
+        <div class="portal-actions">
+          <a href="./army.html?reset=1" class="btn portal-launch-btn">ARMY を起動</a>
         </div>
       </article>
     </section>
@@ -70,15 +88,6 @@
           <span class="portal-tag soon">PLANNED</span>
           <h3>BATTLE STATION : SHIP</h3>
           <p>海戦・主砲偏差射撃・魚雷・対空砲火・複数砲塔管理</p>
-        </div>
-        <div class="portal-future-card" style="opacity:1;border-style:solid;border-color:rgba(126,231,135,0.45);">
-          <span class="portal-tag live" style="background:rgba(62,198,118,0.2);border-color:rgba(98,232,152,0.55);color:#8effb7;">PROTOTYPE</span>
-          <h3>BATTLE STATION : ARMY</h3>
-          <p>2つの表現を試作中！クリックして操作感を比較できます。</p>
-          <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;">
-            <a href="./army-topdown.html" class="btn btn-sm" style="text-decoration:none;background:rgba(62,198,118,0.22);border-color:rgba(98,232,152,0.6);">試作1：見下ろし分隊</a>
-            <a href="./army-fps.html" class="btn btn-sm" style="text-decoration:none;background:rgba(76,163,255,0.22);border-color:rgba(100,178,255,0.6);">試作2：野戦 FPS/TPS</a>
-          </div>
         </div>
       </div>
     </section>
@@ -97,7 +106,7 @@
         const info = await res.json();
         const pill = document.getElementById('portal-server-pill');
         if (pill && info?.serverName) {
-          const titleTag = info.activeTitle === 'tank' ? 'TANK' : 'WING';
+          const titleTag = info.activeTitle === 'tank' ? 'TANK' : (info.activeTitle === 'army' ? 'ARMY' : 'WING');
           pill.textContent = `LAN [${titleTag}]: ${info.serverName}`;
           pill.classList.remove('portal-hidden');
           pill.style.borderColor = 'rgba(77, 255, 145, 0.6)';
