@@ -26,7 +26,10 @@ export function computeTankDriveInput({
   gearNotch = 0,
   lbHeld = false,
   rbHeld = false,
+  maxSteer = 1,
 } = {}) {
+  const steerLim = clamp(maxSteer, 0.05, 1);
+
   // Priority 1: LB + RB simultaneous hold -> emergency brake + Neutral
   if (lbHeld && rbHeld) {
     return { throttle: 0, steer: 0, gearNeutral: true, brake: true };
@@ -44,7 +47,7 @@ export function computeTankDriveInput({
     if (Math.sign(rawY) !== Math.sign(gearNotch) && Math.abs(rawY) >= 0.80 && Math.abs(rawX) < 0.55) {
       return { throttle: 0, steer: 0, gearNeutral: true, brake: true };
     }
-    return { throttle: 0, steer: clamp(rawX, -1, 1), gearNeutral: false, brake: false };
+    return { throttle: 0, steer: clamp(rawX, -steerLim, steerLim), gearNeutral: false, brake: false };
   }
 
   // Priority 4: Follow Drive ON (camera-relative, Gear N)
@@ -60,12 +63,12 @@ export function computeTankDriveInput({
     // Auto-reverse without 180° flip when desired heading is behind hull (|err| > 125°)
     if (absErr > (125 * Math.PI) / 180) {
       const revErr = wrapAngle(err - Math.PI);
-      const steer = clamp(-revErr / 0.55, -1, 1);
+      const steer = clamp(-revErr / 0.55, -steerLim, steerLim);
       const throttle = -mag * Math.max(0.35, Math.cos(revErr));
       return { throttle, steer, gearNeutral: false, brake: false };
     }
 
-    const steer = clamp(-err / 0.55, -1, 1);
+    const steer = clamp(-err / 0.55, -steerLim, steerLim);
     const throttle = (absErr > 0.95 && Math.abs(speed) < 0.6)
       ? 0
       : mag * Math.max(0.20, Math.cos(err));

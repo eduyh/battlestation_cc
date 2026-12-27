@@ -35,7 +35,16 @@
     <main id="view-client" class="view-stack">
       <!-- 1. Quick Launch (works on both GitHub Pages and Local Server) -->
       <section class="card">
-        <h2>クイック出撃</h2>
+        <details class="quick-accordion" id="wing-quick-accordion">
+          <summary class="quick-accordion-summary">
+            <span class="quick-accordion-title">
+              <span class="quick-accordion-chevron" aria-hidden="true">▶</span>
+              <h2 style="margin:0;">クイック出撃</h2>
+              <span class="muted" style="font-size:0.78rem;font-weight:400;">ソロ / AI戦 / 画面分割</span>
+            </span>
+            <span class="quick-accordion-hint"></span>
+          </summary>
+          <div class="quick-accordion-body">
         <div class="quick-slot-list">
           <div class="quick-slot-row blue" id="q-row-1">
             <div class="quick-slot-head">
@@ -118,7 +127,7 @@
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;">
               <input id="q-enable-gloc" type="checkbox">
-              <span>G-LOC有効</span>
+              <span>G-LOC有効（失神あり / OFFは旋回緩和）</span>
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;">
               <input id="q-allow-simple-hud" type="checkbox" checked>
@@ -213,6 +222,8 @@
           <button type="button" class="btn btn-sm" id="btn-restart-client">サーバ再起動</button>
           <span class="muted" id="restart-status-client"></span>
         </div>
+          </div>
+        </details>
       </section>
 
       <!-- 2. LAN Discovery & Join (hidden on GitHub Pages / static mode) -->
@@ -296,7 +307,18 @@
       </section>
 
       <!-- 4. Controls Guide (always visible, including GitHub Pages) -->
-      <section class="grid-2">
+      <section class="card">
+        <details class="quick-accordion" id="wing-controls-accordion">
+          <summary class="quick-accordion-summary">
+            <span class="quick-accordion-title">
+              <span class="quick-accordion-chevron" aria-hidden="true">▶</span>
+              <h2 style="margin:0;">操作説明</h2>
+              <span class="muted" style="font-size:0.78rem;font-weight:400;">Xbox / Switch プロコン / キーボード / スマホ</span>
+            </span>
+            <span class="quick-accordion-hint"></span>
+          </summary>
+          <div class="quick-accordion-body">
+            <div class="grid-2">
         <div class="card">
           <h2>操作説明（Xbox / Switch プロコン）</h2>
           <table class="controls-table">
@@ -339,6 +361,9 @@
             ・HP 0 時の挙動は「爆発＆パラシュート」か「自動着陸（修理して再開）」から選べます。
           </p>
         </div>
+            </div>
+          </div>
+        </details>
       </section>
     </main>
 
@@ -371,60 +396,106 @@
           <span class="muted" id="client-summary" style="margin-left:auto;">接続: 0</span>
         </div>
 
-        <div class="config-grid">
-          <label class="config-field">
-            <span>サーバ名（LAN一覧に表示）</span>
-            <input id="cfg-server-name" type="text" maxlength="40" placeholder="My Hangar">
-          </label>
-          <label class="config-field">
-            <span>ゲームモード</span>
-            <select id="cfg-game-mode">
-              <option value="dogfight">ドッグファイト（チーム戦）</option>
-              <option value="deathmatch">デスマッチ（全員敵）</option>
-              <option value="balloon">風船割り</option>
-              <option value="balloon_low">風船割り（低空）</option>
-              <option value="king_hunt">エースハント（ポイント制デスマッチ）</option>
-              <option value="boss_b29">B-29 迎撃戦（Co-opボス）</option>
-            </select>
-          </label>
-          <label class="config-field">
-            <span>スタート方式</span>
-            <select id="cfg-start-mode">
-              <option value="runway">滑走路から離陸（チーム別）</option>
-              <option value="runway_grid">同一滑走路から離陸</option>
-              <option value="air">空中スタート</option>
-            </select>
-          </label>
-          <label class="config-field">
-            <span>起動時デフォルト編成</span>
-            <select id="cfg-preset">
-              <option value="1v1">2人</option>
-              <option value="2v2">4人</option>
-              <option value="3v3">6人</option>
-              <option value="4v4">8人</option>
-            </select>
-          </label>
-          <label class="config-field">
-            <span>待機ポート（次回起動時に反映）</span>
-            <input id="cfg-port" type="number" min="1024" max="65535" step="1">
-          </label>
-          <label class="config-field config-field-check">
-            <input id="cfg-lan-advertise" type="checkbox" checked>
-            <span>LAN内にこのサーバを公開する</span>
-          </label>
-          <label class="config-field config-field-check">
-            <input id="cfg-auto-open" type="checkbox">
-            <span>起動時にブラウザを自動で開く</span>
-          </label>
+        <div class="config-group">
+          <div class="config-group-head">
+            <span class="config-group-title">サーバに関する設定</span>
+          </div>
+          <div class="config-grid">
+            <label class="config-field">
+              <span>サーバ名（LAN一覧に表示）</span>
+              <input id="cfg-server-name" type="text" maxlength="40" placeholder="My Hangar">
+            </label>
+            <label class="config-field">
+              <span>待機ポート（次回起動時に反映）</span>
+              <input id="cfg-port" type="number" min="1024" max="65535" step="1">
+            </label>
+            <label class="config-field">
+              <span>起動時デフォルト編成</span>
+              <select id="cfg-preset">
+                <option value="1v1">2人</option>
+                <option value="2v2">4人</option>
+                <option value="3v3">6人</option>
+                <option value="4v4">8人</option>
+              </select>
+            </label>
+            <label class="config-field config-field-check">
+              <input id="cfg-lan-advertise" type="checkbox" checked>
+              <span>LAN内にこのサーバを公開する</span>
+            </label>
+            <label class="config-field config-field-check">
+              <input id="cfg-auto-open" type="checkbox">
+              <span>起動時にブラウザを自動で開く</span>
+            </label>
+          </div>
         </div>
 
-        <div style="margin-top:14px;padding-top:12px;border-top:1px solid #1e2c3a;">
-          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px;">
-            <span class="mode-label" style="min-width:auto;">マッチルール（全クライアント強制）</span>
-            <button type="button" class="btn btn-sm" id="rule-preset-mobile">スマホ</button>
-            <button type="button" class="btn btn-sm btn-p1" id="rule-preset-casual">カジュアル</button>
+        <div class="config-group">
+          <div class="config-group-head">
+            <span class="config-group-title">ゲームに関する設定</span>
+            <button type="button" class="btn btn-sm btn-p1" id="rule-preset-mobile">スマホ</button>
+            <button type="button" class="btn btn-sm" id="rule-preset-casual">カジュアル</button>
             <button type="button" class="btn btn-sm" id="rule-preset-standard">スタンダード</button>
             <button type="button" class="btn btn-sm" id="rule-preset-sim">シミュレータ</button>
+          </div>
+          <div class="config-grid">
+            <label class="config-field">
+              <span>ゲームモード</span>
+              <select id="cfg-game-mode">
+                <option value="dogfight">ドッグファイト（チーム戦）</option>
+                <option value="deathmatch">デスマッチ（全員敵）</option>
+                <option value="balloon">風船割り</option>
+                <option value="balloon_low">風船割り（低空）</option>
+                <option value="king_hunt">エースハント（ポイント制デスマッチ）</option>
+                <option value="boss_b29">B-29 迎撃戦（Co-opボス）</option>
+              </select>
+            </label>
+            <label class="config-field">
+              <span>スタート方式</span>
+              <select id="cfg-start-mode">
+                <option value="runway">滑走路から離陸（チーム別）</option>
+                <option value="runway_grid">同一滑走路から離陸</option>
+                <option value="air" selected>空中スタート</option>
+              </select>
+            </label>
+            <label class="config-field">
+              <span>ダメージ方式</span>
+              <select id="cfg-damage-mode">
+                <option value="part">部位ダメージあり（エンジン故障・舵低下）</option>
+                <option value="uniform">一律性能低下（部位破損なし・バランス）</option>
+                <option value="smoke" selected>煙演出のみ（性能低下なし）</option>
+              </select>
+            </label>
+            <label class="config-field">
+              <span>HP 0 時の挙動</span>
+              <select id="cfg-downed-mode">
+                <option value="parachute" selected>爆発 &amp; パラシュート（リスポーンカウント）</option>
+                <option value="rtb">自動着陸（修理して再開）</option>
+              </select>
+            </label>
+            <label class="config-field">
+              <span>マッチ時間</span>
+              <select id="cfg-match-time">
+                <option value="0">無制限</option>
+                <option value="180">3分</option>
+                <option value="300">5分</option>
+                <option value="600" selected>10分</option>
+              </select>
+            </label>
+            <label class="config-field">
+              <span>目標撃墜数（先取）</span>
+              <select id="cfg-kill-limit">
+                <option value="0">無制限</option>
+                <option value="3">3撃墜</option>
+                <option value="5">5撃墜</option>
+                <option value="10">10撃墜</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <div class="config-group">
+          <div class="config-group-head">
+            <span class="config-group-title">詳細設定（全クライアント強制）</span>
           </div>
           <div class="config-grid">
             <label class="config-field config-field-check" style="padding-top:4px;">
@@ -432,7 +503,7 @@
               <span>敵味方マーカー表示</span>
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;" title="敵に照準を近づけると機首が安定し、狙いやすくなります（400m以内で最大）">
-              <input id="cfg-sticky-aim" type="checkbox">
+              <input id="cfg-sticky-aim" type="checkbox" checked>
               <span>照準アシスト（照準の吸着）</span>
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;">
@@ -440,8 +511,8 @@
               <span>偏差射撃マーカー（リード）許可</span>
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;">
-              <input id="cfg-enable-gloc" type="checkbox" checked>
-              <span>G-LOC（ブラックアウト/レッドアウト）有効</span>
+              <input id="cfg-enable-gloc" type="checkbox">
+              <span>G-LOC有効（失神あり / OFFは旋回緩和）</span>
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;">
               <input id="cfg-allow-simple-hud" type="checkbox" checked>
@@ -456,49 +527,16 @@
               <span>機銃判定拡大（1.45倍）</span>
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;" title="発射した機銃弾がわずかに目標方向へ補正されます（400m以内で最大）">
-              <input id="cfg-bullet-magnet" type="checkbox">
+              <input id="cfg-bullet-magnet" type="checkbox" checked>
               <span>弾道アシスト（弾道の誘導）</span>
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;">
-              <input id="cfg-infinite-ammo" type="checkbox">
+              <input id="cfg-infinite-ammo" type="checkbox" checked>
               <span>機銃弾を無制限</span>
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;">
               <input id="cfg-debug-bar" type="checkbox">
               <span>デバッグ（メニューバー表示）</span>
-            </label>
-            <label class="config-field" style="padding-top:4px;">
-              <span>ダメージ方式</span>
-              <select id="cfg-damage-mode">
-                <option value="part">部位ダメージあり（エンジン故障・舵低下）</option>
-                <option value="uniform">一律性能低下（部位破損なし・バランス）</option>
-                <option value="smoke">煙演出のみ（性能低下なし）</option>
-              </select>
-            </label>
-            <label class="config-field" style="padding-top:4px;">
-              <span>HP 0 時の挙動</span>
-              <select id="cfg-downed-mode">
-                <option value="parachute">爆発 &amp; パラシュート（リスポーンカウント）</option>
-                <option value="rtb" selected>自動着陸（修理して再開）</option>
-              </select>
-            </label>
-            <label class="config-field" style="padding-top:4px;">
-              <span>マッチ時間</span>
-              <select id="cfg-match-time">
-                <option value="0">無制限</option>
-                <option value="180">3分</option>
-                <option value="300">5分</option>
-                <option value="600" selected>10分</option>
-              </select>
-            </label>
-            <label class="config-field" style="padding-top:4px;">
-              <span>目標撃墜数（先取）</span>
-              <select id="cfg-kill-limit">
-                <option value="0">無制限</option>
-                <option value="3">3撃墜</option>
-                <option value="5">5撃墜</option>
-                <option value="10">10撃墜</option>
-              </select>
             </label>
           </div>
         </div>
@@ -566,6 +604,8 @@
             </select>
           </label>
           <button type="button" class="btn btn-accent" id="btn-server-start" style="padding:12px 24px;font-size:1rem;">ゲームスタート</button>
+          <button type="button" class="btn" id="btn-server-end" style="padding:12px 18px;font-size:0.95rem;color:#ffb4a8;border-color:#a8463a;background:rgba(168,54,44,0.22);">ゲームを終了する</button>
+          <button type="button" class="btn" id="btn-server-return-lobby" style="padding:12px 16px;font-size:0.92rem;color:#ffd580;border-color:#9a7232;background:rgba(154,114,50,0.18);">全員ロビーへ戻す</button>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-left:auto;">
             <button type="button" class="btn btn-sm" id="btn-launch">マッチリセット</button>
           </div>
@@ -833,6 +873,7 @@
     let myLobbySlotId = null;
     let myLobbyReady = false;
     let myLobbyMobile = false;
+    let latestMatchEnded = false;
     let latestRules = {
       allowAssist: true,
       allowLeadMarker: true,
@@ -1134,7 +1175,16 @@
         syncQuickGameModeSlots();
       } catch { /* ignore */ }
     }
-    restoreWingQuickPrefs();
+    if (urlParams.get('reset') === '1') {
+      try { localStorage.removeItem(WING_QUICK_STORE_KEY); } catch { /* ignore */ }
+      try {
+        const cleanUrl = new URL(location.href);
+        cleanUrl.searchParams.delete('reset');
+        history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+      } catch { /* ignore */ }
+    } else {
+      restoreWingQuickPrefs();
+    }
 
     function launchQuick(mode) {
       saveWingQuickPrefs();
@@ -1431,8 +1481,10 @@
           myLobbyMobile = Boolean(myAc.isMobile);
           const teamName = myAc.team === 'blue' ? 'BLUE' : 'RED';
           mySlotStatus.textContent = `割当: #${myAc.id} ${myAc.name} (${teamName} / ${myLobbyReady ? '準備完了' : '待機中'}${myLobbyMobile ? ' / スマホ' : ''})`;
-          const matchInProgress = Object.values(clientsBySlot || {}).some((c) => c?.inGame);
-          if (matchInProgress && matchStartedBanner.classList.contains('hidden-view')) {
+          const matchInProgress = !latestMatchEnded && Object.values(clientsBySlot || {}).some((c) => c?.inGame);
+          if (latestMatchEnded) {
+            matchStartedBanner.classList.add('hidden-view');
+          } else if (matchInProgress && matchStartedBanner.classList.contains('hidden-view')) {
             matchBannerText.textContent = 'マッチ進行中です！途中参加・再入室する場合は出撃してください。';
             matchStartedBanner.classList.remove('hidden-view');
           }
@@ -1458,7 +1510,7 @@
       if (forceForm || !configInitialized) {
         configInitialized = true;
         cfgServerName.value = cfg.serverName || '';
-        cfgStartMode.value = cfg.startMode || 'runway';
+        cfgStartMode.value = cfg.startMode || 'air';
         const validServerPresets = ['1v1', '2v2', '3v3', '4v4'];
         cfgPreset.value = validServerPresets.includes(cfg.defaultPreset) ? cfg.defaultPreset : '1v1';
         cfgPort.value = String(cfg.port || 3000);
@@ -1481,6 +1533,7 @@
         cfgGameMode.value = cfgGameMode.querySelector(`option[value="${cfg.gameMode}"]`) ? cfg.gameMode : 'dogfight';
         const validSpecModes = ['broadcast', 'split4', 'single', 'none'];
         cfgSpectatorMode.value = validSpecModes.includes(cfg.spectatorMode) ? cfg.spectatorMode : 'broadcast';
+        syncServerPresetHighlight();
       }
     }
 
@@ -1553,29 +1606,51 @@
       saveConfigPayload(collectConfigPayload());
     }
 
-    const SERVER_PRESET_IDS = ['rule-preset-mobile', 'rule-preset-casual', 'rule-preset-standard', 'rule-preset-sim'];
+    const SERVER_RULE_PRESETS = {
+      'rule-preset-mobile': { startMode: 'air', matchTimeSec: 600, allowAssist: true, enableStickyAim: true, allowLeadMarker: true, enableGloc: false, allowSimpleHud: true, allowRadar: true, damageMode: 'smoke', downedMode: 'parachute', enableLargeHitbox: true, enableBulletMagnetism: true, enableInfiniteAmmo: true },
+      'rule-preset-casual': { startMode: 'runway', matchTimeSec: 600, allowAssist: true, enableStickyAim: true, allowLeadMarker: true, enableGloc: false, allowSimpleHud: true, allowRadar: true, damageMode: 'uniform', downedMode: 'rtb', enableLargeHitbox: true, enableBulletMagnetism: true, enableInfiniteAmmo: true },
+      'rule-preset-standard': { startMode: 'runway', matchTimeSec: 600, allowAssist: true, enableStickyAim: false, allowLeadMarker: true, enableGloc: true, allowSimpleHud: true, allowRadar: true, damageMode: 'part', downedMode: 'rtb', enableLargeHitbox: true, enableBulletMagnetism: false, enableInfiniteAmmo: false },
+      'rule-preset-sim': { startMode: 'runway', matchTimeSec: 600, allowAssist: false, enableStickyAim: false, allowLeadMarker: false, enableGloc: true, allowSimpleHud: false, allowRadar: false, damageMode: 'part', downedMode: 'parachute', enableLargeHitbox: false, enableBulletMagnetism: false, enableInfiniteAmmo: false },
+    };
+    const SERVER_PRESET_IDS = Object.keys(SERVER_RULE_PRESETS);
     function setActiveServerPreset(activeId) {
       for (const id of SERVER_PRESET_IDS) {
         document.getElementById(id)?.classList.toggle('btn-p1', id === activeId);
       }
     }
+    function syncServerPresetHighlight() {
+      const matched = SERVER_PRESET_IDS.find((id) => {
+        const p = SERVER_RULE_PRESETS[id];
+        return (
+          cfgStartMode.value === p.startMode &&
+          cfgAllowAssist.checked === p.allowAssist &&
+          cfgStickyAim.checked === p.enableStickyAim &&
+          cfgAllowLead.checked === p.allowLeadMarker &&
+          cfgEnableGloc.checked === p.enableGloc &&
+          cfgAllowSimpleHud.checked === p.allowSimpleHud &&
+          cfgAllowRadar.checked === p.allowRadar &&
+          cfgDamageMode.value === p.damageMode &&
+          cfgDownedMode.value === p.downedMode &&
+          cfgLargeHitbox.checked === p.enableLargeHitbox &&
+          cfgBulletMagnet.checked === p.enableBulletMagnetism &&
+          cfgInfiniteAmmo.checked === p.enableInfiniteAmmo
+        );
+      }) || '';
+      setActiveServerPreset(matched);
+    }
 
-    document.getElementById('rule-preset-mobile').addEventListener('click', () => {
-      setActiveServerPreset('rule-preset-mobile');
-      applyRulePreset({ startMode: 'air', matchTimeSec: 600, allowAssist: true, enableStickyAim: true, allowLeadMarker: true, enableGloc: false, allowSimpleHud: true, allowRadar: true, damageMode: 'smoke', downedMode: 'parachute', enableLargeHitbox: true, enableBulletMagnetism: true, enableInfiniteAmmo: true });
-    });
-    document.getElementById('rule-preset-casual').addEventListener('click', () => {
-      setActiveServerPreset('rule-preset-casual');
-      applyRulePreset({ startMode: 'runway', matchTimeSec: 600, allowAssist: true, enableStickyAim: true, allowLeadMarker: true, enableGloc: false, allowSimpleHud: true, allowRadar: true, damageMode: 'uniform', downedMode: 'rtb', enableLargeHitbox: true, enableBulletMagnetism: true, enableInfiniteAmmo: true });
-    });
-    document.getElementById('rule-preset-standard').addEventListener('click', () => {
-      setActiveServerPreset('rule-preset-standard');
-      applyRulePreset({ startMode: 'runway', matchTimeSec: 600, allowAssist: true, enableStickyAim: false, allowLeadMarker: true, enableGloc: true, allowSimpleHud: true, allowRadar: true, damageMode: 'part', downedMode: 'rtb', enableLargeHitbox: true, enableBulletMagnetism: false, enableInfiniteAmmo: false });
-    });
-    document.getElementById('rule-preset-sim').addEventListener('click', () => {
-      setActiveServerPreset('rule-preset-sim');
-      applyRulePreset({ startMode: 'runway', matchTimeSec: 600, allowAssist: false, enableStickyAim: false, allowLeadMarker: false, enableGloc: true, allowSimpleHud: false, allowRadar: false, damageMode: 'part', downedMode: 'parachute', enableLargeHitbox: false, enableBulletMagnetism: false, enableInfiniteAmmo: false });
-    });
+    for (const id of SERVER_PRESET_IDS) {
+      document.getElementById(id).addEventListener('click', () => {
+        setActiveServerPreset(id);
+        applyRulePreset(SERVER_RULE_PRESETS[id]);
+      });
+    }
+    [
+      cfgStartMode, cfgAllowAssist, cfgStickyAim, cfgAllowLead, cfgEnableGloc,
+      cfgAllowSimpleHud, cfgAllowRadar, cfgDamageMode, cfgDownedMode,
+      cfgLargeHitbox, cfgBulletMagnet, cfgInfiniteAmmo,
+    ].forEach((el) => el?.addEventListener('change', syncServerPresetHighlight));
+    syncServerPresetHighlight();
 
     document.getElementById('btn-save-config').addEventListener('click', () => {
       saveConfigPayload(collectConfigPayload());
@@ -1682,6 +1757,12 @@
       } else if (specMode === 'single') {
         window.open('./game.html?spectate=1', '_blank');
       }
+    });
+    document.getElementById('btn-server-end')?.addEventListener('click', () => {
+      send({ type: 'endMatch' });
+    });
+    document.getElementById('btn-server-return-lobby')?.addEventListener('click', () => {
+      send({ type: 'returnToLobby' });
     });
 
     function buildSlotCard(ac, clientInfo, canRemove) {
@@ -1925,6 +2006,7 @@
           wsStatus.textContent = 'サーバ再起動中...';
           wsStatus.className = 'status-pill';
         } else if (msg.type === 'matchStarted') {
+          latestMatchEnded = false;
           if (myLobbySlotId) {
             matchBannerText.textContent = 'マッチが開始されました！自動で開かない場合や再入室は下から出撃してください。';
             matchStartedBanner.classList.remove('hidden-view');
@@ -1932,7 +2014,17 @@
               enterMatchedGame(myLobbyMobile, true);
             }
           }
+        } else if (msg.type === 'matchEnded') {
+          latestMatchEnded = true;
+          matchStartedBanner.classList.add('hidden-view');
+          if (myLobbySlotId) {
+            mySlotStatus.textContent = '試合が終了しました（次の開始をお待ちください）';
+          }
+        } else if (msg.type === 'returnToLobby') {
+          latestMatchEnded = false;
+          matchStartedBanner.classList.add('hidden-view');
         } else if (msg.type === 'state') {
+          latestMatchEnded = Boolean(msg.match?.ended);
           if (msg.startMode) {
             startMode = msg.startMode;
           }

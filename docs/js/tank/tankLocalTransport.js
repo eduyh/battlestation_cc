@@ -5,7 +5,7 @@ import { TANK_SIM_DT, TankWorld } from '../../games/tank/TankWorld.js';
 export class TankLocalTransport {
   constructor(opts = {}) {
     this.world = new TankWorld(opts);
-    this.playerInput = {};
+    this.playerInputs = new Map();
     this.listeners = new Set();
     this._acc = 0;
     this._lastMs = performance.now();
@@ -26,11 +26,12 @@ export class TankLocalTransport {
     this.listeners.add(fn);
   }
 
-  setPlayerInput(input) {
+  setPlayerInput(input, tankId = 1) {
+    const id = Number(tankId) || 1;
     const next = input || {};
-    const prev = this.playerInput || {};
+    const prev = this.playerInputs.get(id) || {};
     // OR-latch edge flags so 120Hz rAF frames cannot overwrite presses before 60Hz tick consumes them
-    this.playerInput = {
+    this.playerInputs.set(id, {
       ...next,
       toggleHatch: Boolean(prev.toggleHatch || next.toggleHatch),
       toggleAmmo: Boolean(prev.toggleAmmo || next.toggleAmmo),
@@ -39,7 +40,7 @@ export class TankLocalTransport {
       gearStepUp: Boolean(prev.gearStepUp || next.gearStepUp),
       gearStepDown: Boolean(prev.gearStepDown || next.gearStepDown),
       gearNeutral: Boolean(prev.gearNeutral || next.gearNeutral),
-    };
+    });
   }
 
   setTankHatch(tankId, open) {
@@ -63,16 +64,19 @@ export class TankLocalTransport {
       for (const t of this.world.tanks) {
         if (t.controller === 'ai') {
           inputs[t.id] = computeTankAiInput(t, this.world);
-        } else if (t.id === 1) {
-          inputs[t.id] = { ...this.playerInput };
-          // Consume edge flags after one sim tick
-          this.playerInput.toggleHatch = false;
-          this.playerInput.toggleAmmo = false;
-          this.playerInput.deploySmoke = false;
-          this.playerInput.respawn = false;
-          this.playerInput.gearStepUp = false;
-          this.playerInput.gearStepDown = false;
-          this.playerInput.gearNeutral = false;
+        } else {
+          const pin = this.playerInputs.get(t.id);
+          if (pin) {
+            inputs[t.id] = { ...pin };
+            // Consume edge flags after one sim tick
+            pin.toggleHatch = false;
+            pin.toggleAmmo = false;
+            pin.deploySmoke = false;
+            pin.respawn = false;
+            pin.gearStepUp = false;
+            pin.gearStepDown = false;
+            pin.gearNeutral = false;
+          }
         }
       }
       this.world.step(inputs, TANK_SIM_DT);

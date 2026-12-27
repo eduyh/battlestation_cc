@@ -511,6 +511,7 @@ export async function createGameServer({
     return {
       type: 'tankLobbyState',
       activeTitle: config.activeTitle || 'wing',
+      matchEnded: Boolean(tankWorld.matchEnded),
       rules: { ...tankWorld.rules },
       teams: { blueKills: tankWorld.teamKills.blue, redKills: tankWorld.teamKills.red, blueScore: Math.round(tankWorld.conquestScore.blue), redScore: Math.round(tankWorld.conquestScore.red) },
       config,
@@ -635,8 +636,11 @@ export async function createGameServer({
       tankRole: 'none',
       tankSlotId: null,
       tankLobbySlotId: null,
+      isQuickHost: false,
       name: '',
     };
+    const isWingPlayerOnly = (c) => (c.role === 'player' || c.role === 'split') && !c.isQuickHost;
+    const isTankPlayerOnly = (c) => c.tankRole === 'player';
     clients.add(client);
 
     ws.send(JSON.stringify({
@@ -749,6 +753,10 @@ export async function createGameServer({
         case 'resetMatch':
         case 'rematch':
         case 'launchMatch': {
+          if (isWingPlayerOnly(client)) {
+            ws.send(JSON.stringify({ type: 'rematchDenied', message: '試合の継続・終了はサーバ側（ホスト）から操作してください' }));
+            break;
+          }
           if (msg.type === 'launchMatch' && msg.spectatorMode) {
             applyRuntimeConfig({ spectatorMode: msg.spectatorMode });
           }
@@ -763,6 +771,33 @@ export async function createGameServer({
           }
           break;
         }
+        case 'endMatch': {
+          if (isWingPlayerOnly(client)) {
+            ws.send(JSON.stringify({ type: 'rematchDenied', message: '試合の継続・終了はサーバ側（ホスト）から操作してください' }));
+            break;
+          }
+          const result = world.endMatch('host_ended');
+          broadcastJson({
+            type: 'matchEnded',
+            endReason: 'host_ended',
+            result,
+          });
+          break;
+        }
+        case 'returnToLobby': {
+          if (isWingPlayerOnly(client)) {
+            ws.send(JSON.stringify({ type: 'rematchDenied', message: '試合の継続・終了はサーバ側（ホスト）から操作してください' }));
+            break;
+          }
+          world.resetMatch();
+          const msgStr = JSON.stringify({ type: 'returnToLobby' });
+          for (const c of clients) {
+            if (c.ws.readyState === 1 && (c.role === 'player' || c.role === 'split' || c.role === 'lobby' || c.role === 'launcher')) {
+              c.ws.send(msgStr);
+            }
+          }
+          break;
+        }
         case 'setSlotAiProfile': {
           if (Number.isInteger(msg.slotId)) {
             world.setSlotAiProfile(msg.slotId, { aiSkill: msg.aiSkill, aiTactic: msg.aiTactic });
@@ -770,6 +805,7 @@ export async function createGameServer({
           break;
         }
         case 'startQuickMatch': {
+          client.isQuickHost = true;
           const validQuickStart = msg.startMode === 'air' || msg.startMode === 'runway' || msg.startMode === 'runway_grid';
           if (validQuickStart) {
             world.setStartMode(msg.startMode);
@@ -1147,7 +1183,7 @@ export async function createGameServer({
             target = tankWorld.tanks[tankWorld.tanks.length - 1];
           }
           if (!target) {
-            ws.send(JSON.stringify({ type: 'tankLobbyFull', message: '満員です（最大8枠）' }));
+            ws.send(JSON.stringify({ type: 'tankLobbyFull', message: '満員です（最大20枠）' }));
             break;
           }
           target.controller = 'human';
@@ -1288,14 +1324,54 @@ export async function createGameServer({
           break;
         }
         case 'tankResetMatch': {
+          if (isTankPlayerOnly(client)) {
+            ws.send(JSON.stringify({ type: 'tankRematchDenied', message: '試合の継続・終了はサーバ側（ホスト）から操作してください' }));
+            break;
+          }
           tankWorld.resetMatchState(true);
           broadcastTankLobby();
           break;
         }
         case 'tankLaunchMatch': {
-          const specMode = msg.spectatorMode === 'none' ? 'none' : 'single';
+          if (isTankPlayerOnly(client)) {
+            ws.send(JSON.stringify({ type: 'tankRematchDenied', message: '試合の継続・終了はサーバ側（ホスト）から操作してください' }));
+            break;
+          }
+          const validSpecModes = new Set(['single', 'split2', 'split4', 'none']);
+          const specMode = validSpecModes.has(msg.spectatorMode) ? msg.spectatorMode : 'single';
           tankWorld.resetMatchState(true);
+          broadcastTankLobby();
           broadcastJson({ type: 'tankMatchStarted', spectatorMode: specMode });
+          break;
+        }
+        case 'tankEndMatch': {
+          if (isTankPlayerOnly(client)) {
+            ws.send(JSON.stringify({ type: 'tankRematchDenied', message: '試合の継続・終了はサーバ側（ホスト）から操作してください' }));
+            break;
+          }
+          const result = tankWorld.endMatch('host_ended');
+          broadcastTankLobby();
+          broadcastJson({
+            type: 'tankMatchEnded',
+            endReason: 'host_ended',
+            result,
+          });
+          break;
+        }
+        case 'tankReturnToLobby': {
+          if (isTankPlayerOnly(client)) {
+            ws.send(JSON.stringify({ type: 'tankRematchDenied', message: '試合の継続・終了はサーバ側（ホスト）から操作してください' }));
+            break;
+          }
+          tankWorld.resetMatchState(true);
+          for (const t of tankWorld.tanks) t.ready = false;
+          broadcastTankLobby();
+          const msgStr = JSON.stringify({ type: 'tankReturnToLobby' });
+          for (const c of clients) {
+            if (c.ws.readyState === 1 && (c.tankRole === 'player' || c.tankRole === 'lobby')) {
+              c.ws.send(msgStr);
+            }
+          }
           break;
         }
         case 'tankInput': {

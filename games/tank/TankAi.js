@@ -142,9 +142,16 @@ export function computeTankAiInput(tank, world) {
   if (ai.haltBreakTimer == null) ai.haltBreakTimer = 0;
   if (ai.unstickReverse == null) ai.unstickReverse = true;
   if (ai.turretAssisting == null) ai.turretAssisting = false;
+  if (ai.viewMode == null) ai.viewMode = world.rules.allowExternalView !== false ? 'external' : 'commander';
+  if (ai.viewHoldTimer == null) ai.viewHoldTimer = 0;
+  if (ai.viewZoom == null) ai.viewZoom = false;
+  if (ai.lookYaw == null) ai.lookYaw = tank.turretYaw;
+  if (ai.lookPitch == null) ai.lookPitch = 0;
+  if (ai.scanPhase == null) ai.scanPhase = (tank.id || 1) * 1.3;
   ai.postShotHold = Math.max(0, ai.postShotHold - TANK_SIM_DT);
   ai.hatchCooldown = Math.max(0, ai.hatchCooldown - TANK_SIM_DT);
   ai.haltBreakTimer = Math.max(0, ai.haltBreakTimer - TANK_SIM_DT);
+  ai.viewHoldTimer = Math.max(0, ai.viewHoldTimer - TANK_SIM_DT);
 
   // Aiming & weapon choice (computed before movement so AI can halt to fire)
   let aimYaw = tank.turretYaw;
@@ -403,6 +410,47 @@ export function computeTankAiInput(tank, world) {
     }
   }
 
+  // AI auto-view & commander look-around (reflected in AI spectate & split-screen panes)
+  const allowExt = world.rules.allowExternalView !== false;
+  let wantView = allowExt ? 'external' : 'commander';
+  let wantZoom = false;
+  if (firingHalt || wantShot || needsTurretAssist || needsCasemateTurn || ai.postShotHold > 0) {
+    wantView = 'gunner';
+    wantZoom = actualDist > 210;
+  } else if (tank.commanderInjured) {
+    wantView = allowExt ? 'external' : 'gunner';
+    wantZoom = false;
+  } else if (target && targetLos && actualDist < 460) {
+    if (tank.hatchOpen && actualDist >= 170) {
+      wantView = 'commander';
+      wantZoom = actualDist >= 260;
+    } else if (!tank.hatchOpen) {
+      wantView = actualDist < 140 ? 'gunner' : (allowExt ? 'external' : 'commander');
+      wantZoom = false;
+    }
+  }
+  const urgentView = wantView === 'gunner' || (tank.commanderInjured && ai.viewMode === 'commander');
+  if (wantView !== ai.viewMode && (urgentView || ai.viewHoldTimer <= 0)) {
+    ai.viewMode = wantView;
+    ai.viewHoldTimer = wantView === 'gunner' ? 2.0 : 1.8;
+  }
+  ai.viewZoom = wantView === ai.viewMode ? wantZoom : ai.viewZoom;
+
+  let targetLookYaw = tank.turretYaw;
+  let targetLookPitch = 0;
+  if (target && (targetLos || actualDist < 260)) {
+    targetLookYaw = aimYaw;
+    targetLookPitch = Math.max(-0.35, Math.min(0.45, aimPitch));
+  } else {
+    ai.scanPhase += TANK_SIM_DT * 0.55;
+    targetLookYaw = wrapAngle(tank.turretYaw + Math.sin(ai.scanPhase) * 0.60);
+    targetLookPitch = 0;
+  }
+  const lookDiff = wrapAngle(targetLookYaw - ai.lookYaw);
+  const maxLookStep = 2.6 * TANK_SIM_DT;
+  ai.lookYaw = wrapAngle(ai.lookYaw + Math.max(-maxLookStep, Math.min(maxLookStep, lookDiff)));
+  ai.lookPitch += (targetLookPitch - ai.lookPitch) * Math.min(1, TANK_SIM_DT * 4.5);
+
   return {
     throttle,
     steer,
@@ -415,5 +463,9 @@ export function computeTankAiInput(tank, world) {
     toggleHatch,
     deploySmoke,
     isGunnerZoomed: Boolean(wantShot && isHalted),
+    aiViewMode: ai.viewMode,
+    aiViewZoom: ai.viewZoom,
+    aiLookYaw: ai.lookYaw,
+    aiLookPitch: ai.lookPitch,
   };
 }

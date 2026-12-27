@@ -420,11 +420,11 @@ export class TankWorld {
   applyDefaultSlots() {
     this.applyCustomSlots([
       { tankType: 'sherman', controller: 'human', aiSkill: 'normal', name: 'P1' },
-      { tankType: 't34_85', controller: 'ai', aiSkill: 'normal' },
-      { tankType: 'pz4h', controller: 'ai', aiSkill: 'normal' },
       { tankType: 'tiger1', controller: 'ai', aiSkill: 'normal' },
-      { tankType: 'churchill', controller: 'ai', aiSkill: 'normal' },
-      { tankType: 'chiha_kai', controller: 'ai', aiSkill: 'normal' },
+      { tankType: 'm4a1', controller: 'ai', aiSkill: 'normal' },
+      { tankType: 'panther', controller: 'ai', aiSkill: 'normal' },
+      { tankType: 'm4a1', controller: 'ai', aiSkill: 'normal' },
+      { tankType: 'stug3g', controller: 'ai', aiSkill: 'normal' },
     ]);
   }
 
@@ -902,6 +902,10 @@ export class TankWorld {
       const spec = getTankSpec(t.tankType);
       const inp = inputsByTankId[t.id] || {};
       t.lastInput = inp;
+      if (inp.aiViewMode) t.aiViewMode = inp.aiViewMode;
+      if (typeof inp.aiViewZoom === 'boolean') t.aiViewZoom = inp.aiViewZoom;
+      if (typeof inp.aiLookYaw === 'number') t.aiLookYaw = inp.aiLookYaw;
+      if (typeof inp.aiLookPitch === 'number') t.aiLookPitch = inp.aiLookPitch;
 
       if (!t.alive) {
         t.respawnTimer -= dt;
@@ -1613,6 +1617,14 @@ export class TankWorld {
     };
   }
 
+  endMatch(endReason = 'host_ended') {
+    if (this.matchEnded && this.matchResult) return this.matchResult;
+    this.matchEnded = true;
+    this.matchResult = this.buildMatchResult(endReason);
+    this.emitEvent({ type: 'matchEnded', result: this.matchResult });
+    return this.matchResult;
+  }
+
   consumeSnapshot() {
     const events = this.events;
     this.events = [];
@@ -1709,6 +1721,10 @@ export class TankWorld {
         deaths: t.deaths,
         damageDealt: t.damageDealt,
         captures: t.captures,
+        aiViewMode: t.aiViewMode || null,
+        aiViewZoom: Boolean(t.aiViewZoom),
+        aiLookYaw: typeof t.aiLookYaw === 'number' ? Number(t.aiLookYaw.toFixed(4)) : null,
+        aiLookPitch: typeof t.aiLookPitch === 'number' ? Number(t.aiLookPitch.toFixed(4)) : 0,
       })),
       projectiles: this.projectiles.map((p) => ({
         id: p.id,

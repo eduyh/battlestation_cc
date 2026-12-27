@@ -20,6 +20,7 @@ export class FlightRenderer {
     this.maxPixelRatio = 2;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.maxPixelRatio));
     this.renderer.setSize(this.viewportWidth, this.viewportHeight, false);
+    this._sizedOnce = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
 
@@ -169,11 +170,18 @@ export class FlightRenderer {
     const vv = window.visualViewport;
     const w = Math.max(1, Math.floor(width || vv?.width || window.innerWidth));
     const h = Math.max(1, Math.floor(height || vv?.height || window.innerHeight));
+    const desiredPR = Math.min(window.devicePixelRatio || 1, this.maxPixelRatio);
+    if (this._sizedOnce && w === this.viewportWidth && h === this.viewportHeight && Math.abs(this.currentPixelRatio - desiredPR) <= 0.01) {
+      return;
+    }
     this.viewportWidth = w;
     this.viewportHeight = h;
+    this.currentPixelRatio = desiredPR;
+    this.renderer.setPixelRatio(desiredPR);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this._sizedOnce = true;
   }
 
   setTargetPlayerId(id) {
@@ -825,6 +833,30 @@ export class FlightRenderer {
     }
   }
 
+  _computeHudLead(selfPos, selfVelArr, targetPos, targetVelArr, muzzleSpd, drag = 0.00055) {
+    const svx = selfVelArr?.[0] || 0;
+    const svy = selfVelArr?.[1] || 0;
+    const svz = selfVelArr?.[2] || 0;
+    const tvx = targetVelArr?.[0] || 0;
+    const tvy = targetVelArr?.[1] || 0;
+    const tvz = targetVelArr?.[2] || 0;
+    const dist0 = targetPos.distanceTo(selfPos);
+    let t = Math.min(2.0, dist0 / Math.max(200, muzzleSpd));
+    for (let iter = 0; iter < 2; iter++) {
+      const effSpd = muzzleSpd / (1 + 0.5 * drag * muzzleSpd * t);
+      const px = targetPos.x + (tvx - svx) * t;
+      const py = targetPos.y + (tvy - svy) * t + 0.5 * 9.81 * t * t;
+      const pz = targetPos.z + (tvz - svz) * t;
+      const d = Math.hypot(px - selfPos.x, py - selfPos.y, pz - selfPos.z);
+      t = Math.min(2.0, d / Math.max(200, effSpd));
+    }
+    return new THREE.Vector3(
+      targetPos.x + (tvx - svx) * t,
+      targetPos.y + (tvy - svy) * t + 0.5 * 9.81 * t * t,
+      targetPos.z + (tvz - svz) * t
+    );
+  }
+
   _projectToScreen(worldVec, cam = this.camera, width = window.innerWidth, height = window.innerHeight) {
     const v = worldVec.clone().project(cam);
     const inFront = v.z < 1 && v.z > -1;
@@ -1177,12 +1209,7 @@ export class FlightRenderer {
           if (isPrimary) {
             enemyScreen = screen;
             const muzzleSpd = getAircraftSpec(self.aircraftType).gun?.muzzleSpeed || 820;
-            const timeToHit = Math.min(2.0, dist / muzzleSpd);
-            const leadWorld = new THREE.Vector3(
-              otherPos.x + (ac.vel[0] - self.vel[0] * 0.25) * timeToHit,
-              otherPos.y + (ac.vel[1] - self.vel[1] * 0.25) * timeToHit + 0.5 * 9.81 * timeToHit * timeToHit,
-              otherPos.z + (ac.vel[2] - self.vel[2] * 0.25) * timeToHit
-            );
+            const leadWorld = this._computeHudLead(selfPos, self.vel, otherPos, ac.vel, muzzleSpd);
             leadScreen = this._projectToScreen(leadWorld, paneState.camera, vp.w, vp.h);
           }
         }
@@ -1232,12 +1259,8 @@ export class FlightRenderer {
             if (primary) {
               primary.isPrimary = true;
               const b = primary.boss;
-              const timeToHit = Math.min(2.0, primary.dist / muzzleSpd);
-              const leadWorld = new THREE.Vector3(
-                b.p[0] + ((b.v?.[0] || 0) - self.vel[0] * 0.25) * timeToHit,
-                b.p[1] + ((b.v?.[1] || 0) - self.vel[1] * 0.25) * timeToHit + 0.5 * 9.81 * timeToHit * timeToHit,
-                b.p[2] + ((b.v?.[2] || 0) - self.vel[2] * 0.25) * timeToHit
-              );
+              const bPos = new THREE.Vector3(b.p[0], b.p[1], b.p[2]);
+              const leadWorld = this._computeHudLead(selfPos, self.vel, bPos, b.v || [0, 0, 0], muzzleSpd);
               primary.leadScreen = this._projectToScreen(leadWorld, paneState.camera, vp.w, vp.h);
               objectiveInfo = {
                 kind: 'boss',

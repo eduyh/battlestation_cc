@@ -106,6 +106,9 @@ function createAircraftState(id, name, team, aircraftType, controller = 'human')
     gLoad: 1.0,
     blackout: 0,
     redout: 0,
+    glocHoldTimer: 0,
+    glocTimer: 0,
+    glocRollSign: 1,
     climbRate: 0,
     agl: CFG.spawnAltitude,
     rpm: 2200,
@@ -409,8 +412,8 @@ export class WorldState {
 
     if (!this.rules.enableGloc) {
       for (const ac of this.aircraft) {
-        ac.blackout = 0;
-        ac.redout = 0;
+        ac.glocTimer = 0;
+        ac.glocHoldTimer = 0;
       }
     }
     if (!this.rules.enablePartDamage) {
@@ -518,6 +521,17 @@ export class WorldState {
     };
   }
 
+  endMatch(endReason = 'host_ended') {
+    if (this.matchEnded && this.matchResult) return this.matchResult;
+    const activeMode = this.rules?.gameMode || 'dogfight';
+    this.matchEnded = true;
+    this.matchResult = (activeMode === 'dogfight' || !this.modeManager)
+      ? this.buildMatchResult(endReason)
+      : this.modeManager.buildModeResult(endReason);
+    this.emitEvent({ type: 'matchEnded', result: this.matchResult });
+    return this.matchResult;
+  }
+
   resetAircraft(ac, isRespawn = false) {
     const spec = getAircraftSpec(ac.aircraftType);
     const teamIdx = this._getTeamIndex(ac);
@@ -548,6 +562,9 @@ export class WorldState {
     ac.gLoad = 1.0;
     ac.blackout = 0;
     ac.redout = 0;
+    ac.glocHoldTimer = 0;
+    ac.glocTimer = 0;
+    ac.glocRollSign = 1;
     ac.climbRate = 0;
     ac.braking = false;
     ac.airbrake = false;
@@ -1142,10 +1159,11 @@ export class WorldState {
       for (const weapon of ac.weapons) {
         weapon.update(dt, ac, this);
       }
-      if (modeSpec.allowWeapons && (input.firePrimary || input.fireGun) && ac.weapons[0]) {
+      const pilotConscious = !((ac.glocTimer || 0) > 0);
+      if (modeSpec.allowWeapons && pilotConscious && (input.firePrimary || input.fireGun) && ac.weapons[0]) {
         ac.weapons[0].tryFire(ac, this);
       }
-      if (modeSpec.allowWeapons && input.fireSecondary && ac.weapons[1]) {
+      if (modeSpec.allowWeapons && pilotConscious && input.fireSecondary && ac.weapons[1]) {
         ac.weapons[1].tryFire(ac, this);
       }
     }
@@ -1286,6 +1304,7 @@ export class WorldState {
           gLoad: r2(ac.gLoad),
           blackout: r3(ac.blackout),
           redout: r3(ac.redout),
+          glocTimer: r2(ac.glocTimer || 0),
           climbRate: r1(ac.climbRate),
           agl: r1(ac.agl),
           rpm: Math.round(ac.rpm),

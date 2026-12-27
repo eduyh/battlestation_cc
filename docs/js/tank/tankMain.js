@@ -8,6 +8,7 @@ import { TankHud } from './tankHud.js';
 import { TankLocalTransport } from './tankLocalTransport.js';
 import { TankRenderer } from './tankRenderer.js';
 import { computeTankDriveInput, resolveGearStepAction, stepPadLtPress } from '../../games/tank/tankDriveControl.js';
+import { attachViewportSync } from '../viewportSync.js';
 
 const params = new URLSearchParams(window.location.search);
 const presetKey = params.get('preset') || 'casual';
@@ -35,9 +36,26 @@ const isTouch = params.get('touch') === '1';
 const isOnline = params.get('online') === '1' && !location.hostname.endsWith('.github.io') && location.protocol !== 'file:';
 const onlineSlotId = Number.parseInt(params.get('slot') || '1', 10) || 1;
 const pilotName = params.get('name') || '';
-const isAiWatch = params.get('spectate') === '1' || (!isOnline && Array.isArray(customSlots) && customSlots[0]?.controller === 'ai');
-const showDebugBar = params.get('debug') === 'force' || (!isTouch && params.get('debug') !== '0');
+const splitParam = params.get('split');
+const splitIds = (!isTouch && !isOnline && splitParam)
+  ? splitParam.split(',').map((v) => Number.parseInt(v.trim(), 10)).filter((n) => Number.isFinite(n) && n >= 1).slice(0, 4)
+  : [];
+const spectateParam = (params.get('spectate') || '').trim().toLowerCase();
+const isSpectateParam = spectateParam === '1' || spectateParam === 'single' || spectateParam === 'split2' || spectateParam === 'split4';
+const isLocalSplit = splitIds.length >= 2;
+const isOnlineSpectator = isOnline && isSpectateParam;
+const isAiWatch = isSpectateParam || (!isLocalSplit && !isOnline && Array.isArray(customSlots) && customSlots[0]?.controller === 'ai');
+const isServerPlayer = isOnline && !isAiWatch;
+const isSplit = isLocalSplit || isOnlineSpectator;
+const showDebugBar = params.get('debug') === 'force' || (!isTouch && !isLocalSplit && !isOnlineSpectator && !isServerPlayer && params.get('debug') === '1');
+const isExternalAllowed = () => Boolean(latestSnap?.rules ? latestSnap.rules.allowExternalView : rules.allowExternalView);
+let spectatorLayout = spectateParam === 'split4' ? 'split4' : (spectateParam === 'split2' ? 'split2' : 'single');
+let spectatorPage = 0;
+function getSpectatorPaneCount() {
+  return spectatorLayout === 'split4' ? 4 : (spectatorLayout === 'split2' ? 2 : 1);
+}
 
+const gameContainer = document.getElementById('game-container');
 const glCanvas = document.getElementById('gl-canvas');
 const hudCanvas = document.getElementById('hud-canvas');
 const audioBanner = document.getElementById('audio-banner');
@@ -59,12 +77,20 @@ const dbgZoomBtn = document.getElementById('dbg-zoom-btn');
 const dbgHatchBtn = document.getElementById('dbg-hatch');
 const dbgDriveBtn = document.getElementById('dbg-drive');
 const tankAiBar = document.getElementById('tank-ai-bar');
+const tabTankTitle = document.getElementById('tab-tank-title');
+const tabSpecLayouts = document.getElementById('tab-spec-layouts');
+const tabSpecLayoutBtns = Array.from(document.querySelectorAll('[data-spec-layout]'));
 const tabTankLabel = document.getElementById('tab-tank-label');
+const tabTankAutoBtn = document.getElementById('tab-tank-auto');
+const tabTankEndBtn = document.getElementById('tab-tank-end');
 const pauseOverlay = document.getElementById('pause-menu-overlay');
 const resultOverlay = document.getElementById('result-overlay');
 const resultWinnerEl = document.getElementById('result-winner');
 const resultSubtitleEl = document.getElementById('result-subtitle');
 const resultTbodyEl = document.getElementById('result-tbody');
+const btnRematch = document.getElementById('btn-rematch');
+const btnReturnLobbyAll = document.getElementById('btn-return-lobby-all');
+const resultHostWaitEl = document.getElementById('result-host-wait');
 
 const renderer = new TankRenderer(glCanvas);
 const hud = new TankHud(hudCanvas);
@@ -82,35 +108,136 @@ if (tankAiBar) {
   tankAiBar.classList.toggle('hidden', !isAiWatch);
 }
 
+function createPaneState(tankId, idx = 0) {
+  return {
+    idx,
+    tankId,
+    viewMode: isAiWatch ? 'external' : (rules.allowExternalView ? 'external' : 'commander'),
+    debugZoomMode: null,
+    scopeMagIdx: 0,
+    followDrive: params.has('follow') ? params.get('follow') !== '0' : (presetKey === 'casual' || presetKey === 'mobile'),
+    padLtGunnerActive: false,
+    padBinoToggle: false,
+    emergencyBrakeTimer: 0,
+    commanderLookYaw: null,
+    commanderLookPitch: 0,
+    desiredAimYaw: null,
+    desiredAimPitch: 0,
+    gunnerUsedPadAim: false,
+    gunnerMouseCatchup: false,
+    prevHullYaw: null,
+    wasSelfAlive: false,
+    lastZoomActive: false,
+    prevTankId: null,
+    prevTurretYaw: null,
+    prevShifting: false,
+    prevReloadTimer: 0,
+    prevReloadMax: 0,
+    edges: {
+      toggleHatch: false,
+      toggleAmmo: false,
+      deploySmoke: false,
+      respawn: false,
+      toggleView: false,
+      gearStepUp: false,
+      gearStepDown: false,
+      gearNeutral: false,
+    },
+    prevPad: {},
+    toast: null,
+    injuryFlash: 0,
+    lastHit: null,
+    hitMarker: null,
+    damageIndicators: [],
+    manualViewOverride: false,
+  };
+}
+
+let panes = (isLocalSplit
+  ? splitIds
+  : isOnlineSpectator
+    ? Array.from({ length: getSpectatorPaneCount() }, (_, i) => i + 1)
+    : [isOnline && !isAiWatch ? onlineSlotId : 1]
+).map((id, idx) => createPaneState(id, idx));
+let primaryPane = panes[0];
+const isSplitView = () => panes.length >= 2;
+function applySpectatorQuality() {
+  if (panes.length >= 3) renderer.setMaxPixelRatio(1.25);
+  else if (isTouch && !isAiWatch) renderer.setMaxPixelRatio(1.0);
+  else renderer.setMaxPixelRatio(2);
+}
+applySpectatorQuality();
+
 const transport = isOnline ? null : new TankLocalTransport({ rules, presetKey, customSlots });
 let tankWs = null;
 let lastWsInputMs = 0;
 let latestSnap = null;
-let watchedTankId = isOnline && !isAiWatch ? onlineSlotId : 1;
-let viewMode = isAiWatch ? 'external' : (rules.allowExternalView ? 'external' : 'commander');
+let watchedTankId = primaryPane.tankId;
+let viewMode = primaryPane.viewMode;
 let debugZoomMode = null; // null | 'binoculars'
 let scopeMagIdx = 0;
-let followDrive = params.has('follow') ? params.get('follow') !== '0' : (presetKey === 'casual' || presetKey === 'mobile');
+let followDrive = primaryPane.followDrive;
 let padLtGunnerActive = false;
 let padBinoToggle = false;
 let emergencyBrakeTimer = 0;
+
+function syncPrimaryToGlobals() {
+  primaryPane.tankId = watchedTankId;
+  primaryPane.viewMode = viewMode;
+  primaryPane.debugZoomMode = debugZoomMode;
+  primaryPane.scopeMagIdx = scopeMagIdx;
+  primaryPane.followDrive = followDrive;
+  primaryPane.padLtGunnerActive = padLtGunnerActive;
+  primaryPane.padBinoToggle = padBinoToggle;
+  primaryPane.emergencyBrakeTimer = emergencyBrakeTimer;
+  primaryPane.commanderLookYaw = commanderLookYaw;
+  primaryPane.commanderLookPitch = commanderLookPitch;
+}
 
 function getTankMags(spec) {
   return Array.isArray(spec?.scopeMags) && spec.scopeMags.length > 0 ? spec.scopeMags : [2.5, 5.0];
 }
 
-function getActiveScopeMag(spec, holdHigh = false) {
+function getActiveScopeMag(spec, holdHigh = false, magIdx = scopeMagIdx) {
   const mags = getTankMags(spec);
   if (mags.length === 1) return mags[0];
-  return holdHigh ? mags[mags.length - 1] : mags[scopeMagIdx % mags.length];
+  return holdHigh ? mags[mags.length - 1] : mags[magIdx % mags.length];
 }
 
-function toggleScopeMag(step = 1) {
-  const self = latestSnap?.tanks?.find((t) => t.id === watchedTankId) || null;
+function toggleScopeMag(step = 1, pane = primaryPane) {
+  const self = latestSnap?.tanks?.find((t) => t.id === pane.tankId) || null;
   const spec = getTankSpec(self?.tankType);
   const mags = getTankMags(spec);
   if (mags.length <= 1) return;
-  scopeMagIdx = ((scopeMagIdx + step) % mags.length + mags.length) % mags.length;
+  pane.scopeMagIdx = ((pane.scopeMagIdx + step) % mags.length + mags.length) % mags.length;
+  if (pane === primaryPane) scopeMagIdx = pane.scopeMagIdx;
+}
+
+function updateAiAutoBtn() {
+  if (!tabTankAutoBtn) return;
+  const autoOn = !primaryPane.manualViewOverride;
+  tabTankAutoBtn.textContent = autoOn ? '自動視点:ON' : '自動視点:OFF';
+  tabTankAutoBtn.classList.toggle('btn-accent', autoOn);
+}
+updateAiAutoBtn();
+
+function computePaneViewports(totalW, totalH, count) {
+  if (count <= 1) return [{ x: 0, y: 0, w: totalW, h: totalH }];
+  if (count === 2) {
+    const h1 = Math.floor(totalH * 0.5);
+    return [
+      { x: 0, y: 0, w: totalW, h: h1 },
+      { x: 0, y: h1, w: totalW, h: totalH - h1 },
+    ];
+  }
+  const w1 = Math.floor(totalW * 0.5);
+  const h1 = Math.floor(totalH * 0.5);
+  return [
+    { x: 0, y: 0, w: w1, h: h1 },
+    { x: w1, y: 0, w: totalW - w1, h: h1 },
+    { x: 0, y: h1, w: w1, h: totalH - h1 },
+    { x: w1, y: h1, w: totalW - w1, h: totalH - h1 },
+  ];
 }
 let commanderLookYaw = null;
 let commanderLookPitch = 0;
@@ -150,60 +277,78 @@ let touchZoom = false;
 let touchAimYawDelta = 0;
 let touchAimPitchDelta = 0;
 
-function showToast(text, color = '#ffe082', timer = 1.6) {
-  toast = { text, color, timer };
+function showToast(text, color = '#ffe082', timer = 1.6, pane = primaryPane) {
+  pane.toast = { text, color, timer };
+  if (pane === primaryPane) toast = pane.toast;
 }
 
-function toggleFollowDrive() {
-  followDrive = !followDrive;
+function toggleFollowDrive(pane = primaryPane) {
+  pane.followDrive = !pane.followDrive;
+  if (pane === primaryPane) followDrive = pane.followDrive;
   showToast(
-    followDrive ? '追従走行 ON（カメラ基準）' : '追従走行 OFF（戦車操縦）',
-    followDrive ? '#7ec0ff' : '#ffd580',
+    pane.followDrive ? '追従走行 ON（カメラ基準）' : '追従走行 OFF（戦車操縦）',
+    pane.followDrive ? '#7ec0ff' : '#ffd580',
     1.6,
+    pane,
   );
 }
 
-function applyGearStep(dir, self) {
+function applyGearStep(dir, self, pane = primaryPane) {
   const action = resolveGearStepAction({
     dir,
-    followDrive,
+    followDrive: pane.followDrive,
     speed: self?.speed || 0,
     gearNotch: self?.gearNotch || 0,
   });
   if (action === 'emergency_brake') {
-    edges.gearNeutral = true;
-    emergencyBrakeTimer = 0.7;
-    showToast('急ブレーキ (N)', '#ff9e80', 0.9);
+    pane.edges.gearNeutral = true;
+    pane.emergencyBrakeTimer = 0.7;
+    showToast('急ブレーキ (N)', '#ff9e80', 0.9, pane);
   } else if (action === 'step_up') {
-    emergencyBrakeTimer = 0;
-    edges.gearStepUp = true;
+    pane.emergencyBrakeTimer = 0;
+    pane.edges.gearStepUp = true;
   } else {
-    emergencyBrakeTimer = 0;
-    edges.gearStepDown = true;
+    pane.emergencyBrakeTimer = 0;
+    pane.edges.gearStepDown = true;
+  }
+  if (pane === primaryPane) {
+    emergencyBrakeTimer = pane.emergencyBrakeTimer;
+    edges.gearNeutral = pane.edges.gearNeutral;
+    edges.gearStepUp = pane.edges.gearStepUp;
+    edges.gearStepDown = pane.edges.gearStepDown;
   }
 }
 
-function triggerNeutralBrake() {
-  edges.gearNeutral = true;
-  emergencyBrakeTimer = 0.7;
-  showToast('ニュートラル / 急ブレーキ', '#ff9e80', 0.9);
+function triggerNeutralBrake(pane = primaryPane) {
+  pane.edges.gearNeutral = true;
+  pane.emergencyBrakeTimer = 0.7;
+  if (pane === primaryPane) {
+    edges.gearNeutral = true;
+    emergencyBrakeTimer = 0.7;
+  }
+  showToast('ニュートラル / 急ブレーキ', '#ff9e80', 0.9, pane);
 }
 
-function triggerOpticsCycle(self) {
+function triggerOpticsCycle(self, pane = primaryPane) {
   const nextOptics = stepPadLtPress({
-    viewMode,
-    allowExternalView: rules.allowExternalView,
+    viewMode: pane.viewMode,
+    allowExternalView: isExternalAllowed(),
     hatchOpen: Boolean(self?.hatchOpen),
     commanderInjured: Boolean(self?.commanderInjured),
     mags: getTankMags(getTankSpec(self?.tankType)),
-    padLtGunnerActive,
-    padBinoToggle,
-    scopeMagIdx,
+    padLtGunnerActive: pane.padLtGunnerActive,
+    padBinoToggle: pane.padBinoToggle,
+    scopeMagIdx: pane.scopeMagIdx,
   });
-  padLtGunnerActive = nextOptics.padLtGunnerActive;
-  padBinoToggle = nextOptics.padBinoToggle;
-  scopeMagIdx = nextOptics.scopeMagIdx;
-  if (nextOptics.toast) showToast(nextOptics.toast, '#ffd580', 1.4);
+  pane.padLtGunnerActive = nextOptics.padLtGunnerActive;
+  pane.padBinoToggle = nextOptics.padBinoToggle;
+  pane.scopeMagIdx = nextOptics.scopeMagIdx;
+  if (pane === primaryPane) {
+    padLtGunnerActive = pane.padLtGunnerActive;
+    padBinoToggle = pane.padBinoToggle;
+    scopeMagIdx = pane.scopeMagIdx;
+  }
+  if (nextOptics.toast) showToast(nextOptics.toast, '#ffd580', 1.4, pane);
 }
 
 const lastTouchUiCache = {};
@@ -273,17 +418,91 @@ function updateTouchUi(self, effectiveView, zoomActive, currentScopeMag) {
   ttGearN?.classList.toggle('is-amber', Boolean(self.gearNotch && self.gearNotch !== 0));
 }
 
+function getOrderedSpectatorTanks(list) {
+  if (!Array.isArray(list)) return [];
+  return list.slice().sort((a, b) => {
+    const ah = a.controller === 'ai' ? 1 : 0;
+    const bh = b.controller === 'ai' ? 1 : 0;
+    return ah - bh || a.id - b.id;
+  });
+}
+
+function syncSpectatorPaneTargets(list) {
+  if (!isOnlineSpectator || !Array.isArray(list) || list.length === 0) return;
+  const ordered = getOrderedSpectatorTanks(list);
+  const count = panes.length;
+  if (count <= 1) {
+    if (!ordered.some((t) => t.id === watchedTankId)) {
+      watchedTankId = ordered[0].id;
+      primaryPane.tankId = watchedTankId;
+    }
+    return;
+  }
+  const pageCount = Math.max(1, Math.ceil(ordered.length / count));
+  spectatorPage = ((spectatorPage % pageCount) + pageCount) % pageCount;
+  const startIdx = spectatorPage * count;
+  const tags = [];
+  for (let i = 0; i < count; i++) {
+    const tk = ordered[(startIdx + i) % ordered.length];
+    panes[i].tankId = tk.id;
+    tags.push(`#${tk.id}`);
+  }
+  watchedTankId = panes[0].tankId;
+  if (tabTankLabel) {
+    const pageTxt = pageCount > 1 ? ` (${spectatorPage + 1}/${pageCount})` : '';
+    tabTankLabel.textContent = `${tags.join(' ')}${pageTxt}`;
+  }
+}
+
+function syncSpecLayoutButtons() {
+  for (const btn of tabSpecLayoutBtns) {
+    btn.classList.toggle('btn-accent', btn.dataset.specLayout === spectatorLayout);
+  }
+}
+
+function setSpectatorLayout(layout) {
+  if (!isOnlineSpectator) return;
+  const next = layout === 'split4' ? 'split4' : (layout === 'split2' ? 'split2' : 'single');
+  if (next === spectatorLayout && panes.length === getSpectatorPaneCount()) return;
+  const prevManual = Boolean(primaryPane?.manualViewOverride);
+  const prevView = primaryPane?.viewMode || 'external';
+  spectatorLayout = next;
+  spectatorPage = 0;
+  const count = getSpectatorPaneCount();
+  panes = Array.from({ length: count }, (_, idx) => {
+    const st = createPaneState(idx + 1, idx);
+    st.manualViewOverride = prevManual;
+    st.viewMode = prevView;
+    return st;
+  });
+  primaryPane = panes[0];
+  watchedTankId = primaryPane.tankId;
+  applySpectatorQuality();
+  syncSpecLayoutButtons();
+  updateAiAutoBtn();
+  if (latestSnap?.tanks) syncSpectatorPaneTargets(latestSnap.tanks);
+}
+
 function cycleWatchedTank(delta = 1) {
   const list = latestSnap?.tanks;
   if (!Array.isArray(list) || list.length === 0) return;
+  if (isOnlineSpectator && isSplitView()) {
+    const ordered = getOrderedSpectatorTanks(list);
+    const pageCount = Math.max(1, Math.ceil(ordered.length / panes.length));
+    spectatorPage = ((spectatorPage + delta) % pageCount + pageCount) % pageCount;
+    syncSpectatorPaneTargets(list);
+    return;
+  }
   const idx = Math.max(0, list.findIndex((t) => t.id === watchedTankId));
   watchedTankId = list[((idx + delta) % list.length + list.length) % list.length].id;
+  primaryPane.tankId = watchedTankId;
 }
 
 function getAllowedViews() {
   const self = latestSnap?.tanks?.find((t) => t.id === watchedTankId);
-  if (self?.commanderInjured) return (isAiWatch || rules.allowExternalView) ? ['external', 'gunner'] : ['gunner'];
-  return (isAiWatch || rules.allowExternalView) ? ['external', 'commander', 'gunner'] : ['commander', 'gunner'];
+  const extOk = isAiWatch || isExternalAllowed();
+  if (self?.commanderInjured) return extOk ? ['external', 'gunner'] : ['gunner'];
+  return extOk ? ['external', 'commander', 'gunner'] : ['commander', 'gunner'];
 }
 
 function updateDebugBarUi(effectiveView, zoomActive, self) {
@@ -328,12 +547,14 @@ function requestHatchState(wantOpen) {
 
 function setDebugView(mode) {
   const self = latestSnap?.tanks?.find((t) => t.id === watchedTankId) || null;
+  primaryPane.manualViewOverride = true;
+  updateAiAutoBtn();
   padLtGunnerActive = false;
   padBinoToggle = false;
-  if (mode === 'external') {
+  if (mode === 'external' && (isAiWatch || isExternalAllowed())) {
     viewMode = 'external';
     debugZoomMode = null;
-  } else if (mode === 'commander_open') {
+  } else if (mode === 'commander_open' || mode === 'external') {
     viewMode = 'commander';
     debugZoomMode = null;
     commanderLookYaw = self ? self.turretYaw : commanderLookYaw;
@@ -355,6 +576,7 @@ function setDebugView(mode) {
     viewMode = 'gunner';
     debugZoomMode = null;
   }
+  syncPrimaryToGlobals();
 }
 
 dbgZoomBtn?.addEventListener('click', () => {
@@ -385,23 +607,72 @@ document.getElementById('dbg-fs')?.addEventListener('click', () => {
   else document.exitFullscreen?.().catch(() => {});
 });
 
-function cycleView() {
-  debugZoomMode = null;
-  padLtGunnerActive = false;
-  padBinoToggle = false;
-  const allowed = getAllowedViews();
-  const idx = allowed.indexOf(viewMode);
-  viewMode = allowed[(idx + 1) % allowed.length];
-  if (viewMode === 'commander') {
-    const self = latestSnap?.tanks?.find((t) => t.id === watchedTankId);
-    commanderLookYaw = self ? self.turretYaw : 0;
-    commanderLookPitch = 0;
+function getAllowedViewsForTank(tank) {
+  const extOk = isAiWatch || isExternalAllowed();
+  if (tank?.commanderInjured) return extOk ? ['external', 'gunner'] : ['gunner'];
+  return extOk ? ['external', 'commander', 'gunner'] : ['commander', 'gunner'];
+}
+
+function cycleView(pane = primaryPane) {
+  if (pane === primaryPane && isAiWatch) {
+    pane.manualViewOverride = true;
+    updateAiAutoBtn();
+  }
+  pane.debugZoomMode = null;
+  pane.padLtGunnerActive = false;
+  pane.padBinoToggle = false;
+  const self = latestSnap?.tanks?.find((t) => t.id === pane.tankId);
+  const allowed = getAllowedViewsForTank(self);
+  const idx = allowed.indexOf(pane.viewMode);
+  pane.viewMode = allowed[(idx + 1) % allowed.length];
+  if (pane.viewMode === 'commander') {
+    pane.commanderLookYaw = self ? self.turretYaw : 0;
+    pane.commanderLookPitch = 0;
+  }
+  if (pane === primaryPane) {
+    debugZoomMode = pane.debugZoomMode;
+    padLtGunnerActive = pane.padLtGunnerActive;
+    padBinoToggle = pane.padBinoToggle;
+    viewMode = pane.viewMode;
+    commanderLookYaw = pane.commanderLookYaw;
+    commanderLookPitch = pane.commanderLookPitch;
   }
 }
 
 document.getElementById('tab-tank-prev')?.addEventListener('click', () => cycleWatchedTank(-1));
 document.getElementById('tab-tank-next')?.addEventListener('click', () => cycleWatchedTank(1));
-document.getElementById('tab-tank-view')?.addEventListener('click', () => cycleView());
+document.getElementById('tab-tank-view')?.addEventListener('click', () => {
+  if (isOnlineSpectator && isSplitView()) {
+    for (const p of panes) cycleView(p);
+    for (const p of panes) p.manualViewOverride = true;
+    updateAiAutoBtn();
+    return;
+  }
+  cycleView(primaryPane);
+});
+tabTankAutoBtn?.addEventListener('click', () => {
+  const nextManual = !primaryPane.manualViewOverride;
+  if (isOnlineSpectator) {
+    for (const p of panes) p.manualViewOverride = nextManual;
+  } else {
+    primaryPane.manualViewOverride = nextManual;
+  }
+  updateAiAutoBtn();
+});
+if (isOnlineSpectator) {
+  if (tabTankTitle) tabTankTitle.textContent = 'ホスト観戦';
+  if (tabSpecLayouts) tabSpecLayouts.classList.remove('hidden');
+  syncSpecLayoutButtons();
+  for (const btn of tabSpecLayoutBtns) {
+    btn.addEventListener('click', () => setSpectatorLayout(btn.dataset.specLayout));
+  }
+}
+if (tabTankEndBtn && isOnline && isAiWatch) {
+  tabTankEndBtn.classList.remove('hidden');
+  tabTankEndBtn.addEventListener('click', () => {
+    if (tankWs?.readyState === 1) tankWs.send(JSON.stringify({ type: 'tankEndMatch' }));
+  });
+}
 
 function togglePause(force = null) {
   pauseOpen = force != null ? force : !pauseOpen;
@@ -416,11 +687,33 @@ document.getElementById('t-menu-fs')?.addEventListener('click', () => {
   togglePause(false);
 });
 document.getElementById('t-menu-cancel')?.addEventListener('click', () => togglePause(false));
-document.getElementById('btn-rematch')?.addEventListener('click', () => {
+if (isServerPlayer) {
+  if (btnRematch) btnRematch.style.display = 'none';
+  btnReturnLobbyAll?.classList.add('hidden');
+  resultHostWaitEl?.classList.remove('hidden');
+} else if (isOnline && isAiWatch) {
+  if (btnRematch) {
+    btnRematch.style.display = '';
+    btnRematch.textContent = 'もう一戦（継続）';
+  }
+  btnReturnLobbyAll?.classList.remove('hidden');
+  resultHostWaitEl?.classList.add('hidden');
+}
+btnRematch?.addEventListener('click', () => {
+  if (isServerPlayer) return;
   if (isOnline && tankWs?.readyState === 1) {
-    tankWs.send(JSON.stringify({ type: 'tankResetMatch' }));
+    tankWs.send(JSON.stringify({ type: isAiWatch ? 'tankLaunchMatch' : 'tankResetMatch', spectatorMode: isOnlineSpectator ? spectatorLayout : 'single' }));
   } else {
     transport?.resetMatch();
+  }
+  resultOverlay?.classList.add('hidden');
+  wasEnded = false;
+  finishElapsed = 0;
+  lastResultSig = '';
+});
+btnReturnLobbyAll?.addEventListener('click', () => {
+  if (isOnline && tankWs?.readyState === 1) {
+    tankWs.send(JSON.stringify({ type: 'tankReturnToLobby' }));
   }
   resultOverlay?.classList.add('hidden');
   wasEnded = false;
@@ -559,7 +852,7 @@ let lastAimY = 0;
 glCanvas.addEventListener('touchstart', (e) => {
   if (!isTouch || pauseOpen || aimTouchId !== null) return;
   for (const t of e.changedTouches) {
-    const inStickCorner = t.clientX < 175 && t.clientY > window.innerHeight - 175;
+    const inStickCorner = t.clientX < 175 && t.clientY > (renderer.height || window.innerHeight) - 175;
     if (!inStickCorner) {
       aimTouchId = t.identifier;
       lastAimX = t.clientX;
@@ -662,24 +955,32 @@ let hitMarker = null; // { outcome, damage, timer }
 const damageIndicators = [];
 const killFeed = [];
 
-function pushDamageIndicator(attackerId, outcome, fallbackPos = null) {
-  const self = latestSnap?.tanks?.find((t) => t.id === watchedTankId);
+function pushDamageIndicator(attackerId, outcome, fallbackPos = null, pane = primaryPane) {
+  const self = latestSnap?.tanks?.find((t) => t.id === pane.tankId);
   const att = latestSnap?.tanks?.find((t) => t.id === attackerId);
   const srcPos = att?.pos || fallbackPos;
   if (!self || !srcPos) return;
   const dx = srcPos[0] - self.pos[0];
   const dz = srcPos[2] - self.pos[2];
   const attYaw = Math.atan2(-dx, -dz);
-  const refYaw = desiredAimYaw ?? self.turretYaw;
-  // Positive relAngle means attacker is to the right of camera view
+  const refYaw = pane.desiredAimYaw ?? self.turretYaw;
   const relAngle = -wrapAngle(attYaw - refYaw);
-  damageIndicators.push({ relAngle, worldYaw: attYaw, outcome, timer: 2.6, maxTimer: 2.6 });
-  if (damageIndicators.length > 6) damageIndicators.shift();
+  pane.damageIndicators.push({ relAngle, worldYaw: attYaw, outcome, timer: 2.6, maxTimer: 2.6 });
+  if (pane.damageIndicators.length > 6) pane.damageIndicators.shift();
+}
+
+function getAudioRefTank() {
+  const tanks = latestSnap?.tanks || [];
+  for (const p of panes) {
+    const t = tanks.find((x) => x.id === p.tankId);
+    if (t && !isAiWatch && t.controller !== 'ai') return t;
+  }
+  return tanks.find((x) => x.id === primaryPane.tankId) || tanks[0] || null;
 }
 
 function computeEventDistScale(evtPos) {
   if (!evtPos || !latestSnap?.tanks?.length) return 0;
-  const self = latestSnap.tanks.find((t) => t.id === watchedTankId) || latestSnap.tanks[0];
+  const self = getAudioRefTank();
   if (!self) return 0;
   const d = Math.hypot(evtPos[0] - self.pos[0], evtPos[2] - self.pos[2]);
   if (d > 360) return 0;
@@ -687,17 +988,27 @@ function computeEventDistScale(evtPos) {
 }
 
 function handleEvents(events) {
+  const audioRef = getAudioRefTank();
+  const audioRefId = audioRef?.id ?? primaryPane.tankId;
   for (const evt of events || []) {
     if (evt.type === 'shot') {
       renderer.triggerMuzzleFlash(evt.tankId);
       if (evt.pos) renderer.spawnMuzzleSmoke(evt.pos, evt.dir);
-      if (evt.tankId === watchedTankId) {
-        const isAuto = Boolean(evt.isAutocannon);
+      const isAuto = Boolean(evt.isAutocannon);
+      let anyHit = false;
+      for (const p of panes) {
+        if (evt.tankId === p.tankId) {
+          anyHit = true;
+          renderer.triggerShake(isAuto ? 0.08 : (p.lastZoomActive ? 0.14 : 0.38), p.idx);
+        }
+      }
+      if (evt.tankId === audioRefId) {
         audio.playCannon(evt.ammoType, 1.0, isAuto);
-        renderer.triggerShake(isAuto ? 0.08 : (lastZoomActive ? 0.14 : 0.38));
       } else if (evt.pos) {
         const scale = computeEventDistScale(evt.pos);
-        if (scale > 0.16) audio.playCannon(evt.ammoType, scale * 0.65, Boolean(evt.isAutocannon));
+        if (scale > 0.16) audio.playCannon(evt.ammoType, scale * 0.65, isAuto);
+      } else if (anyHit) {
+        audio.playCannon(evt.ammoType, 0.8, isAuto);
       }
     } else if (evt.type === 'groundHit') {
       if (evt.pos) {
@@ -721,70 +1032,92 @@ function handleEvents(events) {
         if (scale > 0.12) audio.playBuildingCollapse(scale, isLarge);
         if (scale > 0.2) renderer.triggerShake((isLarge ? 0.42 : 0.22) * scale);
       }
-    // 同軸機銃は効果がなかったため廃止（歩兵戦流用向けに保持）
-    // } else if (evt.type === 'mgShot' && evt.tankId === watchedTankId) {
-    //   audio.playMg();
-    } else if (evt.type === 'smoke' && evt.tankId === watchedTankId) {
+    } else if (evt.type === 'smoke' && evt.tankId === audioRefId) {
       audio.playSmoke();
     } else if (evt.type === 'ricochet') {
-      if (evt.tankId === watchedTankId) {
-        lastHitFeedback = { zone: evt.zone || 'front', outcome: 'ricochet', timer: 1.3 };
-        renderer.triggerShake(0.22);
-        pushDamageIndicator(evt.attackerId, 'ricochet', evt.pos);
+      let playRic = false;
+      for (const p of panes) {
+        if (evt.tankId === p.tankId) {
+          p.lastHit = { zone: evt.zone || 'front', outcome: 'ricochet', timer: 1.3 };
+          renderer.triggerShake(0.22, p.idx);
+          pushDamageIndicator(evt.attackerId, 'ricochet', evt.pos, p);
+          showToast('弾いた！', '#ffd24d', 1.4, p);
+          playRic = true;
+        }
+        if (evt.attackerId === p.tankId) {
+          p.hitMarker = { outcome: 'ricochet', damage: 0, timer: 0.55 };
+          showToast(`跳弾! (${evt.angleDeg}°)`, '#ffd24d', 1.4, p);
+          playRic = true;
+        }
       }
-      if (evt.attackerId === watchedTankId) {
-        hitMarker = { outcome: 'ricochet', damage: 0, timer: 0.55 };
-      }
-      if (evt.tankId === watchedTankId || evt.attackerId === watchedTankId) {
-        audio.playRicochet();
-        showToast(evt.attackerId === watchedTankId ? `跳弾! (${evt.angleDeg}°)` : '弾いた！', '#ffd24d', 1.4);
-      }
+      if (playRic) audio.playRicochet();
       if (evt.pos) renderer.spawnRicochetSparks(evt.pos);
     } else if (evt.type === 'penetration') {
-      if (evt.tankId === watchedTankId) {
-        lastHitFeedback = { zone: evt.zone || 'front', outcome: 'pen', timer: 1.4 };
-        renderer.triggerShake(0.65);
-        pushDamageIndicator(evt.attackerId, 'pen', evt.pos);
+      let playHit = false;
+      for (const p of panes) {
+        if (evt.tankId === p.tankId) {
+          p.lastHit = { zone: evt.zone || 'front', outcome: 'pen', timer: 1.4 };
+          renderer.triggerShake(0.65, p.idx);
+          pushDamageIndicator(evt.attackerId, 'pen', evt.pos, p);
+          playHit = true;
+        }
+        if (evt.attackerId === p.tankId) {
+          p.hitMarker = { outcome: 'pen', damage: evt.damage || 0, timer: 0.6 };
+          showToast(`貫通！ -${evt.damage}`, '#4dff91', 1.2, p);
+          playHit = true;
+        }
       }
-      if (evt.attackerId === watchedTankId) {
-        hitMarker = { outcome: 'pen', damage: evt.damage || 0, timer: 0.6 };
-      }
-      if (evt.tankId === watchedTankId || evt.attackerId === watchedTankId) {
-        audio.playHit(evt.tankId === watchedTankId);
-        if (evt.attackerId === watchedTankId) showToast(`貫通！ -${evt.damage}`, '#4dff91', 1.2);
-      }
+      if (playHit) audio.playHit(evt.tankId === audioRefId);
       if (evt.pos) renderer.spawnPenetrationSparks(evt.pos);
-    } else if (evt.type === 'trackBroken' && evt.tankId === watchedTankId) {
-      audio.playTrackBreak();
-      showToast('履帯破損！15秒で自動修復', '#ff8e82', 2.4);
-    } else if (evt.type === 'moduleDamaged' && evt.tankId === watchedTankId) {
-      showToast(evt.module === 'turret' ? '砲塔リング損傷！帰還修理が必要' : 'エンジン損傷！帰還修理が必要', '#ff8e82', 2.8);
-    } else if (evt.type === 'commanderInjured' && evt.tankId === watchedTankId) {
-      injuryFlash = 1.1;
-      viewMode = 'gunner';
-      showToast('車長負傷！帰還するまで砲手視点のみ', '#ff5b4d', 3.0);
-    } else if (evt.type === 'repaired' && evt.tankId === watchedTankId) {
-      audio.playRepair();
-      showToast('帰還修理・補給完了！', '#4dff91', 2.2);
+    } else if (evt.type === 'trackBroken') {
+      for (const p of panes) {
+        if (evt.tankId === p.tankId) {
+          if (evt.tankId === audioRefId) audio.playTrackBreak();
+          showToast('履帯破損！15秒で自動修復', '#ff8e82', 2.4, p);
+        }
+      }
+    } else if (evt.type === 'moduleDamaged') {
+      for (const p of panes) {
+        if (evt.tankId === p.tankId) {
+          showToast(evt.module === 'turret' ? '砲塔リング損傷！帰還修理が必要' : 'エンジン損傷！帰還修理が必要', '#ff8e82', 2.8, p);
+        }
+      }
+    } else if (evt.type === 'commanderInjured') {
+      for (const p of panes) {
+        if (evt.tankId === p.tankId) {
+          p.injuryFlash = 1.1;
+          p.viewMode = 'gunner';
+          if (p === primaryPane) viewMode = 'gunner';
+          showToast('車長負傷！帰還するまで砲手視点のみ', '#ff5b4d', 3.0, p);
+        }
+      }
+    } else if (evt.type === 'repaired') {
+      for (const p of panes) {
+        if (evt.tankId === p.tankId) {
+          if (evt.tankId === audioRefId) audio.playRepair();
+          showToast('帰還修理・補給完了！', '#4dff91', 2.2, p);
+        }
+      }
     } else if (evt.type === 'kill') {
       const distScale = computeEventDistScale(evt.pos);
-      const expScale = evt.tankId === watchedTankId || evt.attackerId === watchedTankId
-        ? 1.0
-        : Math.max(0.35, distScale);
+      const anySelf = panes.some((p) => evt.tankId === p.tankId || evt.attackerId === p.tankId);
+      const expScale = anySelf ? 1.0 : Math.max(0.35, distScale);
       audio.playExplosion(expScale);
       renderer.spawnKillExplosion(evt.pos, evt.tankId);
       if (expScale > 0.25) renderer.triggerShake(0.55 * expScale);
-      if (evt.attackerId === watchedTankId) {
-        hitMarker = { outcome: 'kill', damage: 0, timer: 0.85 };
-        showToast('撃破！', '#4dff91', 1.8);
+      for (const p of panes) {
+        if (evt.attackerId === p.tankId) {
+          p.hitMarker = { outcome: 'kill', damage: 0, timer: 0.85 };
+          showToast('撃破！', '#4dff91', 1.8, p);
+        }
       }
       const victim = latestSnap?.tanks?.find((t) => t.id === evt.tankId);
       const killer = latestSnap?.tanks?.find((t) => t.id === evt.attackerId);
       killFeed.push({
         killer: killer?.name || '???',
         victim: victim?.name || `#${evt.tankId}`,
-        isPlayerKill: evt.attackerId === watchedTankId,
-        isPlayerDeath: evt.tankId === watchedTankId,
+        isPlayerKill: evt.attackerId === audioRefId,
+        isPlayerDeath: evt.tankId === audioRefId,
         timer: 6.0,
       });
       if (killFeed.length > 4) killFeed.shift();
@@ -881,7 +1214,7 @@ function computePenPreview(snapshot, self) {
   return null;
 }
 
-function computeTargetInfo(snapshot, self, penPreview, renderer, viewW, viewH) {
+function computeTargetInfo(snapshot, self, penPreview, renderer, viewW, viewH, projectedById = null) {
   if (!snapshot || !self?.alive) return null;
   const isTeamMode = snapshot.mode?.isTeamMode !== false;
   const clouds = getSmokeClouds(snapshot);
@@ -895,7 +1228,7 @@ function computeTargetInfo(snapshot, self, penPreview, renderer, viewW, viewH) {
 
     const isAimed = t.id === aimedId;
     if (!isAimed) {
-      const sp = renderer.projectToScreen([t.pos[0], t.pos[1] + 2.2, t.pos[2]]);
+      const sp = projectedById ? projectedById.get(t.id) : renderer.projectToScreen([t.pos[0], t.pos[1] + 2.2, t.pos[2]], viewW, viewH);
       if (!sp?.inFront || sp.x < 0 || sp.x > viewW || sp.y < 0 || sp.y > viewH) continue;
       const tp = { x: t.pos[0], y: t.pos[1] + 2.2, z: t.pos[2] };
       if (!hasTankLineOfSight(vp, tp, clouds, snapshot.buildingStates, snapshot.mapId || rules.mapId)) continue;
@@ -1000,13 +1333,20 @@ function renderResult(match) {
     return;
   }
   const r = match.result;
-  const sig = JSON.stringify([r.winner, r.elapsedSec, r.players]);
+  const sig = JSON.stringify([r.winner, r.endReason, r.elapsedSec, r.players]);
   resultOverlay.classList.remove('hidden');
   if (sig === lastResultSig) return;
   lastResultSig = sig;
+  const reasonMap = {
+    conquest_limit: '拠点占領完了',
+    kill_limit: '目標撃破数到達',
+    time: 'タイムアップ',
+    host_ended: 'ホストにより終了',
+  };
+  const reasonLabel = reasonMap[r.endReason] || '試合終了';
   resultWinnerEl.textContent = r.winner === 'blue' ? 'BLUE TEAM WIN!' : r.winner === 'red' ? 'RED TEAM WIN!' : r.winner === 'DRAW' ? 'DRAW' : `WINNER: ${r.winner}`;
   resultWinnerEl.className = `result-title ${r.winner === 'blue' ? 'blue' : r.winner === 'red' ? 'red' : 'draw'}`;
-  resultSubtitleEl.textContent = `${r.modeName} | BLUE ${r.teams.blue} - ${r.teams.red} RED`;
+  resultSubtitleEl.textContent = `${r.modeName}  |  ${reasonLabel}  |  BLUE ${r.teams.blue} - ${r.teams.red} RED`;
   resultTbodyEl.innerHTML = '';
   r.players.forEach((p, idx) => {
     const tr = document.createElement('tr');
@@ -1049,6 +1389,11 @@ if (isOnline) {
       } else if (msg.type === 'tankKicked') {
         showToast('管理者により退席しました', '#ff7a6b', 4.0);
         setTimeout(() => { location.href = './tank.html'; }, 1600);
+      } else if (msg.type === 'tankReturnToLobby') {
+        if (!isAiWatch) {
+          showToast('ホストによりロビーへ戻ります', '#ffd580', 2.0);
+          setTimeout(() => { location.href = './tank.html'; }, 350);
+        }
       }
     });
     tankWs.addEventListener('close', () => setTimeout(connectTankWs, 1200));
@@ -1062,12 +1407,13 @@ if (isOnline) {
   transport.start();
 }
 
-function resize() {
-  renderer.resize(window.innerWidth, window.innerHeight);
-  hud.resize(window.innerWidth, window.innerHeight);
-}
-window.addEventListener('resize', resize);
-resize();
+attachViewportSync({
+  container: gameContainer,
+  onResize: (w, h) => {
+    renderer.resize(w, h);
+    hud.resize(w, h);
+  },
+});
 
 let lastMs = performance.now();
 let lastRenderMs = 0;
@@ -1075,182 +1421,385 @@ let renderDtAcc = 0;
 function frame(now) {
   const dt = Math.min(0.05, (now - lastMs) / 1000);
   lastMs = now;
-  if (toast && toast.timer > 0) toast.timer = Math.max(0, toast.timer - dt);
-  if (injuryFlash > 0) injuryFlash = Math.max(0, injuryFlash - dt * 1.1);
-  if (lastHitFeedback && lastHitFeedback.timer > 0) {
-    lastHitFeedback.timer = Math.max(0, lastHitFeedback.timer - dt);
-    if (lastHitFeedback.timer <= 0) lastHitFeedback = null;
-  }
-  if (hitMarker && hitMarker.timer > 0) {
-    hitMarker.timer = Math.max(0, hitMarker.timer - dt);
-    if (hitMarker.timer <= 0) hitMarker = null;
-  }
-  for (let i = damageIndicators.length - 1; i >= 0; i--) {
-    damageIndicators[i].timer -= dt;
-    if (damageIndicators[i].timer <= 0) damageIndicators.splice(i, 1);
+
+  const splitActive = isSplitView();
+
+  // Keep primaryPane synced with legacy single-screen globals
+  if (!splitActive) syncPrimaryToGlobals();
+
+  for (const p of panes) {
+    if (p.toast && p.toast.timer > 0) p.toast.timer = Math.max(0, p.toast.timer - dt);
+    if (p.injuryFlash > 0) p.injuryFlash = Math.max(0, p.injuryFlash - dt * 1.1);
+    if (p.lastHit && p.lastHit.timer > 0) {
+      p.lastHit.timer = Math.max(0, p.lastHit.timer - dt);
+      if (p.lastHit.timer <= 0) p.lastHit = null;
+    }
+    if (p.hitMarker && p.hitMarker.timer > 0) {
+      p.hitMarker.timer = Math.max(0, p.hitMarker.timer - dt);
+      if (p.hitMarker.timer <= 0) p.hitMarker = null;
+    }
+    for (let i = p.damageIndicators.length - 1; i >= 0; i--) {
+      p.damageIndicators[i].timer -= dt;
+      if (p.damageIndicators[i].timer <= 0) p.damageIndicators.splice(i, 1);
+    }
   }
   for (let i = killFeed.length - 1; i >= 0; i--) {
     killFeed[i].timer -= dt;
     if (killFeed[i].timer <= 0) killFeed.splice(i, 1);
   }
 
-  const self = latestSnap?.tanks?.find((t) => t.id === watchedTankId) || latestSnap?.tanks?.[0] || null;
-  if (self && tabTankLabel && isAiWatch) {
-    tabTankLabel.textContent = `#${self.id} ${self.name}`;
-  }
-  if (self?.commanderInjured && viewMode === 'commander') viewMode = 'gunner';
-  if (!self?.alive) {
-    padLtGunnerActive = false;
-    padBinoToggle = false;
-  } else if (!self.hatchOpen || self.commanderInjured) {
-    padBinoToggle = false;
+  // Merge single-screen keyboard/touch edge latches onto primaryPane
+  if (!splitActive) {
+    for (const k of Object.keys(edges)) {
+      if (edges[k]) { primaryPane.edges[k] = true; edges[k] = false; }
+    }
   }
 
-  // Gamepad polling
-  const pad = navigator.getGamepads ? Array.from(navigator.getGamepads()).find(Boolean) : null;
-  const dead = (v, dz = 0.1) => (Math.abs(v) < dz ? 0 : Math.sign(v) * ((Math.abs(v) - dz) / (1 - dz)));
-  let padThrottle = 0, padSteer = 0, padTurretYaw = 0, padGunPitch = 0, padFire = false, padLbHeld = false, padRbHeld = false;
-  if (pad) {
-    padSteer = dead(pad.axes[0] || 0);
-    padThrottle = -dead(pad.axes[1] || 0);
-    padTurretYaw = dead(pad.axes[2] || 0);
-    padGunPitch = -dead(pad.axes[3] || 0);
-    padFire = (pad.buttons[7]?.value || 0) > 0.25;
-    padLbHeld = Boolean(pad.buttons[4]?.pressed);
-    padRbHeld = Boolean(pad.buttons[5]?.pressed);
-    // 左ボタン (buttons[2], Xbox X / Switch Y) は将来拡張（同軸機銃・歩兵戦等）用に空き予約
-    // padMg = Boolean(pad.buttons[2]?.pressed);
-    const edge = (k, cur) => { const fire = cur && !prevPad[k]; prevPad[k] = cur; return fire; };
-    if (edge('start', Boolean(pad.buttons[9]?.pressed))) togglePause();
-    if (edge('lt', (pad.buttons[6]?.value || 0) > 0.30) && !pauseOpen) {
-      triggerOpticsCycle(self);
+  const tanksList = latestSnap?.tanks || [];
+  if (isOnlineSpectator && tanksList.length > 0) syncSpectatorPaneTargets(tanksList);
+  const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(Boolean) : [];
+  const humanPanes = panes.filter((p) => {
+    if (isAiWatch) return false;
+    const tk = tanksList.find((t) => t.id === p.tankId);
+    return tk && tk.controller !== 'ai';
+  });
+
+  // Pad assignment: if pads >= humanPanes -> 1:1; else KB+Mouse owns humanPanes[0] and pads fill remaining
+  const padForPane = new Map();
+  let kbOwnerPane = humanPanes[0] || null;
+  if (pads.length >= humanPanes.length) {
+    humanPanes.forEach((p, i) => padForPane.set(p, pads[i]));
+  } else if (humanPanes.length >= 2) {
+    kbOwnerPane = humanPanes[0];
+    for (let i = 0; i < pads.length && i + 1 < humanPanes.length; i++) {
+      padForPane.set(humanPanes[i + 1], pads[i]);
     }
-    if (edge('y', Boolean(pad.buttons[3]?.pressed))) applyGearStep(1, self);
-    if (edge('a', Boolean(pad.buttons[0]?.pressed))) applyGearStep(-1, self);
-    if (edge('b', Boolean(pad.buttons[1]?.pressed))) edges.deploySmoke = true;
-    if (edge('l3', Boolean(pad.buttons[10]?.pressed))) triggerNeutralBrake();
-    if (edge('r3', Boolean(pad.buttons[11]?.pressed))) cycleView();
-    if (edge('up', Boolean(pad.buttons[12]?.pressed))) toggleFollowDrive();
-    if (edge('down', Boolean(pad.buttons[13]?.pressed))) edges.toggleHatch = true;
-    if (edge('left', Boolean(pad.buttons[14]?.pressed))) cycleView();
-    if (edge('right', Boolean(pad.buttons[15]?.pressed))) edges.toggleAmmo = true;
+  } else if (humanPanes.length === 1 && pads.length >= 1) {
+    padForPane.set(humanPanes[0], pads[0]);
   }
 
   const kbThrottle = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
   const kbSteer = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
-  const holdZoom = !pauseOpen && (mouseZoom || touchZoom || keys.has('ShiftLeft') || keys.has('ShiftRight'));
-  // In casual external view, LT press or holdZoom peeks into optical gunner scope
-  let effectiveView = viewMode;
-  if (debugZoomMode === 'binoculars') effectiveView = 'commander';
-  else if (viewMode === 'external' && (holdZoom || padLtGunnerActive) && rules.allowExternalView) effectiveView = 'gunner';
-  const selfSpec = getTankSpec(self?.tankType);
-  const currentScopeMag = getActiveScopeMag(selfSpec, viewMode === 'gunner' && holdZoom);
-  const gunnerOpticsActive = effectiveView === 'gunner';
-  const binoActive = effectiveView === 'commander' && Boolean(self?.hatchOpen && !self?.commanderInjured) && (debugZoomMode === 'binoculars' || holdZoom || padBinoToggle);
-  const zoomActive = !pauseOpen && (binoActive || gunnerOpticsActive);
-  updateDebugBarUi(effectiveView, zoomActive, self);
-  updateTouchUi(self, effectiveView, zoomActive, currentScopeMag);
-
-  lastZoomActive = zoomActive;
-  const sens = gunnerOpticsActive ? Math.max(0.22, 0.72 / currentScopeMag) : (zoomActive ? 0.36 : 1.0);
-  const yawStep = (padTurretYaw * 1.65 * dt + mouseYawDelta * 0.0028 + touchAimYawDelta * 0.0042) * sens;
-  const pitchStep = (padGunPitch * 1.15 * dt - mousePitchDelta * 0.0020 - touchAimPitchDelta * 0.0032) * sens;
+  const kbHoldZoom = !pauseOpen && (mouseZoom || touchZoom || keys.has('ShiftLeft') || keys.has('ShiftRight'));
+  const kbYawDelta = mouseYawDelta;
+  const kbPitchDelta = mousePitchDelta;
+  const tYawDelta = touchAimYawDelta;
+  const tPitchDelta = touchAimPitchDelta;
   mouseYawDelta = 0; mousePitchDelta = 0; touchAimYawDelta = 0; touchAimPitchDelta = 0;
 
-  if (self) {
-    if (desiredAimYaw == null || self.id !== prevWatchedId || isAiWatch || (!wasSelfAlive && self.alive)) {
-      desiredAimYaw = self.turretYaw;
-      desiredAimPitch = self.gunPitch;
-    } else if (!pauseOpen) {
-      desiredAimYaw = wrapAngle(desiredAimYaw - yawStep);
-      desiredAimPitch = Math.max(-0.36, Math.min(0.52, desiredAimPitch + pitchStep));
-      if (effectiveView === 'gunner' && selfSpec?.casemateYawLimitDeg > 0) {
-        const lim = (selfSpec.casemateYawLimitDeg * Math.PI) / 180;
-        const rel = wrapAngle(desiredAimYaw - self.hullYaw);
-        if (Math.abs(rel) > lim) desiredAimYaw = wrapAngle(self.hullYaw + Math.sign(rel) * lim);
+  const dead = (v, dz = 0.1) => (Math.abs(v) < dz ? 0 : Math.sign(v) * ((Math.abs(v) - dz) / (1 - dz)));
+  const viewports = computePaneViewports(renderer.width, renderer.height, panes.length);
+  const renderConfigs = [];
+  const paneRuntime = [];
+
+  let audioDriveThrottle = 0;
+  let audioDriveSteer = 0;
+  let audioSelf = null;
+  let audioPane = primaryPane;
+
+  for (let i = 0; i < panes.length; i++) {
+    const p = panes[i];
+    const vp = viewports[i];
+    const self = tanksList.find((t) => t.id === p.tankId) || (i === 0 ? tanksList[0] : null);
+    const isAiControlled = Boolean(isAiWatch || !self || self.controller === 'ai');
+
+    if (p === primaryPane && self && tabTankLabel && isAiWatch && !splitActive) {
+      tabTankLabel.textContent = `#${self.id} ${self.name}`;
+    }
+    if (self?.commanderInjured && p.viewMode === 'commander') p.viewMode = 'gunner';
+    if (!self?.alive) {
+      p.padLtGunnerActive = false;
+      p.padBinoToggle = false;
+    } else if (!self.hatchOpen || self.commanderInjured) {
+      p.padBinoToggle = false;
+    }
+
+    const useKb = !isAiControlled && p === kbOwnerPane;
+    const pad = padForPane.get(p) || null;
+    let padThrottle = 0, padSteer = 0, padTurretYaw = 0, padGunPitch = 0, padFire = false, padLbHeld = false, padRbHeld = false;
+    if (pad) {
+      padSteer = dead(pad.axes[0] || 0);
+      padThrottle = -dead(pad.axes[1] || 0);
+      padTurretYaw = dead(pad.axes[2] || 0);
+      padGunPitch = -dead(pad.axes[3] || 0);
+      padFire = (pad.buttons[7]?.value || 0) > 0.25;
+      padLbHeld = Boolean(pad.buttons[4]?.pressed);
+      padRbHeld = Boolean(pad.buttons[5]?.pressed);
+      const edge = (k, cur) => { const fire = cur && !p.prevPad[k]; p.prevPad[k] = cur; return fire; };
+      if (edge('start', Boolean(pad.buttons[9]?.pressed))) togglePause();
+      if (edge('lt', (pad.buttons[6]?.value || 0) > 0.30) && !pauseOpen) triggerOpticsCycle(self, p);
+      if (edge('y', Boolean(pad.buttons[3]?.pressed))) applyGearStep(1, self, p);
+      if (edge('a', Boolean(pad.buttons[0]?.pressed))) applyGearStep(-1, self, p);
+      if (edge('b', Boolean(pad.buttons[1]?.pressed))) p.edges.deploySmoke = true;
+      if (edge('l3', Boolean(pad.buttons[10]?.pressed))) triggerNeutralBrake(p);
+      if (edge('r3', Boolean(pad.buttons[11]?.pressed))) cycleView(p);
+      if (edge('up', Boolean(pad.buttons[12]?.pressed))) toggleFollowDrive(p);
+      if (edge('down', Boolean(pad.buttons[13]?.pressed))) p.edges.toggleHatch = true;
+      if (edge('left', Boolean(pad.buttons[14]?.pressed))) cycleView(p);
+      if (edge('right', Boolean(pad.buttons[15]?.pressed))) p.edges.toggleAmmo = true;
+    }
+
+    const selfSpec = getTankSpec(self?.tankType);
+    const mags = getTankMags(selfSpec);
+    const holdZoom = useKb ? kbHoldZoom : false;
+    let effectiveView = p.viewMode;
+    let gunnerOpticsActive = false;
+    let binoActive = false;
+    let zoomActive = false;
+    let currentScopeMag = getActiveScopeMag(selfSpec, holdZoom && p.viewMode === 'gunner', p.scopeMagIdx);
+
+    if (!isAiControlled && !isExternalAllowed() && p.viewMode === 'external') {
+      p.viewMode = self?.commanderInjured ? 'gunner' : 'commander';
+      p.padLtGunnerActive = false;
+      if (p === primaryPane) {
+        viewMode = p.viewMode;
+        padLtGunnerActive = false;
       }
     }
-    wasSelfAlive = Boolean(self.alive);
-  }
-
-  if (viewMode === 'commander' && !zoomActive && self) {
-    commanderLookYaw = desiredAimYaw ?? self.turretYaw;
-    commanderLookPitch = Math.max(-0.4, Math.min(0.65, desiredAimPitch));
-  }
-
-  if (emergencyBrakeTimer > 0) {
-    emergencyBrakeTimer = Math.max(0, emergencyBrakeTimer - dt);
-    if (!self || !self.alive || Math.abs(self.speed) < 0.25) emergencyBrakeTimer = 0;
-  }
-  const rawX = Math.max(-1, Math.min(1, kbSteer + padSteer + touchSteer));
-  const rawY = Math.max(-1, Math.min(1, kbThrottle + padThrottle + touchThrottle));
-  const driveOut = computeTankDriveInput({
-    rawX,
-    rawY,
-    followDrive,
-    camYaw: desiredAimYaw ?? (self ? self.turretYaw : 0),
-    hullYaw: self ? self.hullYaw : 0,
-    speed: self ? self.speed : 0,
-    gearNotch: self ? (self.gearNotch || 0) : 0,
-    lbHeld: padLbHeld,
-    rbHeld: padRbHeld,
-  });
-  if (!isAiWatch && !pauseOpen) {
-    if (driveOut.gearNeutral) edges.gearNeutral = true;
-    if (driveOut.brake && !(padLbHeld && padRbHeld)) {
-      emergencyBrakeTimer = Math.max(emergencyBrakeTimer, 0.65);
-    }
-    if (edges.gearStepUp || edges.gearStepDown) emergencyBrakeTimer = 0;
-  }
-  const brakeActive = Boolean(driveOut.brake || emergencyBrakeTimer > 0);
-
-  if (!isAiWatch) {
-    const nextIn = pauseOpen ? {} : {
-      throttle: brakeActive ? 0 : driveOut.throttle,
-      steer: driveOut.steer,
-      brake: brakeActive,
-      aimYaw: desiredAimYaw ?? (self ? self.turretYaw : 0),
-      aimPitch: desiredAimPitch,
-      fireMain: mouseFire || padFire || touchFire || keys.has('Space'),
-      // 同軸機銃は効果がなかったため廃止（歩兵戦流用向けに保持）
-      fireMg: false,
-      isGunnerZoomed: gunnerOpticsActive,
-      isBinoculars: binoActive,
-      toggleHatch: edges.toggleHatch,
-      toggleAmmo: edges.toggleAmmo,
-      deploySmoke: edges.deploySmoke,
-      respawn: edges.respawn,
-      gearStepUp: edges.gearStepUp,
-      gearStepDown: edges.gearStepDown,
-      gearNeutral: edges.gearNeutral,
-    };
-    if (isOnline) {
-      if (tankWs?.readyState === 1 && (now - lastWsInputMs >= 16 || edges.toggleHatch || edges.toggleAmmo || edges.deploySmoke || edges.respawn || edges.gearStepUp || edges.gearStepDown || edges.gearNeutral)) {
-        lastWsInputMs = now;
-        tankWs.send(JSON.stringify({ type: 'tankInput', slotId: onlineSlotId, ...nextIn }));
-      }
+    if (isAiControlled && !p.manualViewOverride && self) {
+      // Drive AI view & gaze straight from TankAi state!
+      const aiView = self.aiViewMode || (isExternalAllowed() ? 'external' : 'commander');
+      effectiveView = (self.commanderInjured && aiView === 'commander') ? 'gunner' : aiView;
+      gunnerOpticsActive = effectiveView === 'gunner';
+      binoActive = effectiveView === 'commander' && Boolean(self.hatchOpen && !self.commanderInjured && self.aiViewZoom);
+      zoomActive = gunnerOpticsActive || binoActive;
+      currentScopeMag = (gunnerOpticsActive && self.aiViewZoom && mags.length > 1) ? mags[mags.length - 1] : mags[0];
+      p.commanderLookYaw = typeof self.aiLookYaw === 'number' ? self.aiLookYaw : self.turretYaw;
+      p.commanderLookPitch = typeof self.aiLookPitch === 'number' ? self.aiLookPitch : 0;
+      p.desiredAimYaw = self.turretYaw;
+      p.desiredAimPitch = self.gunPitch;
     } else {
-      transport?.setPlayerInput(nextIn);
+      if (p.debugZoomMode === 'binoculars') effectiveView = 'commander';
+      else if (p.viewMode === 'external' && (holdZoom || p.padLtGunnerActive) && isExternalAllowed()) effectiveView = 'gunner';
+      gunnerOpticsActive = effectiveView === 'gunner';
+      binoActive = effectiveView === 'commander' && Boolean(self?.hatchOpen && !self?.commanderInjured) && (p.debugZoomMode === 'binoculars' || holdZoom || p.padBinoToggle);
+      zoomActive = !pauseOpen && (binoActive || gunnerOpticsActive);
+      currentScopeMag = getActiveScopeMag(selfSpec, p.viewMode === 'gunner' && holdZoom, p.scopeMagIdx);
     }
+
+    p.lastZoomActive = zoomActive;
+    if (p === primaryPane && !splitActive) {
+      viewMode = p.viewMode;
+      debugZoomMode = p.debugZoomMode;
+      scopeMagIdx = p.scopeMagIdx;
+      followDrive = p.followDrive;
+      padLtGunnerActive = p.padLtGunnerActive;
+      padBinoToggle = p.padBinoToggle;
+      emergencyBrakeTimer = p.emergencyBrakeTimer;
+      updateDebugBarUi(effectiveView, zoomActive, self);
+      updateTouchUi(self, effectiveView, zoomActive, currentScopeMag);
+    }
+
+    if (!isAiControlled && self) {
+      const sens = gunnerOpticsActive ? Math.max(0.22, 0.72 / currentScopeMag) : (zoomActive ? 0.36 : 1.0);
+      const mtYawStep = (useKb ? (kbYawDelta * 0.0028 + tYawDelta * 0.0042) : 0) * sens;
+      const mtPitchStep = -(useKb ? (kbPitchDelta * 0.0020 + tPitchDelta * 0.0032) : 0) * sens;
+      const yawStep = padTurretYaw * 1.65 * dt * sens + mtYawStep;
+      const pitchStep = padGunPitch * 1.15 * dt * sens + mtPitchStep;
+      const turretMult = self.turretDamaged ? 0.4 : 1.0;
+      const gunnerHullCoupled = effectiveView === 'gunner' && (!p.followDrive || padLbHeld || padRbHeld);
+      const hullDelta = (p.prevHullYaw != null && self.id === p.prevTankId) ? wrapAngle(self.hullYaw - p.prevHullYaw) : 0;
+      let gunnerYawRate = 0;
+
+      if (p.desiredAimYaw == null || self.id !== p.prevTankId || (!p.wasSelfAlive && self.alive)) {
+        p.desiredAimYaw = self.turretYaw;
+        p.desiredAimPitch = self.gunPitch;
+        p.gunnerUsedPadAim = false;
+        p.gunnerMouseCatchup = false;
+      } else if (!pauseOpen) {
+        if (effectiveView === 'gunner') {
+          const minPitch = ((selfSpec?.gunDepDeg ?? -8) * Math.PI) / 180;
+          const maxPitch = ((selfSpec?.gunElevDeg ?? 20) * Math.PI) / 180;
+          if (gunnerHullCoupled) {
+            p.desiredAimYaw = wrapAngle(p.desiredAimYaw + hullDelta);
+            if (Math.abs(padTurretYaw) > 0 || Math.abs(padGunPitch) > 0) {
+              p.gunnerUsedPadAim = true;
+              p.gunnerMouseCatchup = false;
+              gunnerYawRate = padTurretYaw;
+              p.desiredAimYaw = self.turretYaw;
+              const stepDt = Math.max(dt * 2.2, 0.04);
+              p.desiredAimPitch = Math.max(minPitch, Math.min(maxPitch, self.gunPitch + padGunPitch * (selfSpec?.gunTurnRate || 0.25) * stepDt));
+            } else {
+              if (p.gunnerUsedPadAim) {
+                p.desiredAimYaw = self.turretYaw;
+                p.desiredAimPitch = self.gunPitch;
+                p.gunnerUsedPadAim = false;
+              }
+              if (Math.abs(mtYawStep) > 0 || Math.abs(mtPitchStep) > 0) {
+                p.gunnerMouseCatchup = true;
+                const nextYaw = wrapAngle(p.desiredAimYaw - mtYawStep);
+                const yawLead = Math.max(-0.08, Math.min(0.08, wrapAngle(nextYaw - self.turretYaw)));
+                p.desiredAimYaw = wrapAngle(self.turretYaw + yawLead);
+                const nextPitch = Math.max(minPitch, Math.min(maxPitch, p.desiredAimPitch + mtPitchStep));
+                const pitchLead = Math.max(-0.06, Math.min(0.06, nextPitch - self.gunPitch));
+                p.desiredAimPitch = Math.max(minPitch, Math.min(maxPitch, self.gunPitch + pitchLead));
+              }
+              if (p.gunnerMouseCatchup) {
+                const rem = wrapAngle(p.desiredAimYaw - self.turretYaw);
+                if (Math.abs(rem) <= 0.002) {
+                  p.gunnerMouseCatchup = false;
+                  p.desiredAimYaw = self.turretYaw;
+                  gunnerYawRate = 0;
+                } else {
+                  const maxStep = Math.max(0.001, (selfSpec?.turretTurnRate || 0.25) * turretMult * Math.max(dt, 1 / 60));
+                  gunnerYawRate = Math.max(-1, Math.min(1, -rem / maxStep));
+                }
+              } else {
+                p.desiredAimYaw = self.turretYaw;
+                gunnerYawRate = 0;
+              }
+            }
+          } else {
+            p.gunnerMouseCatchup = false;
+            if (Math.abs(padTurretYaw) > 0 || Math.abs(padGunPitch) > 0) {
+              p.gunnerUsedPadAim = true;
+              const stepDt = Math.max(dt * 2.2, 0.04);
+              p.desiredAimYaw = wrapAngle(self.turretYaw - padTurretYaw * (selfSpec?.turretTurnRate || 0.25) * turretMult * stepDt);
+              p.desiredAimPitch = Math.max(minPitch, Math.min(maxPitch, self.gunPitch + padGunPitch * (selfSpec?.gunTurnRate || 0.25) * stepDt));
+            } else if (p.gunnerUsedPadAim) {
+              p.desiredAimYaw = self.turretYaw;
+              p.desiredAimPitch = self.gunPitch;
+              p.gunnerUsedPadAim = false;
+            }
+            if (Math.abs(mtYawStep) > 0 || Math.abs(mtPitchStep) > 0) {
+              const nextYaw = wrapAngle(p.desiredAimYaw - mtYawStep);
+              const yawLead = Math.max(-0.08, Math.min(0.08, wrapAngle(nextYaw - self.turretYaw)));
+              p.desiredAimYaw = wrapAngle(self.turretYaw + yawLead);
+              const nextPitch = Math.max(minPitch, Math.min(maxPitch, p.desiredAimPitch + mtPitchStep));
+              const pitchLead = Math.max(-0.06, Math.min(0.06, nextPitch - self.gunPitch));
+              p.desiredAimPitch = Math.max(minPitch, Math.min(maxPitch, self.gunPitch + pitchLead));
+            }
+          }
+        } else {
+          p.gunnerUsedPadAim = false;
+          p.gunnerMouseCatchup = false;
+          p.desiredAimYaw = wrapAngle(p.desiredAimYaw - yawStep);
+          p.desiredAimPitch = Math.max(-0.36, Math.min(0.52, p.desiredAimPitch + pitchStep));
+        }
+        if (effectiveView === 'gunner' && selfSpec?.casemateYawLimitDeg > 0) {
+          const lim = (selfSpec.casemateYawLimitDeg * Math.PI) / 180;
+          const rel = wrapAngle(p.desiredAimYaw - self.hullYaw);
+          if (Math.abs(rel) > lim) p.desiredAimYaw = wrapAngle(self.hullYaw + Math.sign(rel) * lim);
+        }
+      }
+      p.wasSelfAlive = Boolean(self.alive);
+      p.prevHullYaw = self.hullYaw;
+
+      if (p.viewMode === 'commander' && !zoomActive) {
+        p.commanderLookYaw = p.desiredAimYaw ?? self.turretYaw;
+        p.commanderLookPitch = Math.max(-0.4, Math.min(0.65, p.desiredAimPitch));
+      }
+
+      if (p.emergencyBrakeTimer > 0) {
+        p.emergencyBrakeTimer = Math.max(0, p.emergencyBrakeTimer - dt);
+        if (!self.alive || Math.abs(self.speed) < 0.25) p.emergencyBrakeTimer = 0;
+      }
+      const rawX = Math.max(-1, Math.min(1, (useKb ? (kbSteer + touchSteer) : 0) + padSteer));
+      const rawY = Math.max(-1, Math.min(1, (useKb ? (kbThrottle + touchThrottle) : 0) + padThrottle));
+      const gunnerMaxSteer = (effectiveView === 'gunner' && p.followDrive && !(selfSpec?.casemateYawLimitDeg > 0))
+        ? Math.min(1, ((selfSpec?.turretTurnRate || 0.2) * turretMult * 0.90) / Math.max(0.05, selfSpec?.hullTurnRate || 0.5))
+        : 1;
+      const driveOut = computeTankDriveInput({
+        rawX,
+        rawY,
+        followDrive: p.followDrive,
+        camYaw: effectiveView === 'gunner' ? self.turretYaw : (p.desiredAimYaw ?? self.turretYaw),
+        hullYaw: self.hullYaw,
+        speed: self.speed,
+        gearNotch: self.gearNotch || 0,
+        lbHeld: padLbHeld,
+        rbHeld: padRbHeld,
+        maxSteer: gunnerMaxSteer,
+      });
+      if (!pauseOpen) {
+        if (driveOut.gearNeutral) p.edges.gearNeutral = true;
+        if (driveOut.brake && !(padLbHeld && padRbHeld)) {
+          p.emergencyBrakeTimer = Math.max(p.emergencyBrakeTimer, 0.65);
+        }
+        if (p.edges.gearStepUp || p.edges.gearStepDown) p.emergencyBrakeTimer = 0;
+      }
+      const brakeActive = Boolean(driveOut.brake || p.emergencyBrakeTimer > 0);
+      const nextIn = pauseOpen ? {} : {
+        throttle: brakeActive ? 0 : driveOut.throttle,
+        steer: driveOut.steer,
+        brake: brakeActive,
+        aimYaw: gunnerHullCoupled ? null : (p.desiredAimYaw ?? self.turretYaw),
+        turretYawRate: gunnerHullCoupled ? gunnerYawRate : 0,
+        aimPitch: p.desiredAimPitch,
+        fireMain: (useKb && (mouseFire || touchFire || keys.has('Space'))) || padFire,
+        fireMg: false,
+        isGunnerZoomed: gunnerOpticsActive,
+        isBinoculars: binoActive,
+        toggleHatch: p.edges.toggleHatch,
+        toggleAmmo: p.edges.toggleAmmo,
+        deploySmoke: p.edges.deploySmoke,
+        respawn: p.edges.respawn,
+        gearStepUp: p.edges.gearStepUp,
+        gearStepDown: p.edges.gearStepDown,
+        gearNeutral: p.edges.gearNeutral,
+      };
+      if (isOnline) {
+        const hasEdge = p.edges.toggleHatch || p.edges.toggleAmmo || p.edges.deploySmoke || p.edges.respawn || p.edges.gearStepUp || p.edges.gearStepDown || p.edges.gearNeutral;
+        if (tankWs?.readyState === 1 && (now - lastWsInputMs >= 16 || hasEdge)) {
+          lastWsInputMs = now;
+          tankWs.send(JSON.stringify({ type: 'tankInput', slotId: onlineSlotId, ...nextIn }));
+        }
+      } else {
+        transport?.setPlayerInput(nextIn, p.tankId);
+      }
+      if (!audioSelf) {
+        audioSelf = self;
+        audioPane = p;
+        audioDriveThrottle = driveOut.throttle;
+        audioDriveSteer = driveOut.steer;
+      }
+    } else if (self) {
+      p.wasSelfAlive = Boolean(self.alive);
+      if (p.manualViewOverride) {
+        p.desiredAimYaw = self.turretYaw;
+        p.desiredAimPitch = self.gunPitch;
+      }
+    }
+
+    p.edges.toggleHatch = false;
+    p.edges.toggleAmmo = false;
+    p.edges.deploySmoke = false;
+    p.edges.respawn = false;
+    p.edges.gearStepUp = false;
+    p.edges.gearStepDown = false;
+    p.edges.gearNeutral = false;
+
+    renderConfigs.push({
+      vp,
+      viewOpts: {
+        playerId: p.tankId,
+        viewMode: effectiveView,
+        zoomActive,
+        scopeMag: currentScopeMag,
+        desiredAimYaw: isAiControlled ? undefined : (p.desiredAimYaw ?? undefined),
+        desiredAimPitch: isAiControlled ? undefined : p.desiredAimPitch,
+        commanderLookYaw: p.commanderLookYaw,
+        commanderLookPitch: p.commanderLookPitch,
+        cinematicOrbit: finishElapsed,
+      },
+    });
+    paneRuntime.push({ p, vp, self, selfSpec, effectiveView, zoomActive, gunnerOpticsActive, binoActive, currentScopeMag, isAiControlled });
   }
-  edges.toggleHatch = false;
-  edges.toggleAmmo = false;
-  edges.deploySmoke = false;
-  edges.respawn = false;
-  edges.gearStepUp = false;
-  edges.gearStepDown = false;
-  edges.gearNeutral = false;
 
   const matchEnded = Boolean(latestSnap?.match?.ended);
   if (matchEnded) {
     if (!wasEnded) { wasEnded = true; finishElapsed = 0; }
     else finishElapsed += dt;
+  } else if (wasEnded) {
+    wasEnded = false;
+    finishElapsed = 0;
+    lastResultSig = '';
   }
 
   // Option B: Uniform 30fps render cap when >= 10 tanks (sim/inputs remain 60Hz!)
   renderDtAcc += dt;
-  const tankCount = latestSnap?.tanks?.length || 0;
-  const cap30 = tankCount >= 10;
+  const tankCount = tanksList.length;
+  const cap30 = tankCount >= 10 || (isOnlineSpectator && panes.length >= 4);
   if (cap30 && lastRenderMs > 0 && (now - lastRenderMs) < 32.5) {
     renderResult(matchEnded && finishElapsed >= 1.8 ? latestSnap.match : null);
     requestAnimationFrame(frame);
@@ -1260,68 +1809,72 @@ function frame(now) {
   renderDtAcc = 0;
   lastRenderMs = now;
 
-  const rendered = renderer.render(latestSnap, {
-    playerId: watchedTankId,
-    viewMode: effectiveView,
-    zoomActive,
-    scopeMag: currentScopeMag,
-    desiredAimYaw: isAiWatch ? undefined : (desiredAimYaw ?? undefined),
-    desiredAimPitch: isAiWatch ? undefined : desiredAimPitch,
-    commanderLookYaw,
-    commanderLookPitch,
-    cinematicOrbit: finishElapsed,
-  }, renderDt);
+  const renderedList = renderer.renderViewports(latestSnap, renderConfigs, renderDt);
 
-  if (self) {
-    const spec = getTankSpec(self.tankType);
-    const speedRatio = Math.abs(self.speed) / Math.max(1, spec.maxSpeedFwd);
-    if (self.id !== prevWatchedId) {
-      prevWatchedId = self.id;
-      prevTurretYaw = self.turretYaw;
-      prevShifting = Boolean(self.shifting);
-      prevReloadTimer = self.reloadTimer || 0;
-      prevReloadMax = self.reloadMax || 0;
+  // Audio follows first human pane (or primary pane in AI watch / all-AI split)
+  const aSelf = audioSelf || paneRuntime[0]?.self || null;
+  const aPane = audioSelf ? audioPane : primaryPane;
+  if (aSelf) {
+    const aSpec = getTankSpec(aSelf.tankType);
+    const speedRatio = Math.abs(aSelf.speed) / Math.max(1, aSpec.maxSpeedFwd);
+    if (aSelf.id !== aPane.prevTankId) {
+      aPane.prevTankId = aSelf.id;
+      aPane.prevTurretYaw = aSelf.turretYaw;
+      aPane.prevShifting = Boolean(aSelf.shifting);
+      aPane.prevReloadTimer = aSelf.reloadTimer || 0;
+      aPane.prevReloadMax = aSelf.reloadMax || 0;
     }
-    const turretYawSpeed = prevTurretYaw == null ? 0 : Math.abs(wrapAngle(self.turretYaw - prevTurretYaw)) / Math.max(0.008, dt);
-    const turretMoving = self.alive && turretYawSpeed > 0.07;
-    if (self.alive && self.shifting && !prevShifting) {
+    const turretYawSpeed = aPane.prevTurretYaw == null ? 0 : Math.abs(wrapAngle(aSelf.turretYaw - aPane.prevTurretYaw)) / Math.max(0.008, dt);
+    const turretMoving = aSelf.alive && turretYawSpeed > 0.07;
+    if (aSelf.alive && aSelf.shifting && !aPane.prevShifting) {
       audio.playShift();
     }
-    if (!self.alive) {
-      prevReloadTimer = self.reloadTimer || 0;
-      prevReloadMax = self.reloadMax || 0;
-    } else if (prevReloadTimer > 0 && (self.reloadTimer || 0) <= 0 && prevReloadMax > 0.5) {
+    if (!aSelf.alive) {
+      aPane.prevReloadTimer = aSelf.reloadTimer || 0;
+      aPane.prevReloadMax = aSelf.reloadMax || 0;
+    } else if (aPane.prevReloadTimer > 0 && (aSelf.reloadTimer || 0) <= 0 && aPane.prevReloadMax > 0.5) {
       audio.playReloadReady();
     }
-    const throttleLoad = Math.min(1, Math.abs(driveOut.throttle) + Math.abs(driveOut.steer) * 0.35 + Math.abs(self.gearNotch || 0) * 0.25);
+    const throttleLoad = Math.min(1, Math.abs(audioDriveThrottle) + Math.abs(audioDriveSteer) * 0.35 + Math.abs(aSelf.gearNotch || 0) * 0.25);
     audio.updateMotion({
       speedRatio,
       throttleLoad,
-      alive: self.alive,
-      pivotTurning: Boolean(self.pivotTurning),
+      alive: aSelf.alive,
+      pivotTurning: Boolean(aSelf.pivotTurning),
       turretMoving,
-      engineDamaged: Boolean(self.engineDamaged),
-      turretDamaged: Boolean(self.turretDamaged),
+      engineDamaged: Boolean(aSelf.engineDamaged),
+      turretDamaged: Boolean(aSelf.turretDamaged),
     });
-    prevTurretYaw = self.turretYaw;
-    prevShifting = Boolean(self.shifting);
-    prevReloadTimer = self.reloadTimer || 0;
-    prevReloadMax = self.reloadMax || 0;
-    const disp = (gunnerOpticsActive ? 0.0022 : 0.011) + speedRatio * 0.028 * (1 - spec.stabilizer);
-    const penPreview = computePenPreview(latestSnap, self);
-    const targetInfo = computeTargetInfo(latestSnap, self, penPreview, renderer, hud.width, hud.height);
-    const rangefinder = computeRangefinder(latestSnap, self, {
-      viewMode: effectiveView,
-      desiredAimYaw,
-      desiredAimPitch,
-      commanderLookYaw,
-      commanderLookPitch,
-      isAiWatch,
+    aPane.prevTurretYaw = aSelf.turretYaw;
+    aPane.prevShifting = Boolean(aSelf.shifting);
+    aPane.prevReloadTimer = aSelf.reloadTimer || 0;
+    aPane.prevReloadMax = aSelf.reloadMax || 0;
+  }
+
+  // Draw HUD for every pane
+  for (let i = 0; i < paneRuntime.length; i++) {
+    const rt = paneRuntime[i];
+    const rendered = renderedList[i];
+    if (!rt.self || !rendered) continue;
+    rt.p.prevTankId = rt.self.id;
+    const spec = rt.selfSpec;
+    const speedRatio = Math.abs(rt.self.speed) / Math.max(1, spec.maxSpeedFwd);
+    const disp = (rt.gunnerOpticsActive ? 0.0022 : 0.011) + speedRatio * 0.028 * (1 - spec.stabilizer);
+    const penPreview = computePenPreview(latestSnap, rt.self);
+    const targetInfo = computeTargetInfo(latestSnap, rt.self, penPreview, renderer, rt.vp.w, rt.vp.h, rendered.projectedById);
+    const rangefinder = computeRangefinder(latestSnap, rt.self, {
+      viewMode: rt.effectiveView,
+      desiredAimYaw: rt.effectiveView === 'gunner' ? rt.self.turretYaw : rt.p.desiredAimYaw,
+      desiredAimPitch: rt.effectiveView === 'gunner' ? rt.self.gunPitch : rt.p.desiredAimPitch,
+      commanderLookYaw: rt.p.commanderLookYaw,
+      commanderLookPitch: rt.p.commanderLookPitch,
+      isAiWatch: rt.isAiControlled,
     });
+
     let topLeftOffsetY = 14;
     if (isTouch) {
       topLeftOffsetY = 0;
-    } else {
+    } else if (!splitActive || i === 0) {
       if (showDebugBar && tankDebugBar) {
         topLeftOffsetY = Math.max(topLeftOffsetY, Math.ceil(tankDebugBar.getBoundingClientRect().bottom) + 8);
       }
@@ -1329,32 +1882,47 @@ function frame(now) {
         topLeftOffsetY = Math.max(topLeftOffsetY, Math.ceil(tankAiBar.getBoundingClientRect().bottom) + 8);
       }
     }
+
+    let paneTag = null;
+    if (splitActive) {
+      const vTxt = rt.effectiveView === 'gunner' ? '砲手' : rt.binoActive ? '双眼鏡' : rt.effectiveView === 'commander' ? '車長' : '車外';
+      const roleTxt = rt.isAiControlled ? (isOnlineSpectator && rt.self.controller !== 'ai' ? `P${rt.self.id}` : 'AI') : `P${rt.self.id}`;
+      const teamCol = rt.self.team === 'blue' ? '#5eb0ff' : '#ff6b5c';
+      paneTag = { text: `${roleTxt} · ${spec.shortName} [${vTxt}]`, color: teamCol };
+    }
+
     hud.draw({
       snapshot: latestSnap,
-      self,
+      self: rt.self,
       aimScreen: rendered.aimScreen,
       targetScreen: rendered.targetScreen,
       yawLag: rendered.yawLag,
       projectedEnemies: rendered.projectedEnemies,
       projectedCaps: rendered.projectedCaps,
-      viewMode: effectiveView,
-      zoomActive,
-      scopeMag: currentScopeMag,
+      viewMode: rt.effectiveView,
+      zoomActive: rt.zoomActive,
+      scopeMag: rt.currentScopeMag,
       dispersionRad: disp,
       penPreview,
       targetInfo,
       rangefinder,
-      lastHit: lastHitFeedback,
-      hitMarker,
-      damageIndicators,
-      killFeed,
-      isTouch,
+      lastHit: rt.p.lastHit,
+      hitMarker: rt.p.hitMarker,
+      damageIndicators: rt.p.damageIndicators,
+      killFeed: (!splitActive || i === 0) ? killFeed : [],
+      isTouch: splitActive ? false : isTouch,
       topLeftOffsetY,
-      toast,
-      injuryFlash,
+      toast: rt.p.toast,
+      injuryFlash: rt.p.injuryFlash,
       finishOverlay: matchEnded ? { progress: Math.min(1, finishElapsed / 1.8) } : null,
+      viewport: splitActive ? rt.vp : null,
+      clearCanvas: i === 0,
+      paneTag,
+      showTeamStatus: !splitActive || i === 0,
     });
   }
+
+  if (splitActive) hud.drawSplitBorders(viewports);
 
   renderResult(matchEnded && finishElapsed >= 1.8 ? latestSnap.match : null);
   requestAnimationFrame(frame);

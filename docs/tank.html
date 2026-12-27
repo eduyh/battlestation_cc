@@ -11,7 +11,7 @@
     <header class="launcher-header">
       <div>
         <h1>BATTLE STATION : TANK - <span id="header-server-name">Lobby</span></h1>
-        <p class="subtitle">WW2 戦車戦 全6両 — クライアントモード / サーバモード / AI戦（観戦） / LAN自動探索</p>
+        <p class="subtitle">WW2 戦車戦 全16両 — クライアントモード / サーバモード / 画面分割 / LAN自動探索</p>
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <a href="./index.html" class="btn btn-sm" style="text-decoration:none;">← ポータルへ</a>
@@ -36,7 +36,16 @@
     <main id="view-client" class="view-stack">
       <!-- 1. Quick Launch (works offline / GitHub Pages & local) -->
       <section class="card">
-        <h2>クイック出撃</h2>
+        <details class="quick-accordion" id="tank-quick-accordion">
+          <summary class="quick-accordion-summary">
+            <span class="quick-accordion-title">
+              <span class="quick-accordion-chevron" aria-hidden="true">▶</span>
+              <h2 style="margin:0;">クイック出撃</h2>
+              <span class="muted" style="font-size:0.78rem;font-weight:400;">ソロ / AI戦 / 画面分割</span>
+            </span>
+            <span class="quick-accordion-hint"></span>
+          </summary>
+          <div class="quick-accordion-body">
         <div class="quick-slot-list" id="tank-slot-list"></div>
 
         <div class="quick-rules-panel">
@@ -109,7 +118,7 @@
               <span>追従走行（カメラ基準ドライブ・十字↑/Fで切替）</span>
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;">
-              <input type="checkbox" id="t-debug-bar" checked>
+              <input type="checkbox" id="t-debug-bar">
               <span>デバッグ（視点切替バー表示）</span>
             </label>
           </div>
@@ -117,13 +126,17 @@
 
         <div class="quick-launch-bar">
           <button type="button" class="btn btn-accent" id="t-btn-launch">出撃</button>
-          <button type="button" class="btn btn-p1" id="t-btn-ai-watch">AI戦（観戦）</button>
+          <button type="button" class="btn btn-p1" id="t-btn-split2">2分割（2人対戦）</button>
+          <button type="button" class="btn btn-p2" id="t-btn-split4">4分割（4人対戦）</button>
+          <span class="muted" style="line-height:1.35;">※2〜4両目をプレイヤーにすると対戦／<br>&nbsp;AIのままだと分割観戦</span>
           <button type="button" class="btn btn-touch" id="t-btn-mobile" style="margin-left:auto;">スマホで出撃</button>
         </div>
         <div class="mode-row lan-only-section" style="margin-top:12px;padding-top:10px;border-top:1px solid #1e2c3a;">
           <button type="button" class="btn btn-sm" id="btn-restart-client">サーバ再起動</button>
           <span class="muted" id="restart-status-client"></span>
         </div>
+          </div>
+        </details>
       </section>
 
       <!-- 2. LAN Discovery & Join -->
@@ -200,7 +213,18 @@
       </section>
 
       <!-- 4. Controls Guide -->
-      <section class="grid-2">
+      <section class="card">
+        <details class="quick-accordion" id="tank-controls-accordion">
+          <summary class="quick-accordion-summary">
+            <span class="quick-accordion-title">
+              <span class="quick-accordion-chevron" aria-hidden="true">▶</span>
+              <h2 style="margin:0;">操作説明</h2>
+              <span class="muted" style="font-size:0.78rem;font-weight:400;">Xbox / Switch プロコン / キーボード / スマホ</span>
+            </span>
+            <span class="quick-accordion-hint"></span>
+          </summary>
+          <div class="quick-accordion-body">
+            <div class="grid-2">
         <div class="card">
           <h2>操作説明（Xbox / Switch プロコン）</h2>
           <table class="controls-table">
@@ -241,10 +265,13 @@
             </tbody>
           </table>
           <p class="muted" style="margin-top:12px;">
-            ・スマホは横持ち専用バーチャルパッド（左スティック＋追従/ギア・N急ブレーキ、右ドラッグ砲塔、円形FIRE/スコープ、AP/HE・煙幕・視点・ハッチ）に対応しています。<br>
+            ・スマホは横持ち専用バーチャルパッド（左スティック（上に追従切替・右に大型ギア G+/N/G-）、右ドラッグ砲塔、円形FIRE/スコープ、AP/HE・煙幕・視点・ハッチ）に対応しています。<br>
             ・履帯破損は15秒で自動修復、砲塔リング・エンジン・車長負傷は味方基地へ帰還して停止すると修理されます。
           </p>
         </div>
+            </div>
+          </div>
+        </details>
       </section>
     </main>
 
@@ -277,61 +304,66 @@
           <span class="muted" id="client-summary" style="margin-left:auto;">接続: 0</span>
         </div>
 
-        <div class="config-grid">
-          <label class="config-field">
-            <span>サーバ名（LAN一覧に表示）</span>
-            <input id="cfg-server-name" type="text" maxlength="40" placeholder="My Hangar">
-          </label>
-          <label class="config-field">
-            <span>戦場マップ</span>
-            <select id="cfg-tank-map">
-              <option value="eastern_front">東部戦線（村落・北丘陵・南森）</option>
-              <option value="capital_siege">首都攻防（濃密都市戦）</option>
-              <option value="western_front">西部戦線（大河・橋3本）</option>
-              <option value="open_plains">戦場平野（平地・森林）</option>
-            </select>
-          </label>
-          <label class="config-field">
-            <span>ゲームモード</span>
-            <select id="cfg-game-mode">
-              <option value="conquest">拠点占領（A・B・C）</option>
-              <option value="team_battle">チーム戦</option>
-              <option value="deathmatch">デスマッチ（全員敵）</option>
-            </select>
-          </label>
-          <label class="config-field">
-            <span>起動時デフォルト編成</span>
-            <select id="cfg-preset">
-              <option value="1v1">2人（1vs1）</option>
-              <option value="2v2">4人（2vs2）</option>
-              <option value="3v3" selected>6人（3vs3）</option>
-              <option value="4v4">8人（4vs4）</option>
-              <option value="5v5">10人（5vs5・30fps）</option>
-              <option value="6v6">12人（6vs6・30fps）</option>
-              <option value="8v8">16人（8vs8・30fps）</option>
-              <option value="10v10">20人（10vs10・30fps）</option>
-            </select>
-          </label>
-          <label class="config-field">
-            <span>待機ポート（次回起動時に反映）</span>
-            <input id="cfg-port" type="number" min="1024" max="65535" step="1">
-          </label>
-          <label class="config-field config-field-check">
-            <input id="cfg-lan-advertise" type="checkbox" checked>
-            <span>LAN内にこのサーバを公開する</span>
-          </label>
+        <div class="config-group">
+          <div class="config-group-head">
+            <span class="config-group-title">サーバに関する設定</span>
+          </div>
+          <div class="config-grid">
+            <label class="config-field">
+              <span>サーバ名（LAN一覧に表示）</span>
+              <input id="cfg-server-name" type="text" maxlength="40" placeholder="My Hangar">
+            </label>
+            <label class="config-field">
+              <span>待機ポート（次回起動時に反映）</span>
+              <input id="cfg-port" type="number" min="1024" max="65535" step="1">
+            </label>
+            <label class="config-field">
+              <span>起動時デフォルト編成</span>
+              <select id="cfg-preset">
+                <option value="1v1">2人（1vs1）</option>
+                <option value="2v2">4人（2vs2）</option>
+                <option value="3v3" selected>6人（3vs3）</option>
+                <option value="4v4">8人（4vs4）</option>
+                <option value="5v5">10人（5vs5・30fps）</option>
+                <option value="6v6">12人（6vs6・30fps）</option>
+                <option value="8v8">16人（8vs8・30fps）</option>
+                <option value="10v10">20人（10vs10・30fps）</option>
+              </select>
+            </label>
+            <label class="config-field config-field-check">
+              <input id="cfg-lan-advertise" type="checkbox" checked>
+              <span>LAN内にこのサーバを公開する</span>
+            </label>
+          </div>
         </div>
 
-        <div style="margin-top:14px;padding-top:12px;border-top:1px solid #1e2c3a;">
-          <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px;">
-            <span class="mode-label" style="min-width:auto;">マッチルール（全クライアント強制）</span>
-            <button type="button" class="btn btn-sm" id="rule-preset-mobile">スマホ</button>
+        <div class="config-group">
+          <div class="config-group-head">
+            <span class="config-group-title">ゲームに関する設定</span>
+            <button type="button" class="btn btn-sm btn-p1" id="rule-preset-mobile">スマホ</button>
             <button type="button" class="btn btn-sm" id="rule-preset-casual">カジュアル</button>
             <button type="button" class="btn btn-sm" id="rule-preset-standard">スタンダード</button>
             <button type="button" class="btn btn-sm" id="rule-preset-sim">シミュレータ</button>
           </div>
           <div class="config-grid">
-            <label class="config-field" style="padding-top:4px;">
+            <label class="config-field">
+              <span>戦場マップ</span>
+              <select id="cfg-tank-map">
+                <option value="eastern_front">東部戦線（村落・北丘陵・南森）</option>
+                <option value="capital_siege">首都攻防（濃密都市戦）</option>
+                <option value="western_front">西部戦線（大河・橋3本）</option>
+                <option value="open_plains">戦場平野（平地・森林）</option>
+              </select>
+            </label>
+            <label class="config-field">
+              <span>ゲームモード</span>
+              <select id="cfg-game-mode">
+                <option value="conquest">拠点占領（A・B・C）</option>
+                <option value="team_battle">チーム戦</option>
+                <option value="deathmatch">デスマッチ（全員敵）</option>
+              </select>
+            </label>
+            <label class="config-field">
               <span>マッチ時間</span>
               <select id="cfg-match-time">
                 <option value="0">無制限</option>
@@ -340,7 +372,7 @@
                 <option value="600">10分</option>
               </select>
             </label>
-            <label class="config-field" style="padding-top:4px;">
+            <label class="config-field">
               <span>目標撃破数（先取）</span>
               <select id="cfg-kill-limit">
                 <option value="0">無制限</option>
@@ -349,6 +381,14 @@
                 <option value="12" selected>12撃破</option>
               </select>
             </label>
+          </div>
+        </div>
+
+        <div class="config-group">
+          <div class="config-group-head">
+            <span class="config-group-title">詳細設定（全クライアント強制）</span>
+          </div>
+          <div class="config-grid">
             <label class="config-field config-field-check" style="padding-top:4px;">
               <input id="cfg-pen-marker" type="checkbox" checked>
               <span>貫通マーカー</span>
@@ -362,7 +402,7 @@
               <span>敵マーカー常時表示</span>
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;">
-              <input id="cfg-mod-dmg" type="checkbox" checked>
+              <input id="cfg-mod-dmg" type="checkbox">
               <span>機能破壊</span>
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;">
@@ -430,10 +470,14 @@
             <span>ホスト観戦モード</span>
             <select id="cfg-spectator-mode">
               <option value="single">1画面（切替式）</option>
+              <option value="split2">2分割（上下・2両同時）</option>
+              <option value="split4">4分割（2×2・4両同時）</option>
               <option value="none">観戦しない</option>
             </select>
           </label>
           <button type="button" class="btn btn-accent" id="btn-server-start" style="padding:12px 24px;font-size:1rem;">ゲームスタート</button>
+          <button type="button" class="btn" id="btn-server-end" style="padding:12px 18px;font-size:0.95rem;color:#ffb4a8;border-color:#a8463a;background:rgba(168,54,44,0.22);">ゲームを終了する</button>
+          <button type="button" class="btn" id="btn-server-return-lobby" style="padding:12px 16px;font-size:0.92rem;color:#ffd580;border-color:#9a7232;background:rgba(154,114,50,0.18);">全員ロビーへ戻す</button>
           <div style="display:flex;gap:6px;flex-wrap:wrap;margin-left:auto;">
             <button type="button" class="btn btn-sm" id="btn-reset-match">マッチリセット</button>
           </div>
@@ -538,11 +582,11 @@
     const slotList = document.getElementById('tank-slot-list');
     const defaults = [
       { ctrl: 'human', tank: 'sherman', teamCls: 'blue', label: '1両目' },
-      { ctrl: 'ai', tank: 't34_85', teamCls: 'red', label: '2両目' },
-      { ctrl: 'ai', tank: 'pz4h', teamCls: 'blue', label: '3両目' },
-      { ctrl: 'ai', tank: 'tiger1', teamCls: 'red', label: '4両目' },
-      { ctrl: 'ai', tank: 'churchill', teamCls: 'blue', label: '5両目' },
-      { ctrl: 'ai', tank: 'chiha_kai', teamCls: 'red', label: '6両目' },
+      { ctrl: 'ai', tank: 'tiger1', teamCls: 'red', label: '2両目' },
+      { ctrl: 'ai', tank: 'm4a1', teamCls: 'blue', label: '3両目' },
+      { ctrl: 'ai', tank: 'panther', teamCls: 'red', label: '4両目' },
+      { ctrl: 'ai', tank: 'm4a1', teamCls: 'blue', label: '5両目' },
+      { ctrl: 'ai', tank: 'stug3g', teamCls: 'red', label: '6両目' },
     ];
     const slotRefs = [];
     defaults.forEach((d, idx) => {
@@ -557,7 +601,9 @@
       const ctrl = document.createElement('select');
       ctrl.innerHTML = idx === 0
         ? '<option value="human" selected>プレイヤー1</option><option value="ai">AI</option>'
-        : '<option value="ai" selected>AI</option>';
+        : idx <= 3
+          ? `<option value="human">プレイヤー${idx + 1}</option><option value="ai" selected>AI</option>`
+          : '<option value="ai" selected>AI</option>';
       head.append(lbl, ctrl);
       const tankSel = document.createElement('select');
       fillTankSelect(tankSel, d.tank);
@@ -644,7 +690,7 @@
     [qPen, qExt, qSpot, qMod, qCmdr].forEach((el) => el?.addEventListener('change', syncQuickPresetHighlight));
     applyQuickPreset('casual');
 
-    const TANK_QUICK_STORE_KEY = 'bs_tank_quick_v1';
+    const TANK_QUICK_STORE_KEY = 'bs_tank_quick_v2';
     function saveTankQuickPrefs() {
       try {
         localStorage.setItem(TANK_QUICK_STORE_KEY, JSON.stringify({
@@ -696,12 +742,22 @@
         syncQuickPresetHighlight();
       } catch { /* ignore */ }
     }
-    restoreTankQuickPrefs();
+    if (urlParams.get('reset') === '1') {
+      try { localStorage.removeItem(TANK_QUICK_STORE_KEY); } catch { /* ignore */ }
+      try {
+        const cleanUrl = new URL(location.href);
+        cleanUrl.searchParams.delete('reset');
+        history.replaceState(null, '', cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+      } catch { /* ignore */ }
+    } else {
+      restoreTankQuickPrefs();
+    }
 
     function launchQuick(opts = {}) {
       saveTankQuickPrefs();
       const forceTouch = Boolean(opts.forceTouch);
-      const aiWatch = Boolean(opts.aiWatch) || slotRefs[0].ctrl.value === 'ai';
+      const splitCount = forceTouch ? 0 : (opts.splitCount || 0);
+      const aiWatch = !splitCount && (Boolean(opts.aiWatch) || slotRefs[0].ctrl.value === 'ai');
       const slots = slotRefs
         .filter((s) => s.ctrl.value !== 'off')
         .map((s) => `${s.tankSel.value}:${aiWatch ? 'ai' : s.ctrl.value}:${s.skillSel.value}`);
@@ -722,11 +778,14 @@
         slots: slots.join(','),
         touch: forceTouch ? '1' : '0',
       });
+      if (splitCount === 2) qs.set('split', '1,2');
+      else if (splitCount === 4) qs.set('split', '1,2,3,4');
       if (aiWatch) qs.set('spectate', '1');
       location.href = `./tank-game.html?${qs.toString()}`;
     }
     document.getElementById('t-btn-launch').addEventListener('click', () => launchQuick());
-    document.getElementById('t-btn-ai-watch').addEventListener('click', () => launchQuick({ aiWatch: true }));
+    document.getElementById('t-btn-split2').addEventListener('click', () => launchQuick({ splitCount: 2 }));
+    document.getElementById('t-btn-split4').addEventListener('click', () => launchQuick({ splitCount: 4 }));
     document.getElementById('t-btn-mobile').addEventListener('click', () => launchQuick({ forceTouch: true }));
 
     // Server config refs
@@ -786,7 +845,8 @@
         cfgSpot.checked = cfg.tankAlwaysSpotEnemies !== false;
         cfgMod.checked = cfg.tankEnableModuleDamage !== false;
         cfgCmdr.checked = Boolean(cfg.tankEnableCommanderInjury);
-        cfgSpec.value = cfg.tankSpectatorMode === 'none' ? 'none' : 'single';
+        const validSpec = ['single', 'split2', 'split4', 'none'];
+        cfgSpec.value = validSpec.includes(cfg.tankSpectatorMode) ? cfg.tankSpectatorMode : 'single';
         syncServerPresetHighlight();
       }
     }
@@ -1000,7 +1060,10 @@
         const me = msg.tanks.find((x) => x.id === mySlotId);
         if (me) { myReady = Boolean(me.ready); myMobile = Boolean(me.isMobile); }
         else { mySlotId = null; myReady = false; myMobile = false; }
+        if (msg.matchEnded) matchStartedBanner.classList.add('hidden-view');
         updateLobbyButtons();
+      } else if (msg.matchEnded) {
+        matchStartedBanner.classList.add('hidden-view');
       }
     }
 
@@ -1068,6 +1131,14 @@
       send({ type: 'updateConfig', config: collectServerConfig() });
       send({ type: 'tankLaunchMatch', spectatorMode: spec });
       if (spec === 'single') window.open('./tank-game.html?online=1&spectate=1', '_blank');
+      else if (spec === 'split2') window.open('./tank-game.html?online=1&spectate=split2', '_blank');
+      else if (spec === 'split4') window.open('./tank-game.html?online=1&spectate=split4', '_blank');
+    });
+    document.getElementById('btn-server-end')?.addEventListener('click', () => {
+      send({ type: 'tankEndMatch' });
+    });
+    document.getElementById('btn-server-return-lobby')?.addEventListener('click', () => {
+      send({ type: 'tankReturnToLobby' });
     });
 
     function enterStaticMode() {
@@ -1115,12 +1186,17 @@
           updateLobbyButtons();
           if (msg.type === 'tankKicked') mySlotStatus.textContent = '管理者により退席しました（再参加可能です）';
         } else if (msg.type === 'tankLobbyFull') {
-          mySlotStatus.textContent = msg.message || '満員です（最大8枠）';
+          mySlotStatus.textContent = msg.message || '満員です（最大20枠）';
         } else if (msg.type === 'tankMatchStarted') {
           if (mySlotId) {
             matchStartedBanner.classList.remove('hidden-view');
             if (myReady) enterMatchedTankGame(myMobile);
           }
+        } else if (msg.type === 'tankMatchEnded') {
+          matchStartedBanner.classList.add('hidden-view');
+          if (mySlotId) mySlotStatus.textContent = '試合が終了しました（次の開始をお待ちください）';
+        } else if (msg.type === 'tankReturnToLobby') {
+          matchStartedBanner.classList.add('hidden-view');
         }
       });
       ws.addEventListener('close', () => {

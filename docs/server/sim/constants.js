@@ -12,7 +12,7 @@ export const AIRCRAFT_CONFIG = {
   mass: 3200, // kg (Mustang/Zero/Fw190 mid-weight class)
   wingArea: 22.5, // m^2
   aspectRatio: 5.8,
-  oswaldE: 0.80,
+  oswaldE: 0.75,
   cd0: 0.022, // parasitic drag coefficient
   // Lift curve parameters
   cl0: 0.14, // subtle wing incidence / camber lift for gentle level cruise
@@ -69,12 +69,14 @@ export const AIRCRAFT_CONFIG = {
   maxSafeSpeed: 240, // m/s (~864 km/h dive envelope)
   collisionRadius: 2.5, // terrain/sea contact offset above surface
 
-  // Pilot G-load limits
-  blackoutStartG: 5.5,
-  blackoutRate: 0.42, // per G above threshold per sec
-  redoutStartG: -2.4,
-  redoutRate: 0.55,
-  gRecoverRate: 0.65,
+  // Pilot G-load limits (WW2 unsuited baseline)
+  blackoutStartG: 4.5,
+  blackoutRate: 0.52, // per G above threshold per sec
+  redoutStartG: -2.0,
+  redoutRate: 0.65,
+  gRecoverRate: 0.78,
+  glocHoldSec: 0.60,
+  glocDurationSec: 2.0,
 
   // Combat HP & respawn
   maxHp: 100,

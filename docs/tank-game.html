@@ -36,11 +36,18 @@
     </div>
 
     <div id="tank-ai-bar" class="hidden" style="position:absolute;top:48px;left:10px;z-index:24;display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:7px;background:rgba(10,16,22,0.82);border:1px solid rgba(104,168,232,0.45);font-size:0.74rem;color:#eaf3fc;">
-      <span style="font-weight:800;color:#7ec0ff;">AI戦 観戦中</span>
+      <span id="tab-tank-title" style="font-weight:800;color:#7ec0ff;">AI戦 観戦中</span>
+      <span id="tab-spec-layouts" class="hidden" style="display:inline-flex;gap:3px;">
+        <button type="button" class="btn btn-sm" data-spec-layout="single" style="padding:2px 6px;">1画面</button>
+        <button type="button" class="btn btn-sm" data-spec-layout="split2" style="padding:2px 6px;">2分割</button>
+        <button type="button" class="btn btn-sm" data-spec-layout="split4" style="padding:2px 6px;">4分割</button>
+      </span>
       <button type="button" class="btn btn-sm" id="tab-tank-prev" style="padding:2px 7px;">◀</button>
       <span id="tab-tank-label" style="font-family:monospace;min-width:96px;text-align:center;">#1</span>
       <button type="button" class="btn btn-sm" id="tab-tank-next" style="padding:2px 7px;">▶</button>
       <button type="button" class="btn btn-sm" id="tab-tank-view" style="padding:2px 8px;">視点 (V)</button>
+      <button type="button" class="btn btn-sm btn-accent" id="tab-tank-auto" style="padding:2px 8px;">自動視点:ON</button>
+      <button type="button" class="btn btn-sm hidden" id="tab-tank-end" style="padding:2px 8px;color:#ffb4a8;border-color:#a8463a;background:rgba(168,54,44,0.22);">ゲーム終了</button>
       <a href="./tank.html" class="btn btn-sm" style="padding:2px 8px;text-decoration:none;">ロビーへ</a>
     </div>
 
@@ -53,13 +60,15 @@
       <button type="button" id="tank-touch-menu" aria-label="メニュー">MENU</button>
 
       <div class="tank-left-controls">
-        <div class="tank-stick-zone" id="tank-stick-zone">
-          <div class="tank-stick-cross"></div>
-          <div class="tank-stick-knob" id="tank-stick-knob"></div>
-          <span class="tank-stick-mode" id="tt-stick-mode">追従</span>
+        <div class="tank-stick-col">
+          <button type="button" class="tank-tbtn follow-chip is-active" id="tt-follow">追従:ON</button>
+          <div class="tank-stick-zone" id="tank-stick-zone">
+            <div class="tank-stick-cross"></div>
+            <div class="tank-stick-knob" id="tank-stick-knob"></div>
+            <span class="tank-stick-mode" id="tt-stick-mode">追従</span>
+          </div>
         </div>
         <div class="tank-drive-rail">
-          <button type="button" class="tank-tbtn rail is-active" id="tt-follow">追従:ON</button>
           <button type="button" class="tank-tbtn rail" id="tt-gear-up">G+</button>
           <button type="button" class="tank-tbtn rail gear-n" id="tt-gear-n">N</button>
           <button type="button" class="tank-tbtn rail" id="tt-gear-down">G-</button>
@@ -124,8 +133,10 @@
             <tbody id="result-tbody"></tbody>
           </table>
         </div>
+        <div id="result-host-wait" class="muted hidden" style="width:100%;text-align:center;font-size:0.84rem;margin-bottom:4px;">ホストの操作をお待ちください（継続 / ロビーへ戻す）</div>
         <div class="result-actions">
           <button type="button" class="btn btn-accent" id="btn-rematch">もう一戦（再戦）</button>
+          <button type="button" class="btn hidden" id="btn-return-lobby-all" style="color:#ffd580;border-color:#9a7232;">全員ロビーへ戻す</button>
           <button type="button" class="btn" id="btn-back-lobby">ロビーへ戻る</button>
         </div>
       </div>

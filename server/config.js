@@ -21,7 +21,7 @@ const VALID_DAMAGE_MODES = new Set(['part', 'uniform', 'smoke']);
 const VALID_SPECTATOR_MODES = new Set(['broadcast', 'single', 'split2', 'split4', 'none']);
 const VALID_ACTIVE_TITLES = new Set(['wing', 'tank']);
 const VALID_TANK_PRESETS = new Set(['1v1', '2v2', '3v3', '4v4', '5v5', '6v6', '8v8', '10v10']);
-const VALID_TANK_SPECTATOR_MODES = new Set(['single', 'none']);
+const VALID_TANK_SPECTATOR_MODES = new Set(['single', 'split2', 'split4', 'none']);
 const VALID_AIRCRAFT = new Set(Object.keys(AIRCRAFT_TYPES));
 
 function defaultServerName() {
@@ -33,7 +33,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   serverName: defaultServerName(),
   port: 3000,
   autoFallbackPort: true,
-  startMode: 'runway',
+  startMode: 'air',
   defaultPreset: '1v1',
   defaultAircraft: 'p38',
   pilotName: '',
@@ -41,17 +41,17 @@ export const DEFAULT_CONFIG = Object.freeze({
   autoOpenBrowser: false,
   allowAssist: true,
   allowLeadMarker: true,
-  enableStickyAim: false,
-  enableGloc: true,
+  enableStickyAim: true,
+  enableGloc: false,
   allowSimpleHud: true,
   allowRadar: true,
-  damageMode: 'part',
-  enablePartDamage: true,
-  downedMode: 'rtb',
+  damageMode: 'smoke',
+  enablePartDamage: false,
+  downedMode: 'parachute',
   enableLargeHitbox: true,
-  enableBulletMagnetism: false,
+  enableBulletMagnetism: true,
   enableLowHp: true,
-  enableInfiniteAmmo: false,
+  enableInfiniteAmmo: true,
   enableDebugToolbar: false,
   matchTimeSec: 600,
   killLimit: 0,
@@ -64,7 +64,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   tankShowPenMarker: true,
   tankAllowExternalView: true,
   tankAlwaysSpotEnemies: true,
-  tankEnableModuleDamage: true,
+  tankEnableModuleDamage: false,
   tankEnableCommanderInjury: false,
   tankMatchTimeSec: 480,
   tankKillLimit: 12,

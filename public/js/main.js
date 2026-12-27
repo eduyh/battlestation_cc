@@ -6,6 +6,7 @@ import { FlightHud } from './hud.js';
 import { LocalSimTransport } from './localSimTransport.js';
 import { FlightRenderer } from './renderer.js';
 import { TouchControls, isTouchDevice } from './touchControls.js';
+import { attachViewportSync, measureViewport } from './viewportSync.js';
 
 const AIRCRAFT_LIST = AIRCRAFT_TYPE_LIST.map((spec) => [spec.id, getAircraftDropdownLabel(spec)]);
 
@@ -47,6 +48,7 @@ const isOfflineMode =
   params.get('offline') === '1' ||
   location.hostname.endsWith('.github.io') ||
   location.protocol === 'file:';
+const isServerPlayer = !isOfflineMode && params.get('quick') !== '1' && !isSpectatorApp;
 
 const OFFLINE_RULE_PRESETS = {
   mobile: { allowAssist: true, allowLeadMarker: true, enableStickyAim: true, enableBulletMagnetism: true, enableGloc: false, allowSimpleHud: true, allowRadar: true, damageMode: 'smoke', enablePartDamage: false, downedMode: 'parachute', enableLargeHitbox: true, enableLowHp: true, enableInfiniteAmmo: true, matchTimeSec: 600, gameMode: 'dogfight' },
@@ -245,6 +247,8 @@ const resultSubtitleEl = document.getElementById('result-subtitle');
 const resultTbodyEl = document.getElementById('result-tbody');
 const resultTheadRowEl = document.getElementById('result-thead-row');
 const btnRematch = document.getElementById('btn-rematch');
+const btnReturnLobbyAll = document.getElementById('btn-return-lobby-all');
+const resultHostWaitEl = document.getElementById('result-host-wait');
 const btnBackLobby = document.getElementById('btn-back-lobby');
 const pauseMenuOverlay = document.getElementById('pause-menu-overlay');
 const pauseMenuTitleEl = document.getElementById('pause-menu-title');
@@ -323,8 +327,35 @@ let wasMatchEnded = false;
 let finishHoldElapsed = 0;
 let wasKicked = false;
 
+function syncResultActionButtons() {
+  if (wasKicked) {
+    if (btnRematch) btnRematch.style.display = 'none';
+    btnReturnLobbyAll?.classList.add('hidden');
+    resultHostWaitEl?.classList.add('hidden');
+    return;
+  }
+  if (isServerPlayer) {
+    if (btnRematch) btnRematch.style.display = 'none';
+    btnReturnLobbyAll?.classList.add('hidden');
+    resultHostWaitEl?.classList.remove('hidden');
+  } else if (isSpectatorApp) {
+    if (btnRematch) {
+      btnRematch.style.display = '';
+      btnRematch.textContent = 'もう一戦（継続）';
+    }
+    btnReturnLobbyAll?.classList.remove('hidden');
+    resultHostWaitEl?.classList.add('hidden');
+  } else {
+    if (btnRematch) btnRematch.style.display = '';
+    btnReturnLobbyAll?.classList.add('hidden');
+    resultHostWaitEl?.classList.add('hidden');
+  }
+}
+syncResultActionButtons();
+
 if (btnRematch) {
   btnRematch.addEventListener('click', () => {
+    if (isServerPlayer) return;
     if (ws && ws.readyState === 1) {
       ws.send(JSON.stringify({ type: 'rematch' }));
     }
@@ -334,6 +365,17 @@ if (btnRematch) {
     finishHoldElapsed = 0;
     const baseScale = panes.length >= 3 ? 0.55 : 1.0;
     for (const a of audioList) a.setEngineScale(baseScale);
+  });
+}
+if (btnReturnLobbyAll) {
+  btnReturnLobbyAll.addEventListener('click', () => {
+    if (ws && ws.readyState === 1) {
+      ws.send(JSON.stringify({ type: 'returnToLobby' }));
+    }
+    if (resultOverlay) resultOverlay.classList.add('hidden');
+    lastRenderedResultSig = '';
+    wasMatchEnded = false;
+    finishHoldElapsed = 0;
   });
 }
 if (btnBackLobby) {
@@ -352,6 +394,7 @@ function renderMatchResultOverlay(match) {
   const r = match.result;
   const sig = JSON.stringify([r.modeId, r.winner, r.endReason, r.elapsedSec, r.mvpId, r.players]);
   resultOverlay.classList.remove('hidden');
+  syncResultActionButtons();
   if (sig === lastRenderedResultSig) return;
   lastRenderedResultSig = sig;
 
@@ -362,7 +405,9 @@ function renderMatchResultOverlay(match) {
       resultWinnerEl.textContent = 'MISSION CLEAR! — B-29 編隊撃滅！';
       resultWinnerEl.className = 'result-title blue';
     } else {
-      resultWinnerEl.textContent = 'MISSION FAILED — 時間切れ';
+      resultWinnerEl.textContent = r.endReason === 'host_ended'
+        ? 'MISSION ENDED — ホストにより終了'
+        : 'MISSION FAILED — 時間切れ';
       resultWinnerEl.className = 'result-title red';
     }
   } else if (!isTeamMode) {
@@ -384,6 +429,7 @@ function renderMatchResultOverlay(match) {
     balloons_cleared: '全風船撃破',
     boss_defeated: 'B-29 撃墜成功',
     landing_complete: '全レグ着陸完了',
+    host_ended: 'ホストにより終了',
   };
   const reasonLabel = reasonMap[r.endReason] || '試合終了';
   const mm = Math.floor((r.elapsedSec || 0) / 60);
@@ -525,13 +571,7 @@ touchControls.setMenuCallback(() => togglePauseMenu(primaryPlayerPane.slotId));
 }
 
 function getVisibleViewport() {
-  const vv = window.visualViewport;
-  return {
-    w: Math.max(1, Math.floor(vv?.width || window.innerWidth)),
-    h: Math.max(1, Math.floor(vv?.height || window.innerHeight)),
-    offsetTop: Math.floor(vv?.offsetTop || 0),
-    offsetLeft: Math.floor(vv?.offsetLeft || 0),
-  };
+  return measureViewport(gameContainer);
 }
 
 // Audio routing: always centered stereo ('both') across single-screen and split-screen modes
@@ -1346,6 +1386,9 @@ if (isSpectatorApp) {
     for (const p of panes) p.viewMode = nextView;
     updatePaneBarLabels();
   });
+  document.getElementById('spec-end-match')?.addEventListener('click', () => {
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: 'endMatch' }));
+  });
   specFullscreen?.addEventListener('click', () => {
     if (!document.fullscreenElement) {
       document.documentElement.requestFullscreen?.().catch(() => {});
@@ -1524,31 +1567,15 @@ for (const ev of ['touchstart', 'touchend', 'pointerdown', 'click', 'keydown']) 
   window.addEventListener(ev, unlockAudio, { capture: true });
 }
 
-function syncViewportLayout() {
-  const { w, h, offsetTop, offsetLeft } = getVisibleViewport();
-  if (gameContainer) {
-    gameContainer.style.width = `${w}px`;
-    gameContainer.style.height = `${h}px`;
-    gameContainer.style.transform = (offsetTop || offsetLeft)
-      ? `translate(${offsetLeft}px, ${offsetTop}px)`
-      : '';
-  }
-  if (window.scrollY !== 0 || window.scrollX !== 0) {
-    window.scrollTo(0, 0);
-  }
-  renderer.resize(w, h);
-  hud.resize(w, h);
-  computeViewports(w, h);
-  touchControls.updateOrientationGuard(w, h);
-}
-
-window.addEventListener('resize', syncViewportLayout);
-window.addEventListener('orientationchange', () => {
-  syncViewportLayout();
-  setTimeout(syncViewportLayout, 250);
+attachViewportSync({
+  container: gameContainer,
+  onResize: (w, h) => {
+    renderer.resize(w, h);
+    hud.resize(w, h);
+    computeViewports(w, h);
+    touchControls.updateOrientationGuard(w, h);
+  },
 });
-window.visualViewport?.addEventListener('resize', syncViewportLayout);
-window.visualViewport?.addEventListener('scroll', syncViewportLayout);
 
 // Prevent mobile Chrome from turning play touches/drags into page scroll or address-bar reveals
 const preventPlayTouch = (e) => {
@@ -1559,7 +1586,6 @@ const preventPlayTouch = (e) => {
 };
 gameContainer?.addEventListener('touchstart', preventPlayTouch, { passive: false });
 gameContainer?.addEventListener('touchmove', preventPlayTouch, { passive: false });
-syncViewportLayout();
 
 // --- Keyboard fallback (first player pane; Tab cycles first spectator pane) ---
 const keys = new Set();
@@ -2020,7 +2046,11 @@ function connect() {
         }
         if (resultTheadRowEl) resultTheadRowEl.innerHTML = '';
         if (resultTbodyEl) resultTbodyEl.innerHTML = '';
-        if (btnRematch) btnRematch.style.display = 'none';
+        syncResultActionButtons();
+      }
+    } else if (msg.type === 'returnToLobby') {
+      if (!isSpectatorApp) {
+        location.href = './wing.html';
       }
     } else if (msg.type === 'startMode' && msg.startMode) {
       startMode = msg.startMode;

@@ -5,11 +5,31 @@ import { AIRCRAFT_CONFIG as CFG, GRAVITY, GUN_CONFIG } from './constants.js';
 import { Quat, Vec3, clamp } from './math.js';
 
 const SKILL_PROFILES = {
-  rookie: { leadScale: 0.65, wobbleAmp: 22, fireDot: -0.994, maxRange: 480, turnScale: 0.78, useWep: false, staleSec: 4.5, burstGate: true },
-  normal: { leadScale: 1.00, wobbleAmp: 0, fireDot: -0.988, maxRange: 760, turnScale: 1.00, useWep: true, staleSec: 6.0, burstGate: false },
-  veteran: { leadScale: 1.00, wobbleAmp: 0, fireDot: -0.984, maxRange: 800, turnScale: 1.04, useWep: true, staleSec: 7.5, burstGate: false },
-  ace: { leadScale: 1.00, wobbleAmp: 0, fireDot: -0.980, maxRange: 840, turnScale: 1.08, useWep: true, staleSec: 9.0, burstGate: false },
+  rookie: { leadScale: 0.68, wobbleAmp: 20, fireDot: -0.994, maxRange: 480, turnScale: 0.78, useWep: false, staleSec: 5.5, burstGate: true },
+  normal: { leadScale: 0.94, wobbleAmp: 3, fireDot: -0.993, maxRange: 720, turnScale: 1.00, useWep: true, staleSec: 4.2, burstGate: false },
+  veteran: { leadScale: 0.98, wobbleAmp: 0, fireDot: -0.995, maxRange: 760, turnScale: 1.05, useWep: true, staleSec: 3.6, burstGate: false },
+  ace: { leadScale: 1.00, wobbleAmp: 0, fireDot: -0.995, maxRange: 800, turnScale: 1.12, useWep: true, staleSec: 3.2, burstGate: false },
 };
+
+function computeBallisticLead(shooterPos, shooterVel, targetPos, targetVel, muzzleSpeed, drag = GUN_CONFIG.bulletDrag, leadScale = 1.0) {
+  const dist0 = Math.hypot(targetPos.x - shooterPos.x, targetPos.y - shooterPos.y, targetPos.z - shooterPos.z);
+  let t = clamp(dist0 / Math.max(200, muzzleSpeed), 0, 2.0);
+  for (let iter = 0; iter < 2; iter++) {
+    const effSpd = muzzleSpeed / (1 + 0.5 * drag * muzzleSpeed * t);
+    const px = targetPos.x + (targetVel.x - shooterVel.x) * t;
+    const py = targetPos.y + (targetVel.y - shooterVel.y) * t + 0.5 * GRAVITY * t * t;
+    const pz = targetPos.z + (targetVel.z - shooterVel.z) * t;
+    const d = Math.hypot(px - shooterPos.x, py - shooterPos.y, pz - shooterPos.z);
+    t = clamp(d / Math.max(200, effSpd), 0, 2.0);
+  }
+  const ts = t * leadScale;
+  return {
+    x: targetPos.x + (targetVel.x - shooterVel.x) * ts,
+    y: targetPos.y + (targetVel.y - shooterVel.y) * ts + 0.5 * GRAVITY * ts * ts,
+    z: targetPos.z + (targetVel.z - shooterVel.z) * ts,
+    tHit: ts,
+  };
+}
 
 function resolveEffectiveTactic(ac, spec) {
   if (ac.passiveTarget || ac.aiTactic === 'passive') return 'passive';
@@ -474,7 +494,7 @@ export function computeAiInput(ac, enemyArg, world, dt = 1 / 60) {
     if (typeof ac.aiBnzClimbTimer !== 'number') ac.aiBnzClimbTimer = 0;
     if (ac.aiBnzClimbTimer > 0) ac.aiBnzClimbTimer = Math.max(0, ac.aiBnzClimbTimer - dt);
 
-    const mergeDist = tactic === 'aggressive' ? 95 : 165;
+    const mergeDist = tactic === 'aggressive' ? 95 : 135;
     // Prevent mid-air collision on tight head-on merge and create asymmetric dogfight break
     if (distToEnemy < mergeDist && closingSpeed > 15) {
       breakAway = true;
@@ -497,12 +517,9 @@ export function computeAiInput(ac, enemyArg, world, dt = 1 / 60) {
       const targetAlt = Math.min(1800, enemy.pos.y + 340);
       if (ac.pos.y >= enemy.pos.y + 220 && ac.aiBnzClimbTimer <= 0) {
         const muzzleSpd = spec.gun?.muzzleSpeed || GUN_CONFIG.muzzleSpeed;
-        const tHit = clamp(distToEnemy / muzzleSpd, 0, 1.8) * skill.leadScale;
-        aimPos = {
-          x: enemy.pos.x + (enemy.vel.x - ac.vel.x * 0.18) * tHit,
-          y: enemy.pos.y + (enemy.vel.y - ac.vel.y * 0.18) * tHit + 0.5 * GRAVITY * tHit * tHit,
-          z: enemy.pos.z + (enemy.vel.z - ac.vel.z * 0.18) * tHit,
-        };
+        const bulletDrag = spec.gun?.bulletDrag ?? GUN_CONFIG.bulletDrag;
+        const lead = computeBallisticLead(ac.pos, ac.vel, enemy.pos, enemy.vel, muzzleSpd, bulletDrag, skill.leadScale);
+        aimPos = { x: lead.x, y: lead.y, z: lead.z };
       } else {
         const offsetDir = Vec3.normalize({ x: ac.pos.x - enemy.pos.x, y: 0, z: ac.pos.z - enemy.pos.z });
         aimPos = {
@@ -514,15 +531,16 @@ export function computeAiInput(ac, enemyArg, world, dt = 1 / 60) {
       const aimTerrain = getTerrainHeight(aimPos.x, aimPos.z);
       if (aimPos.y < aimTerrain + 210) aimPos.y = aimTerrain + 210;
     } else {
-      // Ballistic lead prediction scaled by AI skill level
+      // Exact iterative ballistic lead prediction (1.0x shooter velocity + drag)
       const muzzleSpd = spec.gun?.muzzleSpeed || GUN_CONFIG.muzzleSpeed;
-      const tHit = clamp(distToEnemy / muzzleSpd, 0, 1.8) * skill.leadScale;
+      const bulletDrag = spec.gun?.bulletDrag ?? GUN_CONFIG.bulletDrag;
+      const lead = computeBallisticLead(ac.pos, ac.vel, enemy.pos, enemy.vel, muzzleSpd, bulletDrag, skill.leadScale);
       const mergeWobble = distToEnemy > 900 ? Math.sin(world.simTime * 0.8 + ac.id * 2.1) * 45 : 0;
       const skillWobble = Math.sin(world.simTime * 1.1 + ac.id * 2.1) * skill.wobbleAmp;
       aimPos = {
-        x: enemy.pos.x + (enemy.vel.x - ac.vel.x * 0.18) * tHit + (mergeWobble + skillWobble) * sideBias,
-        y: enemy.pos.y + (enemy.vel.y - ac.vel.y * 0.18) * tHit + 0.5 * GRAVITY * tHit * tHit,
-        z: enemy.pos.z + (enemy.vel.z - ac.vel.z * 0.18) * tHit,
+        x: lead.x + (mergeWobble + skillWobble) * sideBias,
+        y: lead.y,
+        z: lead.z,
       };
       // Clamp target altitude above local terrain
       const aimTerrain = getTerrainHeight(aimPos.x, aimPos.z);
@@ -532,43 +550,66 @@ export function computeAiInput(ac, enemyArg, world, dt = 1 / 60) {
 
   // Transform aim direction into aircraft local coordinates (+X right, +Y up, -Z nose)
   const dirWorld = Vec3.normalize(Vec3.sub(aimPos, ac.pos));
-  const d = Quat.inverseRotateVec(dirWorld, ac.quat);
+  const dLead = Quat.inverseRotateVec(dirWorld, ac.quat);
+  let d = dLead;
 
-  // --- 4. Bank-and-pull steering (with stalemate breakaway after prolonged tight turning) ---
+  // --- 4. Bank-and-pull steering (with cooldown-gated High Yo-Yo stalemate breaker) ---
   if (typeof ac.aiStaleTurnTime !== 'number') ac.aiStaleTurnTime = 0;
-  if (typeof ac.aiExtendTimer !== 'number') ac.aiExtendTimer = 0;
+  if (typeof ac.aiYoYoTimer !== 'number') ac.aiYoYoTimer = 0;
+  ac.aiYoYoCooldown = Math.max(0, (ac.aiYoYoCooldown || 0) - dt);
 
-  const inFrontCone = d.z < -0.94;
-  if (enemy && enemy.alive && distToEnemy < 460 && Math.abs(euler.roll) > 0.7 && !inFrontCone) {
+  if (enemy && enemy.alive && distToEnemy < 520 && Math.abs(euler.roll) > 0.65 && dLead.z > -0.97) {
     ac.aiStaleTurnTime += dt;
   } else {
     ac.aiStaleTurnTime = Math.max(0, ac.aiStaleTurnTime - dt * (tactic === 'aggressive' ? 2.2 : 1.5));
   }
-  if (ac.aiStaleTurnTime > skill.staleSec && ac.aiExtendTimer <= 0) {
-    ac.aiExtendTimer = 3.5;
+  if (
+    ac.aiStaleTurnTime > skill.staleSec &&
+    ac.aiYoYoTimer <= 0 &&
+    ac.aiYoYoCooldown <= 0 &&
+    ac.airspeed > lowSpeedThresh + 14 &&
+    ac.pos.y < 1350 &&
+    !isPassive && !isEvasive && !modeTargetPos
+  ) {
+    ac.aiYoYoTimer = 2.0;
+    ac.aiYoYoCooldown = 8.0;
     ac.aiStaleTurnTime = 0;
   }
 
   let rollCmd = 0;
   let pitchCmd = 0;
   let yawCmd = 0;
+  let yoYoClimbActive = false;
 
-  if (ac.aiExtendTimer > 0 && !breakAway) {
-    ac.aiExtendTimer -= dt;
-    // Brief straight climb/extend to break endless circle stalemates
-    rollCmd = clamp(-euler.roll * 1.2, -0.5, 0.5);
-    pitchCmd = clamp(0.18 - euler.pitch * 0.6, -0.15, 0.35);
-    yawCmd = clamp(-ac.beta * 1.2, -0.4, 0.4);
-  } else if (inFrontCone && !breakAway) {
-    // Fine gunsight tracking: gentle wing leveling + direct pitch/rudder lead
-    rollCmd = clamp(d.x * 3.0 - euler.roll * 0.14, -0.85, 0.85);
-    pitchCmd = clamp(d.y * 7.5 * skill.turnScale, -0.95, 0.95);
-    yawCmd = clamp(d.x * 5.2 * skill.turnScale, -0.92, 0.92);
+  if (ac.aiYoYoTimer > 0 && enemy && enemy.alive && !breakAway && !isPassive && !isEvasive && !modeTargetPos) {
+    ac.aiYoYoTimer = Math.max(0, ac.aiYoYoTimer - dt);
+    if (ac.aiYoYoTimer > 0.7) {
+      // Phase 1: modest oblique climb over the enemy turn circle to shrink turn radius
+      const yoApex = {
+        x: enemy.pos.x + enemy.vel.x * 0.45,
+        y: Math.min(1450, enemy.pos.y + 120),
+        z: enemy.pos.z + enemy.vel.z * 0.45,
+      };
+      d = Quat.inverseRotateVec(Vec3.normalize(Vec3.sub(yoApex, ac.pos)), ac.quat);
+      yoYoClimbActive = true;
+    }
+    // Phase 2 (<= 0.7s): d stays equal to dLead so AI dives back onto the true lead point!
+  }
+
+  const fineAim = d.z < -0.95 && !breakAway && !yoYoClimbActive;
+  if (fineAim) {
+    // Bank-preserving fine tracking (overcome prop torque & weathervane stability onto lead)
+    const bankAbs = Math.abs(euler.roll);
+    const levelTerm = bankAbs < 0.40 ? -euler.roll * 0.14 : 0;
+    rollCmd = clamp(d.x * 7.5 + levelTerm, -0.88, 0.88);
+    // Feedforward turn-rate elevator bias when banked so nose crosses & stays on lead point
+    const bankFF = bankAbs > 0.55 && d.y > -0.02 ? 0.32 * clamp((bankAbs - 0.45) / 0.8, 0, 1) : 0;
+    pitchCmd = clamp(d.y * 16.0 * skill.turnScale + bankFF, -0.95, 1.0);
+    yawCmd = clamp(d.x * 12.0 * skill.turnScale, -0.95, 0.95);
   } else {
-    // Aggressive pursuit turn: roll lift vector toward target, then pull
+    // Aggressive pursuit turn: roll lift vector toward target, then pull hard
     const desiredBank = Math.atan2(d.x, Math.max(0.08, d.y));
-    // Damp roll when target is nearly inverted behind us to avoid oscillatory roll reversals
-    const rollScale = d.z > 0.2 ? 0.95 : 1.15;
+    const rollScale = d.z > 0.25 ? 0.95 : 1.25;
     rollCmd = clamp(desiredBank * rollScale, -1, 1);
 
     // Preserve corner energy scaled to each aircraft's speed band
@@ -576,20 +617,24 @@ export function computeAiInput(ac, enemyArg, world, dt = 1 / 60) {
     const cornerSpan = spec.isSeaplane ? 18 : 30;
     const energyFactor = clamp((ac.airspeed - cornerFloor) / cornerSpan, 0.35, 1.0);
     const dmgAgility = (ac.smokeLevel || 0) > 0.35 ? 0.85 : 1.0;
-    const pullAlignment = clamp((d.y + 0.35) / 0.85, 0, 1);
-    const turnDemand = (d.z > 0 ? 0.9 : Math.max(pullAlignment, 0.25)) * dmgAgility * skill.turnScale;
-    pitchCmd = clamp(turnDemand * energyFactor * (d.y >= -0.05 || d.z > 0 ? 0.9 : -0.4), -0.65, 0.92);
+    const pullAlignment = clamp((d.y + 0.30) / 0.72, 0, 1);
+    const turnDemand = (d.z > 0 ? 0.92 : Math.max(pullAlignment, 0.28)) * dmgAgility * skill.turnScale;
+    pitchCmd = clamp(turnDemand * energyFactor * (d.y >= -0.05 || d.z > 0 ? 0.96 : -0.45), -0.65, 1.0);
 
     // Coordinated rudder to reduce sideslip during banked turns
     yawCmd = clamp(d.x * 0.75 - ac.beta * 1.4, -0.75, 0.75);
   }
 
-  // Respect AoA and pilot G-load limits like an experienced fighter pilot
-  if (ac.alpha > 0.19 && pitchCmd > 0) {
-    pitchCmd *= clamp(1 - (ac.alpha - 0.19) / 0.08, 0.1, 1);
+  // Respect per-aircraft AoA margin and pilot G-load limits
+  const aoaLimit = (spec.stallAlpha || CFG.stallAlpha) * 0.86;
+  if (ac.alpha > aoaLimit && pitchCmd > 0) {
+    pitchCmd *= clamp(1 - (ac.alpha - aoaLimit) / 0.06, 0.12, 1);
   }
-  if (ac.blackout > 0.45 && pitchCmd > 0) {
-    pitchCmd *= clamp(1 - (ac.blackout - 0.45) * 1.2, 0.25, 1);
+  if (world.rules?.enableGloc !== false && pitchCmd > 0) {
+    const glocEaseThresh = (ac.aiSkill === 'ace' || ac.aiSkill === 'veteran') ? 0.78 : (ac.aiSkill === 'rookie' ? 0.94 : 0.86);
+    if (ac.blackout > glocEaseThresh) {
+      pitchCmd *= clamp(1 - (ac.blackout - glocEaseThresh) * 2.2, 0.35, 1);
+    }
   }
 
   // Also avoid diving too steeply below 380m
@@ -675,11 +720,12 @@ export function computeAiInput(ac, enemyArg, world, dt = 1 / 60) {
   } else if (enemy && enemy.alive && !breakAway) {
     const maxFireRange = skill.maxRange + (tactic === 'aggressive' ? 80 : 0);
     const inRange = distToEnemy >= 55 && distToEnemy <= maxFireRange;
-    const onTarget = d.z < skill.fireDot;
+    const effFireDot = distToEnemy < 260 ? Math.max(skill.fireDot, -0.990) : skill.fireDot;
+    const onTarget = dLead.z < effFireDot;
     const hasAmmo = (ac.weapons?.[0]?.ammo ?? 0) > 0;
     const burstOk = !skill.burstGate || (world.simTime % 2.4) < 0.9;
     input.firePrimary = inRange && onTarget && hasAmmo && burstOk;
-    input.zoom = distToEnemy < 540 && d.z < -0.94;
+    input.zoom = distToEnemy < 540 && dLead.z < -0.94;
   }
 
   return input;

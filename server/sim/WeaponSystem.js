@@ -103,7 +103,16 @@ export class MachineGunWeapon extends WeaponBase {
       if (dot > bestDot) {
         bestDot = dot;
         bestAssistFactor = assistRangeFactor(dist, 400, 600);
-        const tHit = clamp(dist / cfg.muzzleSpeed, 0, 1.8);
+        const drag = cfg.bulletDrag ?? GUN_CONFIG.bulletDrag;
+        let tHit = clamp(dist / cfg.muzzleSpeed, 0, 2.0);
+        for (let iter = 0; iter < 2; iter++) {
+          const effSpd = cfg.muzzleSpeed / (1 + 0.5 * drag * cfg.muzzleSpeed * tHit);
+          const px = cand.pos.x + (cand.vel.x - owner.vel.x) * tHit;
+          const py = cand.pos.y + (cand.vel.y - owner.vel.y) * tHit + 0.5 * GRAVITY * tHit * tHit;
+          const pz = cand.pos.z + (cand.vel.z - owner.vel.z) * tHit;
+          const pd = Math.hypot(px - owner.pos.x, py - owner.pos.y, pz - owner.pos.z);
+          tHit = clamp(pd / Math.max(200, effSpd), 0, 2.0);
+        }
         bestLeadWorld = {
           x: cand.pos.x + (cand.vel.x - owner.vel.x) * tHit,
           y: cand.pos.y + (cand.vel.y - owner.vel.y) * tHit + 0.5 * GRAVITY * tHit * tHit,
@@ -121,7 +130,16 @@ export class MachineGunWeapon extends WeaponBase {
           if (dot > bestDot) {
             bestDot = dot;
             bestAssistFactor = assistRangeFactor(dist, 550, 720);
-            const tHit = clamp(dist / cfg.muzzleSpeed, 0, 1.8);
+            const drag = cfg.bulletDrag ?? GUN_CONFIG.bulletDrag;
+            let tHit = clamp(dist / cfg.muzzleSpeed, 0, 2.0);
+            for (let iter = 0; iter < 2; iter++) {
+              const effSpd = cfg.muzzleSpeed / (1 + 0.5 * drag * cfg.muzzleSpeed * tHit);
+              const px = b.pos.x + (b.vel.x - owner.vel.x) * tHit;
+              const py = b.pos.y + (b.vel.y - owner.vel.y) * tHit + 0.5 * GRAVITY * tHit * tHit;
+              const pz = b.pos.z + (b.vel.z - owner.vel.z) * tHit;
+              const pd = Math.hypot(px - owner.pos.x, py - owner.pos.y, pz - owner.pos.z);
+              tHit = clamp(pd / Math.max(200, effSpd), 0, 2.0);
+            }
             bestLeadWorld = {
               x: b.pos.x + (b.vel.x - owner.vel.x) * tHit,
               y: b.pos.y + (b.vel.y - owner.vel.y) * tHit + 0.5 * GRAVITY * tHit * tHit,

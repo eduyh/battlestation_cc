@@ -89,6 +89,8 @@ export function stepRtbAutopilot(ac, world, dt) {
   ac.buffet = 0;
   ac.blackout = 0;
   ac.redout = 0;
+  ac.glocTimer = 0;
+  ac.glocHoldTimer = 0;
   ac.gLoad = 1.0;
 
   if (!ac.rtbPhase) ac.rtbPhase = 'approach';

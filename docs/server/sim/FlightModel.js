@@ -219,11 +219,36 @@ export function stepAircraft(ac, input, dt, options = {}) {
   const stickyScale = stickyAim
     ? 1 - stickyAim.strength * (input.zoom ? 0.45 : 0.30)
     : 1.0;
-  const aimScale = (input.zoom && !ac.onGround ? 0.52 : 1.0) * stickyScale;
+  const aimScale = (input.zoom && !ac.onGround && ac.controller !== 'ai' ? 0.52 : 1.0) * stickyScale;
   const maxDeflectDt = CFG.controlRate * dt;
-  ac.elevator = moveToward(ac.elevator, clamp((input.pitch || 0) * aimScale, -1, 1), maxDeflectDt);
-  ac.aileron = moveToward(ac.aileron, clamp((input.roll || 0) * aimScale, -1, 1), maxDeflectDt);
-  ac.rudder = moveToward(ac.rudder, clamp((input.yaw || 0) * stickyScale, -1, 1), maxDeflectDt);
+  const glocEnabled = options.enableGloc !== false;
+  const glocActive = (ac.glocTimer || 0) > 0;
+  const gStrain = Math.max(ac.blackout || 0, ac.redout || 0);
+
+  let targetPitch = (input.pitch || 0) * aimScale;
+  let targetRoll = (input.roll || 0) * aimScale;
+  let targetYaw = (input.yaw || 0) * stickyScale;
+  if (glocActive && !ac.onGround) {
+    // G-LOC ON unconsciousness: pilot releases controls completely
+    targetPitch = 0;
+    targetRoll = 0;
+    targetYaw = 0;
+  } else if (!glocEnabled && !ac.onGround) {
+    // G-LOC OFF soft turn easing: sustained high-G naturally relaxes turn pull
+    if ((ac.blackout || 0) > 0.15 && targetPitch > 0) {
+      targetPitch *= clamp(1 - (((ac.blackout || 0) - 0.15) / 0.85) * 0.54, 0.46, 1.0);
+    } else if ((ac.redout || 0) > 0.15 && targetPitch < 0) {
+      targetPitch *= clamp(1 - (((ac.redout || 0) - 0.15) / 0.85) * 0.54, 0.46, 1.0);
+    }
+  } else if (glocEnabled && !ac.onGround && gStrain > 0.35) {
+    // G-LOC ON Stage 1 greyout/redout: progressive control heaviness
+    const gEase = clamp(1 - ((gStrain - 0.35) / 0.57) * 0.45, 0.55, 1.0);
+    targetPitch *= gEase;
+    targetRoll *= gEase;
+  }
+  ac.elevator = moveToward(ac.elevator, clamp(targetPitch, -1, 1), maxDeflectDt);
+  ac.aileron = moveToward(ac.aileron, clamp(targetRoll, -1, 1), maxDeflectDt);
+  ac.rudder = moveToward(ac.rudder, clamp(targetYaw, -1, 1), maxDeflectDt);
 
   const altitude = Math.max(0, ac.pos.y);
   const rho = SEA_LEVEL_RHO * Math.exp(-altitude / SCALE_HEIGHT);
@@ -265,7 +290,11 @@ export function stepAircraft(ac, input, dt, options = {}) {
     cl = smoothDrop * (1 - stallFactor * 0.45) + postStallSin * (stallFactor * 0.45);
   }
 
-  const buffetIntensity = airspeed > 20 ? clamp((absAlpha - (critAlpha - 0.06)) / 0.22, 0, 1) : 0;
+  const stallBuffet = airspeed > 20 ? clamp((absAlpha - (critAlpha - 0.06)) / 0.22, 0, 1) : 0;
+  const gBuffet = !ac.onGround && gStrain > 0.30
+    ? clamp((gStrain - 0.30) * (glocEnabled ? 0.70 : 0.55), 0, glocEnabled ? 0.65 : 0.45)
+    : 0;
+  const buffetIntensity = Math.max(stallBuffet, gBuffet);
 
   const inducedDrag = (cl * cl) / (Math.PI * spec.aspectRatio * CFG.oswaldE);
   const stallDrag = CFG.stallDragFactor * stallFactor * stallFactor;
@@ -315,28 +344,51 @@ export function stepAircraft(ac, input, dt, options = {}) {
   const groundY = runwayInfo ? runwayInfo.elevation : getTerrainHeight(ac.pos.x, ac.pos.z);
   ac.onRunway = Boolean(runwayInfo);
 
-  // --- Felt G-load & pilot blackout/redout ---
+  // --- Felt G-load & pilot blackout/redout (visuals & fatigue active in both ON and OFF) ---
   const rawG = ac.onGround ? 1.0 : localForce.y / (spec.mass * GRAVITY);
   ac.gLoad = ac.gLoad * 0.8 + rawG * 0.2;
 
-  if (options.enableGloc === false) {
-    ac.blackout = 0;
-    ac.redout = 0;
-  } else if (ac.gLoad > CFG.blackoutStartG) {
+  const strainCap = glocEnabled ? 1.0 : 0.78;
+  if (ac.gLoad > CFG.blackoutStartG) {
     ac.blackout = clamp(
       ac.blackout + (ac.gLoad - CFG.blackoutStartG) * CFG.blackoutRate * dt,
       0,
-      1
+      strainCap
     );
+    ac.redout = Math.max(0, ac.redout - CFG.gRecoverRate * dt);
   } else if (ac.gLoad < CFG.redoutStartG) {
     ac.redout = clamp(
       ac.redout + (CFG.redoutStartG - ac.gLoad) * CFG.redoutRate * dt,
       0,
-      1
+      strainCap
     );
+    ac.blackout = Math.max(0, ac.blackout - CFG.gRecoverRate * dt);
   } else {
     ac.blackout = Math.max(0, ac.blackout - CFG.gRecoverRate * dt);
     ac.redout = Math.max(0, ac.redout - CFG.gRecoverRate * dt);
+  }
+
+  if (!glocEnabled) {
+    ac.glocTimer = 0;
+    ac.glocHoldTimer = 0;
+  } else if ((ac.glocTimer || 0) > 0) {
+    ac.glocTimer = Math.max(0, ac.glocTimer - dt);
+    if (ac.glocTimer > 0.35) {
+      if (ac.redout >= ac.blackout) ac.redout = Math.max(ac.redout, 0.88);
+      else ac.blackout = Math.max(ac.blackout, 0.88);
+    }
+  } else {
+    const peakStrain = Math.max(ac.blackout, ac.redout);
+    if (peakStrain >= 0.92) {
+      ac.glocHoldTimer = (ac.glocHoldTimer || 0) + dt;
+      if (ac.glocHoldTimer >= CFG.glocHoldSec) {
+        ac.glocTimer = CFG.glocDurationSec;
+        ac.glocHoldTimer = 0;
+        ac.glocRollSign = ac.omega.z >= 0 ? 1 : -1;
+      }
+    } else if (peakStrain < 0.85) {
+      ac.glocHoldTimer = Math.max(0, (ac.glocHoldTimer || 0) - dt * 2.0);
+    }
   }
 
   // --- Integrate ground roll OR 6DoF free flight ---
@@ -529,10 +581,13 @@ export function stepAircraft(ac, input, dt, options = {}) {
       ? clamp(stickyAim.leadLocal.x * 1.2, -0.30, 0.30) * stickyAim.strength * controlQNorm
       : 0;
 
+    const glocRollDrift = glocActive ? (ac.glocRollSign || 1) * 0.42 * clamp(controlQNorm, 0.25, 1.2) : 0;
+    const glocPitchRelax = glocActive ? -0.18 * clamp(controlQNorm, 0.25, 1.2) : 0;
+
     const angAccel = {
-      x: pitchControl + pitchStab + stallNoseDrop + pitchDamp + stickyPitchNudge,
+      x: pitchControl + pitchStab + stallNoseDrop + pitchDamp + stickyPitchNudge + glocPitchRelax,
       y: yawControl + yawStab + adverseYaw + yawDamp + stickyYawNudge,
-      z: rollControl + propTorque + wingAsymTorque + dihedral + stallWingDrop + rollDamp,
+      z: rollControl + propTorque + wingAsymTorque + dihedral + stallWingDrop + rollDamp + glocRollDrift,
     };
 
     ac.omega.x = clamp(ac.omega.x + angAccel.x * dt, -3.5, 3.5);

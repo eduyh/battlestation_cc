@@ -20,10 +20,17 @@ export class TankHud {
 
   resize(w = null, h = null) {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.width = Math.max(1, Math.floor(w || window.innerWidth));
-    this.height = Math.max(1, Math.floor(h || window.innerHeight));
-    this.canvas.width = Math.floor(this.width * dpr);
-    this.canvas.height = Math.floor(this.height * dpr);
+    const nw = Math.max(1, Math.floor(w || window.innerWidth));
+    const nh = Math.max(1, Math.floor(h || window.innerHeight));
+    const targetW = Math.floor(nw * dpr);
+    const targetH = Math.floor(nh * dpr);
+    if (this.width === nw && this.height === nh && this.canvas.width === targetW && this.canvas.height === targetH) {
+      return;
+    }
+    this.width = nw;
+    this.height = nh;
+    this.canvas.width = targetW;
+    this.canvas.height = targetH;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
@@ -51,12 +58,26 @@ export class TankHud {
     toast,
     injuryFlash,
     finishOverlay,
+    viewport = null,
+    clearCanvas = true,
+    paneTag = null,
+    showTeamStatus = true,
   }) {
     const ctx = this.ctx;
-    const w = this.width;
-    const h = this.height;
-    ctx.clearRect(0, 0, w, h);
+    if (clearCanvas) {
+      ctx.clearRect(0, 0, this.width, this.height);
+    }
     if (!snapshot || !self) return;
+
+    const w = viewport ? viewport.w : this.width;
+    const h = viewport ? viewport.h : this.height;
+    if (viewport) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(viewport.x, viewport.y, viewport.w, viewport.h);
+      ctx.clip();
+      ctx.translate(viewport.x, viewport.y);
+    }
 
     const rules = snapshot.rules || {};
     const spec = getTankSpec(self.tankType);
@@ -98,7 +119,41 @@ export class TankHud {
 
     // 4. Score bar (top center) & Team Status panel (top left)
     this._drawScoreBar(ctx, w, snapshot, self, compact);
-    this._drawTeamStatusPanel(ctx, w, h, snapshot, self, compact, Boolean(isTouch), topLeftOffsetY);
+    if (showTeamStatus) {
+      this._drawTeamStatusPanel(ctx, w, h, snapshot, self, compact, Boolean(isTouch), topLeftOffsetY);
+    }
+    if (paneTag) {
+      ctx.save();
+      ctx.font = '800 11px monospace';
+      const padX = 8;
+      const tw = ctx.measureText(paneTag.text).width + padX * 2;
+      const tagX = 10;
+      const tagY = showTeamStatus ? Math.max(10, topLeftOffsetY) : 10;
+      if (!showTeamStatus) {
+        ctx.fillStyle = 'rgba(9, 15, 22, 0.80)';
+        ctx.fillRect(tagX, tagY, tw, 20);
+        ctx.strokeStyle = paneTag.color || 'rgba(130, 190, 240, 0.45)';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(tagX, tagY, tw, 20);
+        ctx.fillStyle = paneTag.color || '#eaf3fc';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(paneTag.text, tagX + padX, tagY + 10.5);
+      } else {
+        const bx = Math.max(10, Math.floor((w - tw) * 0.5));
+        const by = 46;
+        ctx.fillStyle = 'rgba(9, 15, 22, 0.78)';
+        ctx.fillRect(bx, by, tw, 18);
+        ctx.strokeStyle = paneTag.color || 'rgba(130, 190, 240, 0.45)';
+        ctx.lineWidth = 1.1;
+        ctx.strokeRect(bx, by, tw, 18);
+        ctx.fillStyle = paneTag.color || '#eaf3fc';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(paneTag.text, bx + padX, by + 9.5);
+      }
+      ctx.restore();
+    }
 
     // 5. Large WING-style Tank Silhouette & Telemetry Console (bottom-left on desktop, compact top-left on touch)
     if (isTouch) {
@@ -161,6 +216,39 @@ export class TankHud {
       ctx.fillRect(0, 0, w, h);
       ctx.restore();
     }
+    if (viewport) {
+      ctx.restore();
+    }
+  }
+
+  drawSplitBorders(viewports) {
+    if (!Array.isArray(viewports) || viewports.length <= 1) return;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(16, 24, 34, 0.96)';
+    ctx.lineWidth = 3;
+    for (const vp of viewports) {
+      ctx.strokeRect(vp.x + 0.5, vp.y + 0.5, vp.w - 1, vp.h - 1);
+    }
+    ctx.strokeStyle = 'rgba(130, 190, 240, 0.40)';
+    ctx.lineWidth = 1;
+    if (viewports.length === 2) {
+      const y = viewports[1].y;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(this.width, y);
+      ctx.stroke();
+    } else if (viewports.length >= 3) {
+      const midX = viewports[1].x;
+      const midY = viewports[2].y;
+      ctx.beginPath();
+      ctx.moveTo(midX, 0);
+      ctx.lineTo(midX, this.height);
+      ctx.moveTo(0, midY);
+      ctx.lineTo(this.width, midY);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   _drawGunnerScope(ctx, w, h, spec, scopeMag, aimScreen = null, yawLag = 0, penPreview = null, showPenMarker = false) {
@@ -198,13 +286,9 @@ export class TankHud {
     ctx.fillStyle = farGrad;
     ctx.fillRect(0, 0, w, h);
 
-    // Anchor etched reticle at live gun-barrel bore if inside lens, else fall back to center
-    const aimInside = Boolean(
-      aimScreen && aimScreen.inFront &&
-      Math.hypot(aimScreen.x - cx, aimScreen.y - cy) <= r * 0.86
-    );
-    const sx = aimInside ? aimScreen.x : cx;
-    const sy = aimInside ? aimScreen.y : cy;
+    // Gunner optics camera is rigidly locked to the barrel, so the etched reticle sits at exact center
+    const sx = cx;
+    const sy = cy;
 
     // Subtle penetration tint ONLY on the central aiming apex (no arcade green circle!)
     let apexColor = null;
@@ -403,16 +487,6 @@ export class TankHud {
       }
     }
 
-    // Minimal slew cue if heavy turret is still catching up from outside the lens
-    if (!aimInside && Math.abs(yawLag) > 0.04) {
-      const turnLeft = yawLag > 0;
-      const lbl = turnLeft ? '◀ 砲塔旋回中' : '砲塔旋回中 ▶';
-      ctx.font = '800 12px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = 'rgba(255, 210, 77, 0.92)';
-      ctx.fillText(lbl, cx, cy + r * 0.66);
-    }
     ctx.restore();
     ctx.restore();
   }
@@ -486,11 +560,11 @@ export class TankHud {
   }
 
   _drawClosedCupolaFrame(ctx, w, h, compact) {
-    // Narrow armored cupola periscope opening with soft optical edge blur
+    // Narrow armored cupola periscope opening lowered so the reticle sits comfortably in view
     const left = Math.floor(w * (compact ? 0.09 : 0.11));
     const right = w - left;
-    const top = Math.floor(h * (compact ? 0.18 : 0.19));
-    const bottom = Math.min(h - (compact ? 170 : 212), Math.floor(h * 0.68));
+    const top = Math.floor(h * (compact ? 0.34 : 0.35));
+    const bottom = Math.floor(h * (compact ? 0.74 : 0.75));
     const slitW = right - left;
     const slitH = bottom - top;
 
@@ -512,7 +586,7 @@ export class TankHud {
     ctx.fillStyle = 'rgba(130, 195, 145, 0.045)';
     ctx.fillRect(left, top, slitW, slitH);
 
-    const blurY = Math.round(slitH * 0.24);
+    const blurY = Math.round(slitH * 0.16);
     const blurX = Math.round(slitW * 0.14);
     const addStops = (g) => {
       g.addColorStop(0.0, 'rgba(3, 5, 7, 0.97)');

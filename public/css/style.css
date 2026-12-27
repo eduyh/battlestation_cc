@@ -398,6 +398,7 @@ body.game-body {
   inset: 0;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
   overscroll-behavior: none;
   touch-action: none;
@@ -411,6 +412,7 @@ body.game-body {
   left: 0;
   top: 0;
   width: 100%;
+  height: 100%;
   height: 100dvh;
   overflow: hidden;
   touch-action: none;
@@ -1035,6 +1037,33 @@ body.game-body {
   cursor: pointer;
 }
 
+.config-group {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #1e2c3a;
+}
+
+.config-group:first-of-type {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: none;
+}
+
+.config-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.config-group-title {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #cde3f8;
+  letter-spacing: 0.03em;
+}
+
 .config-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1504,6 +1533,52 @@ body.game-body {
   border: 1px solid #1e2c3a;
   border-radius: 8px;
   margin-bottom: 14px;
+}
+
+.quick-accordion-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+}
+
+.quick-accordion-summary::-webkit-details-marker {
+  display: none;
+}
+
+.quick-accordion-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.quick-accordion-chevron {
+  display: inline-block;
+  font-size: 0.72rem;
+  color: var(--accent);
+  transition: transform 0.16s ease;
+}
+
+.quick-accordion[open] .quick-accordion-chevron {
+  transform: rotate(90deg);
+}
+
+.quick-accordion-hint::after {
+  content: 'クリックして展開';
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+
+.quick-accordion[open] .quick-accordion-hint::after {
+  content: '折りたたむ';
+}
+
+.quick-accordion-body {
+  margin-top: 12px;
 }
 
 .quick-launch-bar {
@@ -2128,6 +2203,23 @@ body.game-body {
   pointer-events: none;
 }
 
+.tank-stick-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  pointer-events: none;
+}
+
+.tank-tbtn.follow-chip {
+  pointer-events: auto;
+  min-width: 68px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+}
+
 .tank-stick-zone {
   position: relative;
   width: 130px;
@@ -2214,7 +2306,7 @@ body.game-body {
 .tank-drive-rail {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 7px;
   pointer-events: auto;
 }
 
@@ -2267,15 +2359,15 @@ body.game-body {
 }
 
 .tank-tbtn.rail {
-  width: 44px;
-  height: 30px;
-  font-size: 0.62rem;
-  padding: 0 2px;
+  width: 52px;
+  height: 38px;
+  font-size: 0.78rem;
+  padding: 0 4px;
 }
 
 .tank-tbtn.rail.gear-n {
   font-family: monospace;
-  font-size: 0.72rem;
+  font-size: 0.86rem;
 }
 
 .tank-tbtn.util {
@@ -2376,6 +2468,18 @@ body.game-body {
   .tank-left-controls {
     gap: 7px;
   }
+  .tank-stick-col {
+    gap: 5px;
+  }
+  .tank-tbtn.follow-chip {
+    min-width: 62px;
+    height: 25px;
+    padding: 0 7px;
+    font-size: 0.60rem;
+  }
+  .tank-drive-rail {
+    gap: 5px;
+  }
   .tank-stick-zone {
     width: 112px;
     height: 112px;
@@ -2387,9 +2491,12 @@ body.game-body {
     margin-top: -22px;
   }
   .tank-tbtn.rail {
-    width: 40px;
-    height: 26px;
-    font-size: 0.58rem;
+    width: 46px;
+    height: 34px;
+    font-size: 0.72rem;
+  }
+  .tank-tbtn.rail.gear-n {
+    font-size: 0.78rem;
   }
   .tank-util-grid {
     grid-template-columns: repeat(2, 60px);

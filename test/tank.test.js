@@ -91,6 +91,17 @@ test('TANK defines all 16 WW2 tanks ordered by nation (USA/GER/USSR/UK/JPN) and 
 
   // Coax MG is disabled in tank combat (retained in code for future infantry reuse)
   const w = new TankWorld({ presetKey: 'casual' });
+  assert.deepEqual(
+    w.tanks.map((t) => [t.tankType, t.controller]),
+    [
+      ['sherman', 'human'],
+      ['tiger1', 'ai'],
+      ['m4a1', 'ai'],
+      ['panther', 'ai'],
+      ['m4a1', 'ai'],
+      ['stug3g', 'ai'],
+    ]
+  );
   w.step({ 1: { fireMg: true } });
   assert.equal(w.projectiles.filter((p) => p.kind === 'mg').length, 0);
 });
@@ -298,7 +309,11 @@ test('config.js persists activeTitle (wing/tank) and TANK rules cleanly', () => 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bs-tank-cfg-'));
   const cfgPath = path.join(tmpDir, 'config.json');
   try {
-    assert.equal(loadConfig(cfgPath).activeTitle, 'wing');
+    const def = loadConfig(cfgPath);
+    assert.equal(def.activeTitle, 'wing');
+    assert.equal(def.tankAllowExternalView, true);
+    assert.equal(def.tankEnableModuleDamage, false);
+    assert.equal(def.tankEnableCommanderInjury, false);
     const saved = saveConfig({
       activeTitle: 'tank',
       tankGameMode: 'deathmatch',
@@ -1187,4 +1202,549 @@ test('TANK AI does not freeze against orbiting, close no-LOS, reversed-turret, o
   }
   assert.equal(a4.ammoType, 'he', 'expected AI to switch from depleted AP to HE');
   assert.ok(shots4 >= 1, `expected AI to fire HE after switching from depleted AP, got ${shots4}`);
+});
+
+test('TANK AI auto-view switches between external, commander binoculars, and gunner scope with commander look', () => {
+  const world = new TankWorld({
+    rules: { gameMode: 'team_battle', mapId: 'open_plains', allowExternalView: true },
+    customSlots: [
+      { id: 1, name: 'AI-1', team: 'blue', controller: 'ai', tankType: 'sherman', aiSkill: 'normal' },
+      { id: 2, name: 'ENEMY', team: 'red', controller: 'human', tankType: 'tiger1' },
+    ],
+  });
+  const ai = world.tanks[0];
+  const enemy = world.tanks[1];
+  const dt = 1 / 60;
+
+  // 1. Out-of-LOS / far away cruising -> external view with scanning gaze
+  ai.pos.x = 0; ai.pos.z = 150; ai.pos.y = getTankTerrainHeight(0, 150, world.map);
+  ai.hullYaw = 0; ai.turretYaw = 0; ai.hatchOpen = true;
+  enemy.pos.x = 500; enemy.pos.z = -500; enemy.pos.y = getTankTerrainHeight(500, -500, world.map);
+  ai.aiState.viewHoldTimer = 0;
+  const cruiseInp = computeTankAiInput(ai, world);
+  world.step({ [ai.id]: cruiseInp }, dt);
+  const snap1 = world.consumeSnapshot().tanks[0];
+  assert.equal(snap1.aiViewMode, 'external');
+  assert.equal(typeof snap1.aiLookYaw, 'number');
+
+  // 2. Long-range LOS spotting (310m clear sightline) with hatch open & reloading -> commander binoculars looking at enemy
+  enemy.pos.x = 0; enemy.pos.z = -160; enemy.pos.y = getTankTerrainHeight(0, -160, world.map);
+  ai.reloadTimer = 4.0;
+  ai.aiState.viewHoldTimer = 0;
+  const spotInp = computeTankAiInput(ai, world);
+  world.step({ [ai.id]: spotInp }, dt);
+  const snap2 = world.consumeSnapshot().tanks[0];
+  assert.equal(snap2.aiViewMode, 'commander');
+  assert.equal(snap2.aiViewZoom, true);
+
+  // 3. Ready to fire with clear LOS -> switches immediately to gunner optics
+  ai.reloadTimer = 0.2;
+  const fireInp = computeTankAiInput(ai, world);
+  world.step({ [ai.id]: fireInp }, dt);
+  const snap3 = world.consumeSnapshot().tanks[0];
+  assert.equal(snap3.aiViewMode, 'gunner');
+  assert.equal(snap3.aiViewZoom, true);
+});
+
+test('TANK TankLocalTransport routes independent inputs to multiple human slots and tank.html exposes 2/4 split buttons', async () => {
+  const { TankLocalTransport } = await import('../docs/js/tank/tankLocalTransport.js');
+  const html = fs.readFileSync(path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'public', 'tank.html'), 'utf8');
+  assert.ok(html.includes('id="t-btn-split2"'));
+  assert.ok(html.includes('id="t-btn-split4"'));
+  assert.ok(html.includes("split', '1,2'"));
+  assert.ok(html.includes("split', '1,2,3,4'"));
+
+  const origNow = performance.now;
+  let fakeMs = 1000;
+  performance.now = () => fakeMs;
+  try {
+    const tr = new TankLocalTransport({
+      presetKey: 'casual',
+      customSlots: [
+        { tankType: 'sherman', controller: 'human' },
+        { tankType: 'tiger1', controller: 'human' },
+      ],
+    });
+    tr.setPlayerInput({ throttle: 1, steer: 0, toggleAmmo: true }, 1);
+    tr.setPlayerInput({ throttle: -1, steer: 0.5 }, 2);
+    fakeMs += 40;
+    tr._tick();
+    const t1 = tr.world.getTank(1);
+    const t2 = tr.world.getTank(2);
+    assert.ok(t1.speed > 0, `expected P1 to accelerate forward, got ${t1.speed}`);
+    assert.equal(t1.ammoType, 'he', 'expected P1 edge flag toggleAmmo to switch P1 ammo');
+    assert.ok(t2.speed < 0, `expected P2 to reverse independently, got ${t2.speed}`);
+    assert.equal(t2.ammoType, 'ap', 'expected P2 ammo to remain unaffected by P1 toggleAmmo');
+  } finally {
+    performance.now = origNow;
+  }
+});
+
+test('Portal links reset WING and TANK quick-launch defaults on entry and strip the reset query flag', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const indexHtml = fs.readFileSync(path.join(rootDir, 'public', 'index.html'), 'utf8');
+  const wingHtml = fs.readFileSync(path.join(rootDir, 'public', 'wing.html'), 'utf8');
+  const tankHtml = fs.readFileSync(path.join(rootDir, 'public', 'tank.html'), 'utf8');
+
+  assert.ok(indexHtml.includes('href="./wing.html?reset=1"'), 'portal should launch WING with ?reset=1');
+  assert.ok(indexHtml.includes('href="./tank.html?reset=1"'), 'portal should launch TANK with ?reset=1');
+
+  assert.ok(
+    wingHtml.includes("if (urlParams.get('reset') === '1')") &&
+      wingHtml.includes('localStorage.removeItem(WING_QUICK_STORE_KEY)') &&
+      wingHtml.includes("cleanUrl.searchParams.delete('reset')") &&
+      wingHtml.includes('history.replaceState('),
+    'wing.html should clear WING_QUICK_STORE_KEY and strip reset flag on ?reset=1'
+  );
+  assert.ok(
+    tankHtml.includes("if (urlParams.get('reset') === '1')") &&
+      tankHtml.includes('localStorage.removeItem(TANK_QUICK_STORE_KEY)') &&
+      tankHtml.includes("cleanUrl.searchParams.delete('reset')") &&
+      tankHtml.includes('history.replaceState('),
+    'tank.html should clear TANK_QUICK_STORE_KEY and strip reset flag on ?reset=1'
+  );
+});
+
+test('viewportSync settles initial layout, debounces ResizeObserver bursts, flips immediately on orientation change, and wires WING & TANK', async () => {
+  const { attachViewportSync } = await import('../public/js/viewportSync.js');
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const mainJs = fs.readFileSync(path.join(rootDir, 'public', 'js', 'main.js'), 'utf8');
+  const tankMainJs = fs.readFileSync(path.join(rootDir, 'public', 'js', 'tank', 'tankMain.js'), 'utf8');
+  assert.ok(mainJs.includes('attachViewportSync('), 'WING main.js should use attachViewportSync');
+  assert.ok(!mainJs.includes('gameContainer.style.transform'), 'WING main.js should not lock inline transform on #game-container');
+  assert.ok(!mainJs.includes('gameContainer.style.width'), 'WING main.js should not lock inline width on #game-container');
+  assert.ok(tankMainJs.includes('attachViewportSync('), 'TANK tankMain.js should use attachViewportSync');
+
+  const makeEmitter = () => {
+    const map = new Map();
+    return {
+      addEventListener(type, fn) {
+        if (!map.has(type)) map.set(type, new Set());
+        map.get(type).add(fn);
+      },
+      removeEventListener(type, fn) {
+        map.get(type)?.delete(fn);
+      },
+      emit(type) {
+        for (const fn of map.get(type) || []) fn();
+      },
+    };
+  };
+
+  let curW = 393;
+  let curH = 852;
+  const container = {
+    getBoundingClientRect: () => ({ width: curW, height: curH }),
+    clientWidth: curW,
+    clientHeight: curH,
+  };
+  const vv = { ...makeEmitter(), width: curW, height: curH };
+  let scrollCalls = 0;
+  let rafQueue = [];
+  const win = {
+    ...makeEmitter(),
+    visualViewport: vv,
+    innerWidth: curW,
+    innerHeight: curH,
+    devicePixelRatio: 3,
+    scrollX: 0,
+    scrollY: 12,
+    scrollTo: () => { scrollCalls++; win.scrollX = 0; win.scrollY = 0; },
+    requestAnimationFrame: (cb) => { rafQueue.push(cb); return rafQueue.length; },
+    cancelAnimationFrame: () => { rafQueue = []; },
+  };
+  let roCb = null;
+  let roDisconnected = false;
+  class MockRO {
+    constructor(cb) { roCb = cb; }
+    observe() {}
+    disconnect() { roDisconnected = true; }
+  }
+
+  const calls = [];
+  const handle = attachViewportSync({
+    container,
+    onResize: (w, h, dpr) => calls.push([w, h, dpr]),
+    debounceMs: 40,
+    settleDelays: [25, 60],
+    win,
+    ResizeObserverCtor: MockRO,
+  });
+
+  // Initial sync pinned scroll and captured stale portrait dimensions
+  assert.deepEqual(calls, [[393, 852, 2]]);
+  assert.equal(scrollCalls, 1);
+
+  // Unchanged rAF settle pass is a no-op
+  const pendingRaf = rafQueue.splice(0);
+  for (const cb of pendingRaf) cb();
+  assert.equal(calls.length, 1);
+
+  // Delayed settle pass catches async transition to landscape (874x393)
+  curW = 874; curH = 393; container.clientWidth = curW; container.clientHeight = curH;
+  await new Promise((r) => setTimeout(r, 80));
+  assert.deepEqual(calls, [[393, 852, 2], [874, 393, 2]]);
+
+  // Rapid consecutive ResizeObserver / visualViewport bursts debounce to one resize
+  curW = 874; curH = 360;
+  roCb();
+  await new Promise((r) => setTimeout(r, 15));
+  curW = 874; curH = 350;
+  vv.emit('resize');
+  await new Promise((r) => setTimeout(r, 15));
+  curW = 874; curH = 340;
+  roCb();
+  assert.equal(calls.length, 2, 'burst resize events should still be debounced');
+  await new Promise((r) => setTimeout(r, 65));
+  assert.deepEqual(calls[2], [874, 340, 2]);
+  assert.equal(calls.length, 3, 'burst should coalesce into a single onResize');
+
+  // Orientation flip (landscape -> portrait) resizes immediately without debounce delay
+  curW = 393; curH = 852;
+  roCb();
+  assert.deepEqual(calls[3], [393, 852, 2]);
+
+  handle.dispose();
+  assert.equal(roDisconnected, true);
+});
+
+test('Server mode endMatch / tankEndMatch cleanly ends matches with host_ended and exposes UI buttons', async () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const wingHtml = fs.readFileSync(path.join(rootDir, 'public', 'wing.html'), 'utf8');
+  const tankHtml = fs.readFileSync(path.join(rootDir, 'public', 'tank.html'), 'utf8');
+  const gameHtml = fs.readFileSync(path.join(rootDir, 'public', 'game.html'), 'utf8');
+  const tankGameHtml = fs.readFileSync(path.join(rootDir, 'public', 'tank-game.html'), 'utf8');
+  assert.ok(wingHtml.includes('id="btn-server-end"'), 'wing.html should expose btn-server-end');
+  assert.ok(tankHtml.includes('id="btn-server-end"'), 'tank.html should expose btn-server-end');
+  assert.ok(gameHtml.includes('id="spec-end-match"'), 'game.html should expose spec-end-match');
+  assert.ok(tankGameHtml.includes('id="tab-tank-end"'), 'tank-game.html should expose tab-tank-end');
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bs-end-match-'));
+  const gs = await createGameServer({
+    port: 0,
+    enableSdl: false,
+    enableDiscovery: false,
+    configPath: path.join(tmpDir, 'config.json'),
+    lanAdvertise: false,
+  });
+  const ws = new WebSocket(`ws://127.0.0.1:${gs.port}`);
+  try {
+    const msgs = [];
+    ws.on('message', (d) => msgs.push(JSON.parse(d.toString())));
+    await new Promise((resolve, reject) => {
+      ws.once('open', resolve);
+      ws.once('error', reject);
+    });
+    const waitFor = async (pred, label) => {
+      const deadline = Date.now() + 2500;
+      while (Date.now() < deadline) {
+        const hit = msgs.find(pred);
+        if (hit) return hit;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      throw new Error(`timeout waiting for ${label}`);
+    };
+
+    // WING endMatch -> host_ended -> launchMatch resets
+    ws.send(JSON.stringify({ type: 'endMatch' }));
+    const wingEnd = await waitFor((m) => m.type === 'matchEnded', 'matchEnded');
+    assert.equal(wingEnd.endReason, 'host_ended');
+    assert.equal(gs.world.matchEnded, true);
+    assert.equal(gs.world.matchResult?.endReason, 'host_ended');
+
+    ws.send(JSON.stringify({ type: 'launchMatch' }));
+    await waitFor((m) => m.type === 'matchStarted', 'matchStarted');
+    assert.equal(gs.world.matchEnded, false);
+    assert.equal(gs.world.matchResult, null);
+
+    // TANK tankEndMatch -> host_ended + tankLobbyState.matchEnded=true -> tankLaunchMatch resets
+    msgs.length = 0;
+    ws.send(JSON.stringify({ type: 'tankEndMatch' }));
+    const tankEnd = await waitFor((m) => m.type === 'tankMatchEnded', 'tankMatchEnded');
+    assert.equal(tankEnd.endReason, 'host_ended');
+    const tankLobbyEnded = await waitFor((m) => m.type === 'tankLobbyState' && m.matchEnded === true, 'tankLobbyState ended');
+    assert.equal(tankLobbyEnded.matchEnded, true);
+
+    msgs.length = 0;
+    ws.send(JSON.stringify({ type: 'tankLaunchMatch', spectatorMode: 'single' }));
+    await waitFor((m) => m.type === 'tankMatchStarted', 'tankMatchStarted');
+    const tankLobbyRestarted = await waitFor((m) => m.type === 'tankLobbyState' && m.matchEnded === false, 'tankLobbyState restarted');
+    assert.equal(tankLobbyRestarted.matchEnded, false);
+  } finally {
+    ws.close();
+    await gs.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Gunner view locks optics to barrel, caps follow-drive steer to avoid turret drag, and lowers closed cupola slit', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const rendererJs = fs.readFileSync(path.join(rootDir, 'public', 'js', 'tank', 'tankRenderer.js'), 'utf8');
+  const hudJs = fs.readFileSync(path.join(rootDir, 'public', 'js', 'tank', 'tankHud.js'), 'utf8');
+
+  // 1. maxSteer clamp works in Follow Drive forward, auto-reverse, and Cruise Gear
+  const fwdCap = computeTankDriveInput({ rawX: 0, rawY: 1, followDrive: true, camYaw: 0, hullYaw: -Math.PI / 3, maxSteer: 0.33 });
+  assert.ok(Math.abs(fwdCap.steer) <= 0.331 && Math.abs(fwdCap.steer) > 0.30, `expected forward follow steer clamped to ~0.33, got ${fwdCap.steer}`);
+  const revCap = computeTankDriveInput({ rawX: 0, rawY: 1, followDrive: true, camYaw: 0, hullYaw: (155 * Math.PI) / 180, maxSteer: 0.33 });
+  assert.ok(revCap.throttle < 0 && Math.abs(revCap.steer) <= 0.331, `expected auto-reverse steer clamped to <=0.33, got ${revCap.steer}`);
+  const gearCap = computeTankDriveInput({ rawX: 1, rawY: 0, followDrive: true, gearNotch: 2, maxSteer: 0.33 });
+  assert.ok(Math.abs(gearCap.steer - 0.33) < 0.001, `expected cruise gear steer clamped to 0.33, got ${gearCap.steer}`);
+
+  // 2. Tiger I driving forward in Follow Drive with hull 60 deg off-axis keeps turret locked on aimYaw = 0
+  const world = new TankWorld({
+    presetKey: 'standard',
+    rules: { mapId: 'open_plains', gameMode: 'deathmatch' },
+    customSlots: [{ tankType: 'tiger1', controller: 'human' }],
+  });
+  const t = world.getTank(1);
+  const spec = getTankSpec('tiger1');
+  t.hullYaw = -Math.PI / 3;
+  t.turretYaw = 0;
+  t.gunPitch = 0;
+  const maxSteer = Math.min(1, (spec.turretTurnRate * 0.90) / spec.hullTurnRate);
+  for (let i = 0; i < 120; i++) {
+    const drive = computeTankDriveInput({
+      rawX: 0,
+      rawY: 1,
+      followDrive: true,
+      camYaw: t.turretYaw,
+      hullYaw: t.hullYaw,
+      speed: t.speed,
+      gearNotch: t.gearNotch || 0,
+      maxSteer,
+    });
+    world.step({ 1: { throttle: drive.throttle, steer: drive.steer, aimYaw: 0, aimPitch: 0 } }, 1 / 60);
+    assert.ok(Math.abs(t.turretYaw) < 0.001, `tick ${i}: expected zero turret drag, got turretYaw=${t.turretYaw}`);
+  }
+  assert.ok(Math.abs(t.hullYaw) < Math.abs(-Math.PI / 3) * 0.75, `expected hull to rotate toward aim direction, got hullYaw=${t.hullYaw}`);
+
+  // 3. Renderer locks gunner camera to actual barrel dir; HUD removes turret-turn cue in gunner scope & lowers cupola slit
+  assert.ok(rendererJs.includes("} else if (viewMode === 'gunner') {"), 'renderer should handle gunner camera explicitly');
+  assert.ok(rendererJs.includes('camSt.look.set(camSt.eye.x + dir.x * 200, camSt.eye.y + dir.y * 200, camSt.eye.z + dir.z * 200);'), 'gunner look must lock rigidly to barrel dir');
+  const scopeSection = hudJs.slice(hudJs.indexOf('\n  _drawGunnerScope('), hudJs.indexOf('\n  _drawBinoculars('));
+  assert.ok(scopeSection.length > 0 && !scopeSection.includes('砲塔旋回中'), 'gunner scope should not show 砲塔旋回中');
+  const cupolaSection = hudJs.slice(hudJs.indexOf('\n  _drawClosedCupolaFrame('), hudJs.indexOf('\n  _drawCapMarkers('));
+  assert.ok(cupolaSection.includes('compact ? 0.34 : 0.35') && cupolaSection.includes('compact ? 0.74 : 0.75'), 'closed cupola slit should be lowered around reticle');
+});
+
+test('Gunner tank-drive couples turret rigidly to hull without snap-back and mobile follow button sits above stick with larger gear buttons', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const tankGameHtml = fs.readFileSync(path.join(rootDir, 'public', 'tank-game.html'), 'utf8');
+  const styleCss = fs.readFileSync(path.join(rootDir, 'public', 'css', 'style.css'), 'utf8');
+  const tankMainJs = fs.readFileSync(path.join(rootDir, 'public', 'js', 'tank', 'tankMain.js'), 'utf8');
+
+  // 1. Mobile UI: #tt-follow sits inside .tank-stick-col (outside .tank-drive-rail) and rail buttons are enlarged
+  const stickColSlice = tankGameHtml.slice(tankGameHtml.indexOf('class="tank-stick-col"'), tankGameHtml.indexOf('class="tank-drive-rail"'));
+  const driveRailSlice = tankGameHtml.slice(tankGameHtml.indexOf('class="tank-drive-rail"'), tankGameHtml.indexOf('class="tank-right-controls"'));
+  assert.ok(stickColSlice.includes('id="tt-follow"'), '#tt-follow should be placed above stick in .tank-stick-col');
+  assert.ok(!driveRailSlice.includes('id="tt-follow"'), '#tt-follow should no longer be inside .tank-drive-rail');
+  assert.ok(styleCss.includes('width: 52px;\n  height: 38px;'), 'gear rail buttons should be enlarged to 52x38px');
+  assert.ok(tankMainJs.includes('gunnerHullCoupled') && tankMainJs.includes('aimYaw: gunnerHullCoupled ? null :'), 'tankMain.js should pass null aimYaw during gunner hull-coupled turning');
+
+  // 2. Pivot turn with aimYaw: null & turretYawRate: 0 rotates hull and turret identically and never snaps back
+  const world = new TankWorld({
+    presetKey: 'standard',
+    rules: { mapId: 'open_plains', gameMode: 'deathmatch' },
+    customSlots: [{ tankType: 'tiger1', controller: 'human' }],
+  });
+  const t = world.getTank(1);
+  t.hullYaw = 0;
+  t.turretYaw = 0;
+  t.speed = 0;
+  for (let i = 0; i < 60; i++) {
+    world.step({ 1: { throttle: 0, steer: 1, aimYaw: null, turretYawRate: 0 } }, 1 / 60);
+  }
+  const turnedYaw = t.turretYaw;
+  assert.ok(Math.abs(turnedYaw) > 0.35, `expected significant pivot turn, got ${turnedYaw}`);
+  assert.ok(Math.abs(t.turretYaw - t.hullYaw) < 1e-6, 'turretYaw must stay locked to hullYaw during coupled pivot');
+  for (let i = 0; i < 60; i++) {
+    world.step({ 1: { throttle: 0, steer: 0, aimYaw: null, turretYawRate: 0 } }, 1 / 60);
+  }
+  assert.ok(Math.abs(t.turretYaw - turnedYaw) < 1e-6, `turretYaw should not snap back after pivot stop (was ${turnedYaw}, now ${t.turretYaw})`);
+
+  // 3. Simultaneous pivot + turretYawRate turns turret faster than hull alone
+  const prevHull = t.hullYaw;
+  const prevTurret = t.turretYaw;
+  for (let i = 0; i < 30; i++) {
+    world.step({ 1: { throttle: 0, steer: 1, aimYaw: null, turretYawRate: 1 } }, 1 / 60);
+  }
+  const hullDelta = Math.abs(t.hullYaw - prevHull);
+  const turretDelta = Math.abs(t.turretYaw - prevTurret);
+  assert.ok(turretDelta > hullDelta + 0.05, `expected turret (${turretDelta.toFixed(3)}) to turn faster than hull (${hullDelta.toFixed(3)})`);
+});
+
+test('Server mode blocks player rematch and lets host continue or return all players to lobby (WING & TANK)', async () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const wingHtml = fs.readFileSync(path.join(rootDir, 'public', 'wing.html'), 'utf8');
+  const tankHtml = fs.readFileSync(path.join(rootDir, 'public', 'tank.html'), 'utf8');
+  const gameHtml = fs.readFileSync(path.join(rootDir, 'public', 'game.html'), 'utf8');
+  const tankGameHtml = fs.readFileSync(path.join(rootDir, 'public', 'tank-game.html'), 'utf8');
+  assert.ok(wingHtml.includes('id="btn-server-return-lobby"'));
+  assert.ok(tankHtml.includes('id="btn-server-return-lobby"'));
+  assert.ok(gameHtml.includes('id="btn-return-lobby-all"') && gameHtml.includes('id="result-host-wait"'));
+  assert.ok(tankGameHtml.includes('id="btn-return-lobby-all"') && tankGameHtml.includes('id="result-host-wait"'));
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bs-host-rematch-'));
+  const gs = await createGameServer({
+    port: 0,
+    enableSdl: false,
+    enableDiscovery: false,
+    configPath: path.join(tmpDir, 'config.json'),
+    lanAdvertise: false,
+  });
+  const hostWs = new WebSocket(`ws://127.0.0.1:${gs.port}`);
+  const playerWs = new WebSocket(`ws://127.0.0.1:${gs.port}`);
+  const openSock = (s) => new Promise((resolve, reject) => { s.once('open', resolve); s.once('error', reject); });
+  try {
+    const hostMsgs = [];
+    const playerMsgs = [];
+    hostWs.on('message', (d) => hostMsgs.push(JSON.parse(d.toString())));
+    playerWs.on('message', (d) => playerMsgs.push(JSON.parse(d.toString())));
+    await Promise.all([openSock(hostWs), openSock(playerWs)]);
+
+    const waitFor = async (arr, pred, label) => {
+      const deadline = Date.now() + 2500;
+      while (Date.now() < deadline) {
+        const hit = arr.find(pred);
+        if (hit) return hit;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      throw new Error(`timeout waiting for ${label}`);
+    };
+
+    // WING: player cannot rematch; host can rematch and returnToLobby
+    playerWs.send(JSON.stringify({ type: 'hello', role: 'player', slotId: 1, name: 'WING-P1' }));
+    await waitFor(playerMsgs, (m) => m.type === 'welcome', 'wing welcome');
+
+    hostWs.send(JSON.stringify({ type: 'endMatch' }));
+    await waitFor(playerMsgs, (m) => m.type === 'matchEnded', 'wing matchEnded');
+    assert.equal(gs.world.matchEnded, true);
+
+    playerWs.send(JSON.stringify({ type: 'rematch' }));
+    await waitFor(playerMsgs, (m) => m.type === 'rematchDenied', 'wing rematchDenied');
+    assert.equal(gs.world.matchEnded, true, 'player rematch must be rejected by server');
+
+    hostMsgs.length = 0;
+    hostWs.send(JSON.stringify({ type: 'rematch' }));
+    await waitFor(hostMsgs, (m) => m.type === 'matchStarted', 'wing host rematch');
+    assert.equal(gs.world.matchEnded, false);
+
+    playerMsgs.length = 0;
+    hostWs.send(JSON.stringify({ type: 'returnToLobby' }));
+    await waitFor(playerMsgs, (m) => m.type === 'returnToLobby', 'wing returnToLobby');
+
+    // TANK: player cannot tankResetMatch; host can tankReturnToLobby
+    playerMsgs.length = 0;
+    playerWs.send(JSON.stringify({ type: 'tankHello', role: 'player', slotId: 1, name: 'TANK-P1' }));
+    await waitFor(playerMsgs, (m) => m.type === 'tankWelcome', 'tank welcome');
+
+    hostMsgs.length = 0;
+    hostWs.send(JSON.stringify({ type: 'tankEndMatch' }));
+    await waitFor(hostMsgs, (m) => m.type === 'tankMatchEnded', 'tankMatchEnded');
+    await waitFor(hostMsgs, (m) => m.type === 'tankLobbyState' && m.matchEnded === true, 'tank ended state');
+
+    playerMsgs.length = 0;
+    hostMsgs.length = 0;
+    playerWs.send(JSON.stringify({ type: 'tankResetMatch' }));
+    await waitFor(playerMsgs, (m) => m.type === 'tankRematchDenied', 'tankRematchDenied');
+    assert.equal(hostMsgs.some((m) => m.type === 'tankLobbyState' && m.matchEnded === false), false, 'player tankResetMatch must be rejected by server');
+
+    hostMsgs.length = 0;
+    playerMsgs.length = 0;
+    hostWs.send(JSON.stringify({ type: 'tankReturnToLobby' }));
+    await waitFor(playerMsgs, (m) => m.type === 'tankReturnToLobby', 'tankReturnToLobby');
+    const lobbyReset = await waitFor(hostMsgs, (m) => m.type === 'tankLobbyState' && m.matchEnded === false, 'tank lobby reset');
+    assert.equal(lobbyReset.matchEnded, false);
+  } finally {
+    hostWs.close();
+    playerWs.close();
+    await gs.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('Client mode Quick Launch is collapsible and collapsed by default in both WING and TANK', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const wingHtml = fs.readFileSync(path.join(rootDir, 'public', 'wing.html'), 'utf8');
+  const tankHtml = fs.readFileSync(path.join(rootDir, 'public', 'tank.html'), 'utf8');
+
+  assert.ok(wingHtml.includes('<details class="quick-accordion" id="wing-quick-accordion">'), 'wing.html Quick Launch should use collapsed <details>');
+  assert.ok(tankHtml.includes('<details class="quick-accordion" id="tank-quick-accordion">'), 'tank.html Quick Launch should use collapsed <details>');
+  assert.ok(!wingHtml.includes('id="wing-quick-accordion" open'), 'wing.html Quick Launch must be collapsed by default');
+  assert.ok(!tankHtml.includes('id="tank-quick-accordion" open'), 'tank.html Quick Launch must be collapsed by default');
+  assert.ok(wingHtml.includes('<details class="quick-accordion" id="wing-controls-accordion">'), 'wing.html Controls Guide should use collapsed <details>');
+  assert.ok(tankHtml.includes('<details class="quick-accordion" id="tank-controls-accordion">'), 'tank.html Controls Guide should use collapsed <details>');
+  assert.ok(!wingHtml.includes('id="wing-controls-accordion" open'), 'wing.html Controls Guide must be collapsed by default');
+  assert.ok(!tankHtml.includes('id="tank-controls-accordion" open'), 'tank.html Controls Guide must be collapsed by default');
+});
+
+test('Server config groups settings into Server -> Game -> Detail checkboxes in both WING and TANK', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const wingHtml = fs.readFileSync(path.join(rootDir, 'public', 'wing.html'), 'utf8');
+  const tankHtml = fs.readFileSync(path.join(rootDir, 'public', 'tank.html'), 'utf8');
+
+  for (const [name, html, gameId, detailId] of [
+    ['wing.html', wingHtml, 'id="cfg-game-mode"', 'id="cfg-allow-assist"'],
+    ['tank.html', tankHtml, 'id="cfg-game-mode"', 'id="cfg-pen-marker"'],
+  ]) {
+    const iSrvHead = html.indexOf('サーバに関する設定');
+    const iGameHead = html.indexOf('ゲームに関する設定');
+    const iDetHead = html.indexOf('詳細設定（全クライアント強制）');
+    assert.ok(iSrvHead > 0 && iGameHead > iSrvHead && iDetHead > iGameHead, `${name} headings must appear in Server -> Game -> Detail order`);
+
+    const iName = html.indexOf('id="cfg-server-name"');
+    const iPort = html.indexOf('id="cfg-port"');
+    const iPreset = html.indexOf('id="cfg-preset"');
+    const iGame = html.indexOf(gameId);
+    const iDetail = html.indexOf(detailId);
+    assert.ok(
+      iSrvHead < iName && iName < iPort && iPort < iPreset && iPreset < iGameHead && iGameHead < iGame && iGame < iDetHead && iDetHead < iDetail,
+      `${name} server config fields must follow Server -> Game -> Detail order`
+    );
+  }
+});
+
+test('TANK host spectator supports split2 and split4 layouts with config persistence, DPR cap, and 30fps cap', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bs-tank-spec-'));
+  const cfgPath = path.join(tmpDir, 'config.json');
+  try {
+    assert.equal(saveConfig({ tankSpectatorMode: 'split2' }, cfgPath).tankSpectatorMode, 'split2');
+    assert.equal(loadConfig(cfgPath).tankSpectatorMode, 'split2');
+    assert.equal(saveConfig({ tankSpectatorMode: 'split4' }, cfgPath).tankSpectatorMode, 'split4');
+    assert.equal(loadConfig(cfgPath).tankSpectatorMode, 'split4');
+    assert.equal(sanitizeConfig({ tankSpectatorMode: 'bogus' }, loadConfig(cfgPath)).tankSpectatorMode, 'split4');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const tankHtml = fs.readFileSync(path.join(rootDir, 'public', 'tank.html'), 'utf8');
+  const tankGameHtml = fs.readFileSync(path.join(rootDir, 'public', 'tank-game.html'), 'utf8');
+  const tankMainJs = fs.readFileSync(path.join(rootDir, 'public', 'js', 'tank', 'tankMain.js'), 'utf8');
+
+  assert.ok(tankHtml.includes('<option value="split2">2分割（上下・2両同時）</option>'));
+  assert.ok(tankHtml.includes('<option value="split4">4分割（2×2・4両同時）</option>'));
+  assert.ok(tankHtml.includes('./tank-game.html?online=1&spectate=split2'));
+  assert.ok(tankHtml.includes('./tank-game.html?online=1&spectate=split4'));
+  assert.ok(tankGameHtml.includes('id="tab-spec-layouts"') && tankGameHtml.includes('data-spec-layout="split2"') && tankGameHtml.includes('data-spec-layout="split4"'));
+  assert.ok(tankMainJs.includes('renderer.setMaxPixelRatio(1.25)'));
+  assert.ok(tankMainJs.includes('tankCount >= 10 || (isOnlineSpectator && panes.length >= 4)'));
+});
+
+test('TANK v1.0 polish enforces server allowExternalView, hides debug bar for server players, and updates 16-tank / 20-slot labels', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const tankHtml = fs.readFileSync(path.join(rootDir, 'public', 'tank.html'), 'utf8');
+  const indexHtml = fs.readFileSync(path.join(rootDir, 'public', 'index.html'), 'utf8');
+  const serverJs = fs.readFileSync(path.join(rootDir, 'server', 'index.js'), 'utf8');
+  const tankMainJs = fs.readFileSync(path.join(rootDir, 'public', 'js', 'tank', 'tankMain.js'), 'utf8');
+
+  assert.ok(tankHtml.includes('WW2 戦車戦 全16両'), 'tank.html subtitle should list 全16両');
+  assert.ok(tankHtml.includes('満員です（最大20枠）'), 'tank.html full message should list 最大20枠');
+  assert.ok(tankHtml.includes('<input type="checkbox" id="t-debug-bar">'), 't-debug-bar should default to unchecked');
+  assert.ok(serverJs.includes('満員です（最大20枠）'), 'server/index.js tankLobbyFull should list 最大20枠');
+  assert.ok(indexHtml.includes('全16両') && indexHtml.includes('LAN最大20枠'), 'portal should reflect TANK v1.0 specs');
+
+  assert.ok(tankMainJs.includes('const isExternalAllowed = () => Boolean(latestSnap?.rules ? latestSnap.rules.allowExternalView : rules.allowExternalView);'));
+  assert.ok(tankMainJs.includes('!isServerPlayer && params.get(\'debug\') === \'1\''));
+  assert.ok(tankMainJs.includes('if (!isAiControlled && !isExternalAllowed() && p.viewMode === \'external\')'));
 });

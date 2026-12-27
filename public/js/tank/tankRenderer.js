@@ -18,8 +18,11 @@ export class TankRenderer {
   constructor(canvas) {
     this.canvas = canvas;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.maxPixelRatio = 2;
+    this.currentPixelRatio = Math.min(window.devicePixelRatio || 1, this.maxPixelRatio);
+    this.renderer.setPixelRatio(this.currentPixelRatio);
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    this._sizedOnce = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
 
@@ -64,22 +67,34 @@ export class TankRenderer {
     this._camTankId = null;
     this._camViewMode = null;
     this._shake = 0;
+    this._paneCams = new Map();
 
     this._buildBattlefield('eastern_front');
   }
 
   setMaxPixelRatio(maxDpr) {
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+    this.maxPixelRatio = maxDpr;
+    this.currentPixelRatio = Math.min(window.devicePixelRatio || 1, maxDpr);
+    this.renderer.setPixelRatio(this.currentPixelRatio);
     this.renderer.setSize(this.width, this.height, false);
     this.maxParticles = maxDpr <= 1.0 ? 65 : 140;
   }
 
   resize(w, h) {
-    this.width = Math.max(1, w);
-    this.height = Math.max(1, h);
-    this.camera.aspect = this.width / this.height;
+    const nw = Math.max(1, Math.floor(w));
+    const nh = Math.max(1, Math.floor(h));
+    const desiredPR = Math.min(window.devicePixelRatio || 1, this.maxPixelRatio);
+    if (this._sizedOnce && nw === this.width && nh === this.height && Math.abs(this.currentPixelRatio - desiredPR) <= 0.01) {
+      return;
+    }
+    this.width = nw;
+    this.height = nh;
+    this.currentPixelRatio = desiredPR;
+    this.renderer.setPixelRatio(desiredPR);
+    this.camera.aspect = nw / nh;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(this.width, this.height, false);
+    this.renderer.setSize(nw, nh, false);
+    this._sizedOnce = true;
   }
 
   _buildBattlefield(mapId = 'eastern_front') {
@@ -1226,8 +1241,17 @@ export class TankRenderer {
     this.worldGroup.add(sky);
   }
 
-  triggerShake(amount = 0.35) {
+  triggerShake(amount = 0.35, paneIdx = null) {
+    if (paneIdx != null) {
+      const st = this._paneCams.get(paneIdx);
+      if (st) st.shake = Math.min(1.0, Math.max(st.shake, amount));
+      if (paneIdx === 0) this._shake = Math.min(1.0, Math.max(this._shake, amount));
+      return;
+    }
     this._shake = Math.min(1.0, Math.max(this._shake, amount));
+    for (const st of this._paneCams.values()) {
+      st.shake = Math.min(1.0, Math.max(st.shake, amount));
+    }
   }
 
   spawnFx(pos, color = 0xffc04d, count = 8, speed = 14, size = 0.65, life = 0.55, opts = {}) {
@@ -1888,203 +1912,274 @@ export class TankRenderer {
     });
   }
 
-  projectToScreen(worldPos) {
+  projectToScreen(worldPos, vpW = this.width, vpH = this.height) {
     const v = new THREE.Vector3(worldPos[0], worldPos[1], worldPos[2]).project(this.camera);
     if (v.z > 1) return null;
     return {
-      x: (v.x * 0.5 + 0.5) * this.width,
-      y: (-v.y * 0.5 + 0.5) * this.height,
+      x: (v.x * 0.5 + 0.5) * vpW,
+      y: (-v.y * 0.5 + 0.5) * vpH,
       inFront: v.z < 1 && v.z > -1,
     };
   }
 
-  render(snapshot, viewOpts, dt) {
+  _getPaneCamState(paneIdx) {
+    let st = this._paneCams.get(paneIdx);
+    if (!st) {
+      st = {
+        eye: new THREE.Vector3(),
+        look: new THREE.Vector3(),
+        tankId: null,
+        viewMode: null,
+        fov: 62,
+        shake: 0,
+      };
+      this._paneCams.set(paneIdx, st);
+    }
+    return st;
+  }
+
+  renderViewports(snapshot, panes, dt) {
     this._updateParticles(dt);
-    if (!snapshot?.tanks?.length) {
+    const list = Array.isArray(panes) ? panes : [];
+    if (!snapshot?.tanks?.length || list.length === 0) {
+      this.renderer.setScissorTest(false);
+      this.renderer.setViewport(0, 0, this.width, this.height);
       this.renderer.render(this.scene, this.camera);
-      return { self: null, aimScreen: null, targetScreen: null, yawLag: 0, projectedEnemies: [] };
+      return list.map(() => ({ self: null, aimScreen: null, targetScreen: null, yawLag: 0, projectedEnemies: [], projectedCaps: [], projectedById: new Map(), eye: [0, 0, 0] }));
     }
 
     if (snapshot.mapId && snapshot.mapId !== this.currentMapId) {
       this._buildBattlefield(snapshot.mapId);
     }
 
-    this._syncTanks(snapshot, dt, viewOpts.playerId);
+    this._syncTanks(snapshot, dt, list[0].viewOpts?.playerId ?? 1);
     this._syncBuildings(snapshot, dt);
     this._syncWorldProps(snapshot);
 
-    const self = snapshot.tanks.find((t) => t.id === viewOpts.playerId) || snapshot.tanks[0];
-    const selfEntry = this.tankMeshes.get(self.id);
-    const sz = selfEntry?.spec?.size || { h: 2.0, turretH: 0.9, barrelL: 3.4 };
-
-    // Determine effective camera & FOV
-    const viewMode = viewOpts.viewMode || 'external';
-    const zoomActive = Boolean(viewOpts.zoomActive);
-    const scopeMag = viewOpts.scopeMag || 2.5;
+    const useSplit = list.length > 1;
+    this.renderer.setScissorTest(useSplit);
     const matchEnded = Boolean(snapshot.match?.ended);
+    const results = [];
 
-    let targetFov = 62;
-    const eye = new THREE.Vector3();
-    const lookAt = new THREE.Vector3();
+    for (let idx = 0; idx < list.length; idx++) {
+      const pane = list[idx];
+      const vp = pane.vp || { x: 0, y: 0, w: this.width, h: this.height };
+      const vpW = Math.max(1, Math.floor(vp.w));
+      const vpH = Math.max(1, Math.floor(vp.h));
+      const glY = this.height - Math.floor(vp.y) - vpH;
+      const viewOpts = pane.viewOpts || {};
+      const camSt = this._getPaneCamState(idx);
 
-    const dir = getGunDir(self.turretYaw, self.gunPitch);
-    const camYaw = viewOpts.desiredAimYaw ?? self.turretYaw;
-    const camPitch = viewOpts.desiredAimPitch ?? self.gunPitch;
-    const camDir = getGunDir(camYaw, camPitch);
-    const turretBaseY = self.pos[1] + sz.h * 0.96;
+      const self = snapshot.tanks.find((t) => t.id === viewOpts.playerId) || snapshot.tanks[0];
+      const selfEntry = this.tankMeshes.get(self.id);
+      const sz = selfEntry?.spec?.size || { h: 2.0, turretH: 0.9, barrelL: 3.4 };
 
-    if (matchEnded) {
-      const ang = (viewOpts.cinematicOrbit || 0) * 0.45 + self.turretYaw + 0.6;
-      eye.set(self.pos[0] + Math.sin(ang) * 18, self.pos[1] + 9, self.pos[2] + Math.cos(ang) * 18);
-      lookAt.set(self.pos[0], turretBaseY + 1.0, self.pos[2]);
-      targetFov = 58;
-      if (selfEntry) selfEntry.root.visible = true;
-    } else if (viewMode === 'gunner') {
-      // Gunner view is always looking through the tank's optical sight (unzoomed wide view abolished)
-      const mag = Math.max(1.2, scopeMag || 2.5);
-      targetFov = Math.max(10, Math.min(40, 56 / mag));
-      eye.set(
-        self.pos[0] + camDir.x * 1.15,
-        turretBaseY + sz.turretH * 0.56 + camDir.y * 1.15,
-        self.pos[2] + camDir.z * 1.15
-      );
-      lookAt.set(eye.x + camDir.x * 200, eye.y + camDir.y * 200, eye.z + camDir.z * 200);
-      if (selfEntry) selfEntry.root.visible = false;
-    } else if (viewMode === 'commander') {
-      const open = Boolean(self.hatchOpen && !self.commanderInjured);
-      targetFov = open && zoomActive ? 20 : (open ? 64 : 52);
-      const lookYaw = viewOpts.commanderLookYaw ?? camYaw;
-      const lookPitch = viewOpts.commanderLookPitch ?? camPitch;
-      const cDir = getGunDir(lookYaw, lookPitch);
-      if (open && zoomActive) {
-        // Binoculars: hide self mesh completely to avoid narrow-FOV cupola/lid clipping
+      // Save self mesh visibility so hiding it for gunner/binoculars never affects other panes
+      const savedVis = selfEntry ? {
+        root: selfEntry.root.visible,
+        commander: selfEntry.commanderGroup ? selfEntry.commanderGroup.visible : true,
+        hatch: selfEntry.hatchLidPivot ? selfEntry.hatchLidPivot.visible : true,
+        cupola: selfEntry.cupolaGroup ? selfEntry.cupolaGroup.visible : true,
+      } : null;
+
+      const viewMode = viewOpts.viewMode || 'external';
+      const zoomActive = Boolean(viewOpts.zoomActive);
+      const scopeMag = viewOpts.scopeMag || 2.5;
+
+      let targetFov = 62;
+      const eye = new THREE.Vector3();
+      const lookAt = new THREE.Vector3();
+
+      const dir = getGunDir(self.turretYaw, self.gunPitch);
+      const camYaw = viewOpts.desiredAimYaw ?? self.turretYaw;
+      const camPitch = viewOpts.desiredAimPitch ?? self.gunPitch;
+      const camDir = getGunDir(camYaw, camPitch);
+      const turretBaseY = self.pos[1] + sz.h * 0.96;
+
+      if (matchEnded) {
+        const ang = (viewOpts.cinematicOrbit || 0) * 0.45 + self.turretYaw + 0.6;
+        eye.set(self.pos[0] + Math.sin(ang) * 18, self.pos[1] + 9, self.pos[2] + Math.cos(ang) * 18);
+        lookAt.set(self.pos[0], turretBaseY + 1.0, self.pos[2]);
+        targetFov = 58;
+        if (selfEntry) selfEntry.root.visible = true;
+      } else if (viewMode === 'gunner') {
+        const mag = Math.max(1.2, scopeMag || 2.5);
+        targetFov = Math.max(10, Math.min(40, 56 / mag));
         eye.set(
-          self.pos[0] + cDir.x * 0.4,
-          turretBaseY + sz.turretH + 1.05 + cDir.y * 0.4,
-          self.pos[2] + cDir.z * 0.4
+          self.pos[0] + dir.x * 1.15,
+          turretBaseY + sz.turretH * 0.56 + dir.y * 1.15,
+          self.pos[2] + dir.z * 1.15
         );
-        lookAt.set(eye.x + cDir.x * 180, eye.y + cDir.y * 180, eye.z + cDir.z * 180);
+        lookAt.set(eye.x + dir.x * 200, eye.y + dir.y * 200, eye.z + dir.z * 200);
         if (selfEntry) selfEntry.root.visible = false;
-      } else if (open) {
-        // Turned-out commander: keep hull/barrel visible below, hide figure & open hatch lid
-        eye.set(self.pos[0], turretBaseY + sz.turretH + 1.15, self.pos[2]);
-        lookAt.set(eye.x + cDir.x * 150, eye.y + cDir.y * 150, eye.z + cDir.z * 150);
-        if (selfEntry) {
-          selfEntry.root.visible = true;
-          selfEntry.commanderGroup.visible = false;
-          selfEntry.hatchLidPivot.visible = false;
+      } else if (viewMode === 'commander') {
+        const open = Boolean(self.hatchOpen && !self.commanderInjured);
+        targetFov = open && zoomActive ? 20 : (open ? 64 : 52);
+        const lookYaw = viewOpts.commanderLookYaw ?? camYaw;
+        const lookPitch = viewOpts.commanderLookPitch ?? camPitch;
+        const cDir = getGunDir(lookYaw, lookPitch);
+        if (open && zoomActive) {
+          eye.set(
+            self.pos[0] + cDir.x * 0.4,
+            turretBaseY + sz.turretH + 1.05 + cDir.y * 0.4,
+            self.pos[2] + cDir.z * 0.4
+          );
+          lookAt.set(eye.x + cDir.x * 180, eye.y + cDir.y * 180, eye.z + cDir.z * 180);
+          if (selfEntry) selfEntry.root.visible = false;
+        } else if (open) {
+          eye.set(self.pos[0], turretBaseY + sz.turretH + 1.15, self.pos[2]);
+          lookAt.set(eye.x + cDir.x * 150, eye.y + cDir.y * 150, eye.z + cDir.z * 150);
+          if (selfEntry) {
+            selfEntry.root.visible = true;
+            if (selfEntry.commanderGroup) selfEntry.commanderGroup.visible = false;
+            if (selfEntry.hatchLidPivot) selfEntry.hatchLidPivot.visible = false;
+          }
+        } else {
+          eye.set(self.pos[0], turretBaseY + sz.turretH + 0.55, self.pos[2]);
+          lookAt.set(eye.x + cDir.x * 150, eye.y + cDir.y * 150, eye.z + cDir.z * 150);
+          if (selfEntry) {
+            selfEntry.root.visible = true;
+            if (selfEntry.commanderGroup) selfEntry.commanderGroup.visible = false;
+            if (selfEntry.cupolaGroup) selfEntry.cupolaGroup.visible = false;
+          }
         }
       } else {
-        // Buttoned-up periscope: hide cupola so camera sees cleanly over turret edge
-        eye.set(self.pos[0], turretBaseY + sz.turretH + 0.55, self.pos[2]);
-        lookAt.set(eye.x + cDir.x * 150, eye.y + cDir.y * 150, eye.z + cDir.z * 150);
-        if (selfEntry) {
-          selfEntry.root.visible = true;
-          selfEntry.commanderGroup.visible = false;
-          selfEntry.cupolaGroup.visible = false;
-        }
+        const backX = Math.sin(camYaw);
+        const backZ = Math.cos(camYaw);
+        targetFov = zoomActive ? 42 : 62;
+        const dist = zoomActive ? 7.5 : 10.5;
+        const height = zoomActive ? 4.3 : 5.0;
+        const idealX = self.pos[0] + backX * dist;
+        const idealZ = self.pos[2] + backZ * dist;
+        const groundAtCam = getTankGroundOnlyHeight(idealX, idealZ, this.currentMapId);
+        eye.set(idealX, Math.max(groundAtCam + 1.8, self.pos[1] + height), idealZ);
+        lookAt.set(self.pos[0] + camDir.x * 65, turretBaseY + sz.turretH * 0.4 + camDir.y * 65, self.pos[2] + camDir.z * 65);
+        if (selfEntry) selfEntry.root.visible = true;
       }
-    } else {
-      // External chase camera leads freely with player's desired aim cursor
-      const backX = Math.sin(camYaw);
-      const backZ = Math.cos(camYaw);
-      targetFov = zoomActive ? 42 : 62;
-      const dist = zoomActive ? 7.5 : 10.5;
-      const height = zoomActive ? 4.3 : 5.0;
-      const idealX = self.pos[0] + backX * dist;
-      const idealZ = self.pos[2] + backZ * dist;
-      const groundAtCam = getTankGroundOnlyHeight(idealX, idealZ, this.currentMapId);
-      eye.set(idealX, Math.max(groundAtCam + 1.8, self.pos[1] + height), idealZ);
-      lookAt.set(self.pos[0] + camDir.x * 65, turretBaseY + sz.turretH * 0.4 + camDir.y * 65, self.pos[2] + camDir.z * 65);
-      if (selfEntry) selfEntry.root.visible = true;
-    }
 
-    const snapCam = this._camTankId !== self.id || this._camViewMode !== viewMode || matchEnded;
-    this._camTankId = self.id;
-    this._camViewMode = viewMode;
-    if (snapCam) {
-      this._camEye.copy(eye);
-      this._camLook.copy(lookAt);
-    } else {
-      const kPos = viewMode === 'gunner' ? 16 : 20;
-      const kPosY = viewMode === 'gunner' ? 10 : 14;
-      const kLook = viewMode === 'gunner' ? 28 : 26;
-      const aPos = 1 - Math.exp(-kPos * dt);
-      const aPosY = 1 - Math.exp(-kPosY * dt);
-      const aLook = 1 - Math.exp(-kLook * dt);
-      this._camEye.x += (eye.x - this._camEye.x) * aPos;
-      this._camEye.y += (eye.y - this._camEye.y) * aPosY;
-      this._camEye.z += (eye.z - this._camEye.z) * aPos;
-      this._camLook.lerp(lookAt, aLook);
-    }
-
-    // Damped camera shake on cannon fire / impacts / explosions
-    let sx = 0, sy = 0, szOff = 0;
-    if (this._shake > 0.001) {
-      this._shake = Math.max(0, this._shake - dt * 2.6);
-      const amp = this._shake * this._shake * (viewMode === 'gunner' && zoomActive ? 0.14 : 0.42);
-      sx = (Math.random() - 0.5) * 2 * amp;
-      sy = (Math.random() - 0.5) * 2 * amp;
-      szOff = (Math.random() - 0.5) * 2 * amp;
-    }
-
-    this.camera.fov += (targetFov - this.camera.fov) * (1 - Math.exp(-14 * dt));
-    this.camera.updateProjectionMatrix();
-    this.camera.position.set(this._camEye.x + sx, this._camEye.y + sy, this._camEye.z + szOff);
-    this.camera.lookAt(this._camLook.x + sx * 1.4, this._camLook.y + sy * 1.4, this._camLook.z + szOff * 1.4);
-
-    this.renderer.render(this.scene, this.camera);
-
-    // Project both player's desired target crosshair and actual gun-barrel reticle
-    const targetPoint = [
-      self.pos[0] + camDir.x * 180,
-      turretBaseY + sz.turretH * 0.48 + camDir.y * 180,
-      self.pos[2] + camDir.z * 180,
-    ];
-    const targetScreen = this.projectToScreen(targetPoint);
-    const aimPoint = [
-      self.pos[0] + dir.x * 180,
-      turretBaseY + sz.turretH * 0.48 + dir.y * 180,
-      self.pos[2] + dir.z * 180,
-    ];
-    const aimScreen = this.projectToScreen(aimPoint);
-    const yawLag = wrapAngle(camYaw - self.turretYaw);
-
-    // Project spotted enemies
-    const isTeamMode = snapshot.mode?.isTeamMode !== false;
-    const spottedList = new Set(snapshot.spottedByTeam?.[self.team] || []);
-    const projectedEnemies = [];
-    for (const t of snapshot.tanks) {
-      if (t.id === self.id || !t.alive) continue;
-      const isAlly = isTeamMode && t.team === self.team;
-      if (!isAlly && !snapshot.rules?.alwaysSpotEnemies && !spottedList.has(t.id)) continue;
-      const sp = this.projectToScreen([t.pos[0], t.pos[1] + 4.0, t.pos[2]]);
-      if (sp && sp.inFront) {
-        const dist = Math.hypot(t.pos[0] - self.pos[0], t.pos[2] - self.pos[2]);
-        projectedEnemies.push({ tank: t, screen: sp, isAlly, dist: Math.round(dist) });
+      const snapCam = camSt.tankId !== self.id || camSt.viewMode !== viewMode || matchEnded;
+      camSt.tankId = self.id;
+      camSt.viewMode = viewMode;
+      if (snapCam) {
+        camSt.eye.copy(eye);
+        camSt.look.copy(lookAt);
+      } else if (viewMode === 'gunner') {
+        const aPos = 1 - Math.exp(-24 * dt);
+        const aPosY = 1 - Math.exp(-16 * dt);
+        camSt.eye.x += (eye.x - camSt.eye.x) * aPos;
+        camSt.eye.y += (eye.y - camSt.eye.y) * aPosY;
+        camSt.eye.z += (eye.z - camSt.eye.z) * aPos;
+        camSt.look.set(camSt.eye.x + dir.x * 200, camSt.eye.y + dir.y * 200, camSt.eye.z + dir.z * 200);
+      } else {
+        const kPos = 20;
+        const kPosY = 14;
+        const kLook = 26;
+        const aPos = 1 - Math.exp(-kPos * dt);
+        const aPosY = 1 - Math.exp(-kPosY * dt);
+        const aLook = 1 - Math.exp(-kLook * dt);
+        camSt.eye.x += (eye.x - camSt.eye.x) * aPos;
+        camSt.eye.y += (eye.y - camSt.eye.y) * aPosY;
+        camSt.eye.z += (eye.z - camSt.eye.z) * aPos;
+        camSt.look.lerp(lookAt, aLook);
       }
-    }
 
-    // Project capture zone high beacons for non-intrusive HUD objective diamonds
-    const projectedCaps = [];
-    if (snapshot.mode?.hasCapZones && snapshot.capZones) {
-      for (const cz of snapshot.capZones) {
-        const gy = getTankGroundOnlyHeight(cz.x, cz.z);
-        const sp = this.projectToScreen([cz.x, gy + 28, cz.z]);
+      let sx = 0, sy = 0, szOff = 0;
+      if (camSt.shake > 0.001) {
+        camSt.shake = Math.max(0, camSt.shake - dt * 2.6);
+        const amp = camSt.shake * camSt.shake * (viewMode === 'gunner' && zoomActive ? 0.14 : 0.42);
+        sx = (Math.random() - 0.5) * 2 * amp;
+        sy = (Math.random() - 0.5) * 2 * amp;
+        szOff = (Math.random() - 0.5) * 2 * amp;
+      }
+      if (idx === 0) {
+        this._camEye.copy(camSt.eye);
+        this._camLook.copy(camSt.look);
+        this._camTankId = camSt.tankId;
+        this._camViewMode = camSt.viewMode;
+        this._shake = camSt.shake;
+      }
+
+      camSt.fov += (targetFov - camSt.fov) * (1 - Math.exp(-14 * dt));
+      this.camera.fov = camSt.fov;
+      this.camera.aspect = vpW / vpH;
+      this.camera.updateProjectionMatrix();
+      this.camera.position.set(camSt.eye.x + sx, camSt.eye.y + sy, camSt.eye.z + szOff);
+      this.camera.lookAt(camSt.look.x + sx * 1.4, camSt.look.y + sy * 1.4, camSt.look.z + szOff * 1.4);
+
+      this.renderer.setViewport(Math.floor(vp.x), glY, vpW, vpH);
+      if (useSplit) this.renderer.setScissor(Math.floor(vp.x), glY, vpW, vpH);
+      this.renderer.render(this.scene, this.camera);
+
+      // Restore visibility immediately so subsequent panes render this tank cleanly
+      if (selfEntry && savedVis) {
+        selfEntry.root.visible = savedVis.root;
+        if (selfEntry.commanderGroup) selfEntry.commanderGroup.visible = savedVis.commander;
+        if (selfEntry.hatchLidPivot) selfEntry.hatchLidPivot.visible = savedVis.hatch;
+        if (selfEntry.cupolaGroup) selfEntry.cupolaGroup.visible = savedVis.cupola;
+      }
+
+      const targetPoint = [
+        self.pos[0] + camDir.x * 180,
+        turretBaseY + sz.turretH * 0.48 + camDir.y * 180,
+        self.pos[2] + camDir.z * 180,
+      ];
+      const targetScreen = this.projectToScreen(targetPoint, vpW, vpH);
+      const aimY = viewMode === 'gunner'
+        ? turretBaseY + sz.turretH * 0.56
+        : turretBaseY + sz.turretH * 0.48;
+      const aimPoint = [
+        self.pos[0] + dir.x * 180,
+        aimY + dir.y * 180,
+        self.pos[2] + dir.z * 180,
+      ];
+      const aimScreen = this.projectToScreen(aimPoint, vpW, vpH);
+      const yawLag = viewMode === 'gunner' ? 0 : wrapAngle(camYaw - self.turretYaw);
+
+      const isTeamMode = snapshot.mode?.isTeamMode !== false;
+      const spottedList = new Set(snapshot.spottedByTeam?.[self.team] || []);
+      const projectedEnemies = [];
+      const projectedById = new Map();
+      for (const t of snapshot.tanks) {
+        if (t.id === self.id || !t.alive) continue;
+        const bodySp = this.projectToScreen([t.pos[0], t.pos[1] + 2.2, t.pos[2]], vpW, vpH);
+        if (bodySp) projectedById.set(t.id, bodySp);
+        const isAlly = isTeamMode && t.team === self.team;
+        if (!isAlly && !snapshot.rules?.alwaysSpotEnemies && !spottedList.has(t.id)) continue;
+        const sp = this.projectToScreen([t.pos[0], t.pos[1] + 4.0, t.pos[2]], vpW, vpH);
         if (sp && sp.inFront) {
-          const dist = Math.round(Math.hypot(cz.x - self.pos[0], cz.z - self.pos[2]));
-          projectedCaps.push({
-            id: cz.id,
-            owner: cz.owner,
-            contested: cz.contested,
-            progress: cz.progress || 0,
-            screen: sp,
-            dist,
-          });
+          const dist = Math.hypot(t.pos[0] - self.pos[0], t.pos[2] - self.pos[2]);
+          projectedEnemies.push({ tank: t, screen: sp, isAlly, dist: Math.round(dist) });
         }
       }
+
+      const projectedCaps = [];
+      if (snapshot.mode?.hasCapZones && snapshot.capZones) {
+        for (const cz of snapshot.capZones) {
+          const gy = getTankGroundOnlyHeight(cz.x, cz.z);
+          const sp = this.projectToScreen([cz.x, gy + 28, cz.z], vpW, vpH);
+          if (sp && sp.inFront) {
+            const dist = Math.round(Math.hypot(cz.x - self.pos[0], cz.z - self.pos[2]));
+            projectedCaps.push({
+              id: cz.id,
+              owner: cz.owner,
+              contested: cz.contested,
+              progress: cz.progress || 0,
+              screen: sp,
+              dist,
+            });
+          }
+        }
+      }
+
+      results.push({ self, aimScreen, targetScreen, yawLag, projectedEnemies, projectedCaps, projectedById, eye: [eye.x, eye.y, eye.z] });
     }
 
-    return { self, aimScreen, targetScreen, yawLag, projectedEnemies, projectedCaps, eye: [eye.x, eye.y, eye.z] };
+    this.renderer.setScissorTest(false);
+    this.renderer.setViewport(0, 0, this.width, this.height);
+    return results;
+  }
+
+  render(snapshot, viewOpts, dt) {
+    return this.renderViewports(snapshot, [{ vp: { x: 0, y: 0, w: this.width, h: this.height }, viewOpts }], dt)[0];
   }
 }

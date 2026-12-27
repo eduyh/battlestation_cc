@@ -36,6 +36,7 @@
       </div>
       <span class="spec-spacer"></span>
       <button type="button" class="spec-btn" id="spec-view-all" title="全カメラ枠の視点を一括切替">全枠: 視点切替</button>
+      <button type="button" class="spec-btn" id="spec-end-match" title="現在の試合を終了して結果を表示" style="color:#ffb4a8;border-color:rgba(220,90,76,0.6);">ゲーム終了</button>
       <button type="button" class="spec-btn" id="spec-fullscreen" title="フルスクリーン">FS</button>
     </div>
     <aside id="spectator-scoreboard" class="hidden">
@@ -132,8 +133,10 @@
             <tbody id="result-tbody"></tbody>
           </table>
         </div>
+        <div id="result-host-wait" class="muted hidden" style="width:100%;text-align:center;font-size:0.84rem;margin-bottom:4px;">ホストの操作をお待ちください（継続 / ロビーへ戻す）</div>
         <div class="result-actions">
           <button type="button" class="btn btn-accent" id="btn-rematch">もう一戦（再戦）</button>
+          <button type="button" class="btn hidden" id="btn-return-lobby-all" style="color:#ffd580;border-color:#9a7232;">全員ロビーへ戻す</button>
           <button type="button" class="btn" id="btn-back-lobby">ロビーへ戻る</button>
         </div>
       </div>

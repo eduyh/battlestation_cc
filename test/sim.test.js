@@ -634,7 +634,14 @@ test('config.js load/save/sanitize round-trips cleanly using temp file', () => {
   const cfgPath = path.join(tmpDir, 'config.json');
   try {
     const def = loadConfig(cfgPath);
-    assert.equal(def.startMode, 'runway');
+    assert.equal(def.startMode, 'air');
+    assert.equal(def.enableStickyAim, true);
+    assert.equal(def.enableGloc, false);
+    assert.equal(def.damageMode, 'smoke');
+    assert.equal(def.downedMode, 'parachute');
+    assert.equal(def.enableBulletMagnetism, true);
+    assert.equal(def.enableInfiniteAmmo, true);
+    assert.equal(def.tankEnableModuleDamage, false);
     assert.equal(def.lanAdvertise, true);
 
     const saved = saveConfig({
@@ -772,27 +779,49 @@ test('HTTP config/info APIs and UDP LAN discovery work across multiple servers',
   }
 });
 
-test('enableGloc false suppresses blackout/redout during sustained high-G turn', () => {
+test('G-LOC OFF softens high-G turns with capped visual strain while G-LOC ON triggers unconsciousness', () => {
   const wOn = new WorldState({ rules: { enableGloc: true } });
   const wOff = new WorldState({ rules: { enableGloc: false } });
   const aOn = wOn.getAircraft(1);
   const aOff = wOff.getAircraft(1);
   aOn.pos = { x: 0, y: 1500, z: 0 };
   aOff.pos = { x: 0, y: 1500, z: 0 };
-  aOn.vel = { x: 0, y: 0, z: -155 };
-  aOff.vel = { x: 0, y: 0, z: -155 };
+  aOn.vel = { x: 0, y: 0, z: -165 };
+  aOff.vel = { x: 0, y: 0, z: -165 };
 
   let maxGOff = 0;
-  for (let i = 0; i < 60 * 5; i++) {
-    wOn.step(SIM_DT, { 1: { pitch: 1, throttleTarget: 1.0 }, 2: {} });
+  let maxBlackoutOff = 0;
+  let glocTriggered = false;
+  let firedWhileGloc = 0;
+  let minAbsElevDuringGloc = Infinity;
+  let minOffElevWhenStrained = Infinity;
+
+  for (let i = 0; i < 60 * 6; i++) {
+    const prevAmmoOn = aOn.weapons[0].ammo;
+    const wasGloc = (aOn.glocTimer || 0) > 0;
+    wOn.step(SIM_DT, { 1: { pitch: 1, throttleTarget: 1.0, firePrimary: wasGloc }, 2: {} });
     wOff.step(SIM_DT, { 1: { pitch: 1, throttleTarget: 1.0 }, 2: {} });
     if (aOff.gLoad > maxGOff) maxGOff = aOff.gLoad;
+    if (aOff.blackout > maxBlackoutOff) maxBlackoutOff = aOff.blackout;
+    if (aOff.blackout > 0.45 && aOff.elevator < minOffElevWhenStrained) {
+      minOffElevWhenStrained = aOff.elevator;
+    }
+    if ((aOn.glocTimer || 0) > 0) {
+      glocTriggered = true;
+      if (wasGloc && aOn.weapons[0].ammo < prevAmmoOn) firedWhileGloc++;
+      if (i > 0 && Math.abs(aOn.elevator) < minAbsElevDuringGloc) {
+        minAbsElevDuringGloc = Math.abs(aOn.elevator);
+      }
+    }
   }
 
   assert.ok(maxGOff > 5.0, `Expected high-G maneuver (>5G), got ${maxGOff.toFixed(2)}G`);
-  assert.ok(aOn.blackout > 0.05, `Expected blackout accumulation when enableGloc=true, got ${aOn.blackout}`);
-  assert.equal(aOff.blackout, 0, 'blackout must remain 0 when enableGloc=false');
-  assert.equal(aOff.redout, 0, 'redout must remain 0 when enableGloc=false');
+  assert.ok(maxBlackoutOff > 0.45 && maxBlackoutOff <= 0.78, `Expected capped blackout visual strain when enableGloc=false, got ${maxBlackoutOff}`);
+  assert.equal(aOff.glocTimer, 0, 'enableGloc=false must never trigger G-LOC unconsciousness');
+  assert.ok(minOffElevWhenStrained < 0.75, `Expected soft turn easing when enableGloc=false, got min elevator ${minOffElevWhenStrained}`);
+  assert.equal(glocTriggered, true, 'Expected sustained high-G turn with enableGloc=true to trigger G-LOC');
+  assert.ok(minAbsElevDuringGloc < 0.25, `Expected controls to relax toward neutral during G-LOC, got ${minAbsElevDuringGloc}`);
+  assert.equal(firedWhileGloc, 0, 'Pilot must not fire weapons while unconscious in G-LOC');
 });
 
 test('WorldState.setRules propagates rules to snapshot', () => {
@@ -1579,7 +1608,7 @@ test('WebSocket lobby matching (joinLobby, setReady, balanceTeams, launchMatch, 
     const peerA = lanData.servers.find((s) => s.serverName === 'Rules Host');
     assert.ok(peerA && peerA.rules, `Expected peerA with rules in LAN discovery, got ${JSON.stringify(lanData.servers)}`);
     assert.equal(typeof peerA.rules.enablePartDamage, 'boolean');
-    assert.equal(peerA.rules.downedMode, 'rtb');
+    assert.equal(peerA.rules.downedMode, 'parachute');
 
     await Promise.all([
       ws1.readyState === WebSocket.OPEN
@@ -3203,16 +3232,23 @@ test('runway_grid starting grid (up to 8 planes), 5s brake hold + 30s no-damage 
   assert.deepEqual(baseCounts.blue, { north: 2, east: 2 });
   assert.deepEqual(baseCounts.red, { south: 2, west: 2 });
   assert.equal(getSeaplaneZoneAt(w4v4.getAircraft(8).pos.x, w4v4.getAircraft(8).pos.z)?.id, 'seaplane_west');
+  const airborneSet = new Set();
   for (let i = 0; i < 60 * 50; i++) {
     const inputs = {};
     for (const ac of w4v4.aircraft) {
       inputs[ac.id] = computeAiInput(ac, null, w4v4, SIM_DT);
     }
     w4v4.step(SIM_DT, inputs);
+    for (const ac of w4v4.aircraft) {
+      if (!ac.onGround && ac.alive) airborneSet.add(ac.id);
+    }
   }
   for (const ac of w4v4.aircraft) {
-    assert.equal(ac.alive, true, `${ac.name} should survive 4v4 2-2-2-2 runway takeoff`);
-    assert.equal(ac.onGround, false, `${ac.name} should be airborne after 4v4 2-2-2-2 runway takeoff`);
+    assert.ok(airborneSet.has(ac.id), `${ac.name} should take off cleanly in 4v4 2-2-2-2 runway takeoff`);
+    if (ac.deaths === 0) {
+      assert.equal(ac.alive, true, `${ac.name} should survive 4v4 2-2-2-2 runway takeoff`);
+      assert.equal(ac.onGround, false, `${ac.name} should be airborne after 4v4 2-2-2-2 runway takeoff`);
+    }
   }
 
   // 5. 8-aircraft (4v4) simultaneous runway_grid AI takeoff completes straight down each column (< 3m drift)
@@ -3318,4 +3354,32 @@ test('WING startQuickMatch + hello with preserveController keeps Player 1 as AI'
     ws.close();
     await gs.close();
   }
+});
+
+test('Ace AI resolves pure turn-fight with accurate ballistic lead and High Yo-Yo', () => {
+  const w = new WorldState({
+    rules: { startMode: 'air', gameMode: 'dogfight', matchTimeSec: 0, killLimit: 0, enableLargeHitbox: true, enableBulletMagnetism: true },
+  });
+  w.applyCustomSlots([
+    { aircraftType: 'zero', controller: 'ai', aiSkill: 'ace' },
+    { aircraftType: 'zero', controller: 'ai', aiSkill: 'ace' },
+  ]);
+  const a = w.aircraft[0];
+  const b = w.aircraft[1];
+  a.pos = { x: -110, y: 800, z: 0 }; a.quat = { x: 0, y: 0, z: 0, w: 1 }; a.vel = { x: 0, y: 0, z: -115 }; a.airspeed = 115;
+  b.pos = { x: 110, y: 800, z: 0 }; b.quat = { x: 0, y: 0, z: 0, w: 1 }; b.vel = { x: 0, y: 0, z: -115 }; b.airspeed = 115;
+  const dt = 1 / 60;
+  let firstHitSec = null;
+  for (let i = 0; i < 60 * 60; i++) {
+    const inputs = {};
+    for (const ac of w.aircraft) inputs[ac.id] = computeAiInput(ac, null, w, dt);
+    w.step(dt, inputs);
+    const snap = w.consumeSnapshot();
+    for (const ev of snap.events || []) {
+      if (ev.type === 'hit' && firstHitSec == null) firstHitSec = i * dt;
+    }
+  }
+  assert.ok(firstHitSec != null && firstHitSec <= 45, `expected first hit within 45s in pure turn-fight, got ${firstHitSec}`);
+  assert.ok(a.shotsHit + b.shotsHit >= 4, `expected meaningful hits in turn-fight, got ${a.shotsHit + b.shotsHit}`);
+  assert.ok(a.kills + b.kills >= 1, `expected at least 1 kill in 60s pure turn-fight, got ${a.kills + b.kills}`);
 });

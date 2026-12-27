@@ -19,10 +19,17 @@ export class FlightHud {
   resize(width = null, height = null) {
     const vv = window.visualViewport;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.width = Math.max(1, Math.floor(width || vv?.width || window.innerWidth));
-    this.height = Math.max(1, Math.floor(height || vv?.height || window.innerHeight));
-    this.canvas.width = Math.floor(this.width * dpr);
-    this.canvas.height = Math.floor(this.height * dpr);
+    const w = Math.max(1, Math.floor(width || vv?.width || window.innerWidth));
+    const h = Math.max(1, Math.floor(height || vv?.height || window.innerHeight));
+    const targetW = Math.floor(w * dpr);
+    const targetH = Math.floor(h * dpr);
+    if (this.width === w && this.height === h && this.canvas.width === targetW && this.canvas.height === targetH) {
+      return;
+    }
+    this.width = w;
+    this.height = h;
+    this.canvas.width = targetW;
+    this.canvas.height = targetH;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
@@ -105,17 +112,21 @@ export class FlightHud {
     ctx.clip();
     ctx.translate(viewport.x, viewport.y);
 
-    // Per-pane G-LOC blackout / redout vignette (gated by server enableGloc rule)
-    if (effectiveGloc && self.alive && (self.blackout > 0.03 || self.redout > 0.03)) {
+    // Per-pane G-load blackout / redout vignette (rendered in both G-LOC ON and OFF modes)
+    const glocActive = (self.glocTimer || 0) > 0;
+    if (self.alive && (self.blackout > 0.03 || self.redout > 0.03 || glocActive)) {
       const rOuter = Math.hypot(w, h) * 0.58;
       const g = ctx.createRadialGradient(w / 2, h / 2, rOuter * 0.22, w / 2, h / 2, rOuter);
-      if (self.blackout > 0.03) {
-        const a = Math.min(0.92, self.blackout * 0.95);
-        g.addColorStop(0, `rgba(0,0,0,${a * 0.45})`);
+      const useRed = self.redout > self.blackout;
+      if (!useRed) {
+        const base = glocActive ? Math.max(0.90, self.blackout || 0) : (self.blackout || 0);
+        const a = Math.min(0.96, base * 0.96);
+        g.addColorStop(0, `rgba(0,0,0,${a * (glocActive ? 0.72 : 0.45)})`);
         g.addColorStop(1, `rgba(0,0,0,${a})`);
       } else {
-        const a = Math.min(0.85, self.redout * 0.85);
-        g.addColorStop(0, `rgba(160,10,10,${a * 0.30})`);
+        const base = glocActive ? Math.max(0.88, self.redout || 0) : (self.redout || 0);
+        const a = Math.min(0.90, base * 0.90);
+        g.addColorStop(0, `rgba(160,10,10,${a * (glocActive ? 0.58 : 0.30)})`);
         g.addColorStop(1, `rgba(160,0,0,${a})`);
       }
       ctx.fillStyle = g;
@@ -332,13 +343,15 @@ export class FlightHud {
       const reason = finishOverlay.endReason;
       const callout = reason === 'time'
         ? 'TIME UP!'
-        : reason === 'boss_defeated'
-          ? 'MISSION CLEAR!'
-          : reason === 'balloons_cleared'
-            ? 'ALL CLEARED!'
-            : reason === 'landing_complete'
-              ? 'FINISH!'
-              : 'MATCH SET!';
+        : reason === 'host_ended'
+          ? 'GAME SET!'
+          : reason === 'boss_defeated'
+            ? 'MISSION CLEAR!'
+            : reason === 'balloons_cleared'
+              ? 'ALL CLEARED!'
+              : reason === 'landing_complete'
+                ? 'FINISH!'
+                : 'MATCH SET!';
       const textAlpha = Math.min(1, p * 3.0);
       const popScale = 1 + 0.08 * (1 - p);
       ctx.save();
@@ -1660,7 +1673,8 @@ export class FlightHud {
     const spec = getAircraftSpec(self.aircraftType);
     const seaplaneLanding = spec.isSeaplane && self.airspeed < ((spec.vTakeoffKmh || 125) / 3.6) * 1.2;
     if (!self.onGround && !seaplaneLanding && (self.gearPos ?? 0) < 0.5 && self.agl < 110 && self.climbRate < -8) warnings.push('PULL UP');
-    if (enableGloc && self.blackout > 0.45) warnings.push('HIGH-G');
+    if ((self.glocTimer || 0) > 0) warnings.push('G-LOC!');
+    else if (self.blackout > 0.38 || self.redout > 0.38) warnings.push('HIGH-G');
     if (self.outOfBounds) warnings.push('RETURN TO ZONE');
     if (self.airbrake) warnings.push('AIRBRAKE');
     else if (self.braking && self.onGround) warnings.push('BRAKE');
