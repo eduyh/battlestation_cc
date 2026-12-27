@@ -6,9 +6,9 @@ import { hasArmyLineOfSight, isLineBlockedByArmySmoke } from './armyTerrain.js';
 import { getSoldierAdsOrigin, wrapAngle } from './ArmyWorld.js';
 
 export const ARMY_AIM_ASSIST_CONFIG = Object.freeze({
-  bodyHoldSec: 0.90,      // hold on body before climbing toward head
-  headClimbSec: 1.10,     // smooth transition duration body -> head (full HS at ~2.00s)
-  headOnlyRampSec: 0.75,  // smooth ramp when only enemy's head is peeking above cover
+  bodyHoldSec: 1.35,      // hold on body before climbing toward head
+  headClimbSec: 1.85,     // smooth transition duration body -> head (full HS at ~3.20s)
+  headOnlyRampSec: 1.40,  // smooth ramp when only enemy's head is peeking above cover
   acquireErrorRad: 0.075, // angular error within which lock timer progresses
   adsConeRad: 0.23,       // ~13 deg iron-sight ADS acquisition cone
   scopeConeRad: 0.115,    // ~6.5 deg sniper scope acquisition cone

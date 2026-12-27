@@ -80,7 +80,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   armyAllowAutoAim: true,
   armyShowMarkers: true,
   armyAllowTps: true,
-  armyExplosiveFriendlyFire: true,
+  armyExplosiveFriendlyFire: false,
   armyMatchTimeSec: 480,
   armySpectatorMode: 'overview',
 });

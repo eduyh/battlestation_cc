@@ -1419,6 +1419,7 @@ body.game-body {
 }
 
 /* Landing page Client / Server mode layout */
+.hidden,
 .hidden-view {
   display: none !important;
 }

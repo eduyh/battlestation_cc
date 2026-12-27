@@ -428,6 +428,25 @@ test('ARMY 2-stage progressive Auto-Aim locks body first, climbs to headshot, an
   assert.equal(self.sprinting, false, 'ADS must cancel sprint');
   assert.equal(self.ads, true, 'ADS must activate even when sprint is held');
 
+  // Sprinting forward while crouched automatically stands up and sprints
+  self.crouching = true;
+  self.sprinting = false;
+  self.ads = false;
+  world.step({ 1: { moveFwd: 1, crouch: true, sprint: true } }, ARMY_SIM_DT);
+  assert.equal(self.crouching, false, 'Sprinting forward from crouch must stand up');
+  assert.equal(self.sprinting, true, 'Sprinting forward from crouch must enter sprint');
+
+  // Firing or ADS still blocks sprint-stand
+  self.crouching = true;
+  self.sprinting = false;
+  world.step({ 1: { moveFwd: 1, crouch: true, sprint: true, ads: true } }, ARMY_SIM_DT);
+  assert.equal(self.crouching, true, 'ADS must keep soldier crouched instead of sprint-standing');
+  assert.equal(self.sprinting, false, 'ADS must block sprint from crouch');
+  const armyMainSrc = fs.readFileSync(path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'public', 'js', 'army', 'armyMain.js'), 'utf8');
+  assert.ok(armyMainSrc.includes('if (crouchToggle && (kbSprint || padSprint) && totalFwd > 0.35'), 'armyMain must clear crouchToggle when explicitly sprinting forward');
+  self.crouching = false;
+  self.ads = false;
+
   const st = createAutoAimState();
 
   // Stage 1: initial lock stays on BODY (1.16m -> pitch ~ -0.021 rad from 1.58m eye at 20m)
@@ -440,16 +459,26 @@ test('ARMY 2-stage progressive Auto-Aim locks body first, climbs to headshot, an
   assert.equal(st.stage, 'body', `expected body stage early, got ${st.stage}`);
   assert.ok(pitch < -0.015, `expected pitch aimed at chest (~-0.021), got ${pitch}`);
 
-  // Intermediate check at 1.00s (60 frames total): climb has barely begun (slower than old 1.15s full HS)
+  // Intermediate check at 1.00s (60 frames total): still solidly on body
   for (let i = 0; i < 42; i++) {
     const res = stepArmyAutoAim({ self, soldiers: world.soldiers, coverStates: world.coverStates, aimYaw: yaw, aimPitch: pitch, ads: true, dt: 1 / 60, state: st });
     yaw = res.yaw;
     pitch = res.pitch;
   }
-  assert.ok(st.headProgress < 0.25, `expected slow climb at 1.0s, got headProgress=${st.headProgress.toFixed(3)}`);
+  assert.equal(st.stage, 'body', `expected body stage at 1.0s, got ${st.stage}`);
+  assert.ok(st.headProgress < 0.05, `expected no climb at 1.0s, got headProgress=${st.headProgress.toFixed(3)}`);
 
-  // Stage 2: holding aim over time smoothly climbs to HEADSHOT (1.54m -> pitch ~ -0.002 rad)
-  for (let i = 0; i < 80; i++) {
+  // Intermediate check at 2.00s (120 frames total): climbing slowly, not yet HS
+  for (let i = 0; i < 60; i++) {
+    const res = stepArmyAutoAim({ self, soldiers: world.soldiers, coverStates: world.coverStates, aimYaw: yaw, aimPitch: pitch, ads: true, dt: 1 / 60, state: st });
+    yaw = res.yaw;
+    pitch = res.pitch;
+  }
+  assert.notEqual(st.stage, 'head', `expected still climbing at 2.0s, got ${st.stage}`);
+  assert.ok(st.headProgress < 0.70, `expected slow climb at 2.0s, got headProgress=${st.headProgress.toFixed(3)}`);
+
+  // Stage 2: holding aim over ~3.5s (210 frames total) smoothly reaches HEADSHOT (1.54m -> pitch ~ -0.002 rad)
+  for (let i = 0; i < 90; i++) {
     const res = stepArmyAutoAim({ self, soldiers: world.soldiers, coverStates: world.coverStates, aimYaw: yaw, aimPitch: pitch, ads: true, dt: 1 / 60, state: st });
     yaw = res.yaw;
     pitch = res.pitch;
@@ -457,6 +486,13 @@ test('ARMY 2-stage progressive Auto-Aim locks body first, climbs to headshot, an
   assert.equal(st.stage, 'head', `expected head stage after holding aim, got ${st.stage}`);
   assert.ok(st.headProgress > 0.95);
   assert.ok(pitch > -0.007 && pitch < 0.005, `expected pitch aimed at head (~-0.002), got ${pitch}`);
+
+  // Auto-Aim indicator uses converging corner brackets instead of circular reload-like rings
+  const armyHudSrc = fs.readFileSync(path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'public', 'js', 'army', 'armyHud.js'), 'utf8');
+  const aaFnStart = armyHudSrc.indexOf('_drawAutoAimIndicator(ctx, cx, cy, st, useScope)');
+  const aaFnEnd = armyHudSrc.indexOf('_drawSniperScope(', aaFnStart);
+  const aaFnSrc = armyHudSrc.slice(aaFnStart, aaFnEnd);
+  assert.ok(aaFnSrc.includes('maxB - (maxB - minB) * p') && !aaFnSrc.includes('ctx.arc('), 'Auto-Aim indicator must use converging corner brackets without ctx.arc rings');
 
   // Strictly refuses to lock through solid house w_h1 (-46, -42)
   self.pos = { x: -46, y: 0, z: -24 };
@@ -490,25 +526,46 @@ test('ARMY bolt-action snipers use 3s cycle with un-scoped boltTimer, and AI has
   sniper.pitch = 0;
   sniper.ads = true;
 
-  // Firing bolt-action rifle sets 3.0s fireCooldown & 2.0s boltTimer and drops ADS
+  // Firing bolt-action rifle sets 3.0s fireCooldown & 1.0s post-shot follow-through (boltDelayTimer) while keeping scope/ADS up
   assert.equal(world.fireWeapon(sniper), true);
   assert.ok(Math.abs(sniper.fireCooldown - 3.0) < 0.01, `expected 3.0s cooldown, got ${sniper.fireCooldown}`);
-  assert.ok(Math.abs(sniper.boltTimer - 2.0) < 0.01, `expected 2.0s boltTimer, got ${sniper.boltTimer}`);
-  assert.equal(sniper.ads, false, 'ADS must drop during bolt cycle');
+  assert.ok(Math.abs(sniper.boltDelayTimer - 1.0) < 0.01, `expected 1.0s boltDelayTimer, got ${sniper.boltDelayTimer}`);
+  assert.equal(sniper.boltTimer, 0, 'boltTimer must wait for 1.0s follow-through');
+  assert.equal(sniper.ads, true, 'ADS/scope must remain up during 1.0s follow-through');
+
+  // During 1.0s follow-through, reticle stays up and double-fire is blocked
+  world.step({ 1: { ads: true, fire: true } }, 0.5);
+  assert.ok(Math.abs(sniper.boltDelayTimer - 0.5) < 0.02, `expected ~0.5s boltDelayTimer, got ${sniper.boltDelayTimer}`);
+  assert.equal(sniper.boltTimer, 0);
+  assert.equal(sniper.ads, true, 'ADS/scope must stay on during follow-through');
+  assert.equal(sniper.ammo, 4, 'Must not fire during follow-through');
+
+  // After 1.0s follow-through expires, boltTimer starts (2.0s) and un-scopes
+  world.step({ 1: { ads: true, fire: true } }, 0.5);
+  assert.equal(sniper.boltDelayTimer, 0);
+  assert.ok(Math.abs(sniper.boltTimer - 2.0) < 0.02, `expected ~2.0s boltTimer, got ${sniper.boltTimer}`);
+  assert.equal(sniper.ads, false, 'ADS must drop when bolt cycle begins');
 
   // Cannot re-ADS or fire while cycling bolt
   world.step({ 1: { ads: true, fire: true } }, 0.5);
   assert.equal(sniper.ads, false, 'ADS must stay off while boltTimer > 0');
   assert.equal(sniper.ammo, 4, 'Must not fire during bolt cycle');
 
-  // After boltTimer expires, ADS returns cleanly (before 3.0s fireCooldown finishes)
+  // After boltTimer expires, ADS returns cleanly
   world.step({ 1: { ads: true, fire: false } }, 1.6);
   assert.equal(sniper.boltTimer, 0);
   assert.equal(sniper.ads, true, 'ADS must re-engage after bolt cycle');
 
   // AI newly spotting an enemy waits through reaction delay (acquireTimer > 0) before firing
+  sniper.pos = { x: -50, y: 0, z: 56 };
+  target.pos = { x: -30, y: 0, z: 56 };
+  sniper.alive = true;
+  target.alive = true;
   target.yaw = Math.PI / 2;
   target.aiState.lastScanTick = -999;
+  target.aiState.targetId = null;
+  target.aiState.lastEnemyId = null;
+  target.aiState.acquireTimer = 0;
   const aiInp = computeArmyAiInput(target, world, ARMY_SIM_DT);
   assert.ok(target.aiState.acquireTimer > 0.3, `expected reaction delay, got ${target.aiState.acquireTimer}`);
   assert.equal(aiInp.fire, false, 'AI must not snap-fire on tick 0 of spotting');
@@ -517,6 +574,7 @@ test('ARMY bolt-action snipers use 3s cycle with un-scoped boltTimer, and AI has
   sniper.pos = { x: -40, y: 0, z: 56 };
   target.pos = { x: -30, y: 0, z: 56 };
   sniper.yaw = -Math.PI / 2;
+  sniper.boltDelayTimer = 0;
   sniper.boltTimer = 0;
   sniper.reloadTimer = 0;
   sniper.aiState.lastScanTick = -999;
@@ -1064,9 +1122,11 @@ test('ARMY officer mortar barrage (no smoke warning ring, 3 shells, 30s cooldown
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bs-army-eff-'));
   try {
     const cfgPath = path.join(tmpDir, 'config.json');
+    assert.equal(loadConfig(cfgPath).armyExplosiveFriendlyFire, false);
+    const saved = saveConfig({ armyExplosiveFriendlyFire: true }, cfgPath);
+    assert.equal(saved.armyExplosiveFriendlyFire, true);
     assert.equal(loadConfig(cfgPath).armyExplosiveFriendlyFire, true);
-    const saved = saveConfig({ armyExplosiveFriendlyFire: false }, cfgPath);
-    assert.equal(saved.armyExplosiveFriendlyFire, false);
+    saveConfig({ armyExplosiveFriendlyFire: false }, cfgPath);
     assert.equal(loadConfig(cfgPath).armyExplosiveFriendlyFire, false);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
@@ -2567,4 +2627,67 @@ test('ARMY death aftermath (A+B+C+D): kill telemetry, audio lowpass muffle, 2-ph
   assert.ok(armyRenderer.includes('_deathCamTime') && armyRenderer.includes('_deathCamStartPos') && armyRenderer.includes('deathInfo') && armyRenderer.includes('raycastArmyCover(anchor, desired'), 'armyRenderer must implement 2-phase lingering death cam with killer glance and cover clamp');
   assert.ok(armyHtml.includes('id="death-vignette"') && armyHtml.includes('id="army-death-caption"') && armyHtml.includes('class="respawn-dock"') && armyHtml.includes('#game-container.player-dead'), 'army-fps.html must include vignette, caption, respawn dock, and player-dead desaturation styles');
   assert.ok(armyMain.includes('setDeathMuffle(') && armyMain.includes('player-dead') && armyMain.includes('deathState.elapsed >= 1.75') && armyMain.includes('deathInfo:'), 'armyMain must orchestrate delayed dock, desaturation, audio muffle, and deathInfo');
+});
+
+test('ARMY v1.0 mobile touch UI: MENU pill, mobile menu overlay, portrait guard, 2x2 util grid, dead-hide, and BOLT mobile HUD', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const armyHtml = fs.readFileSync(path.join(rootDir, 'public', 'army-fps.html'), 'utf8');
+  const armyMain = fs.readFileSync(path.join(rootDir, 'public', 'js', 'army', 'armyMain.js'), 'utf8');
+  const armyHud = fs.readFileSync(path.join(rootDir, 'public', 'js', 'army', 'armyHud.js'), 'utf8');
+
+  assert.ok(armyHtml.includes('id="army-touch-menu"') && armyHtml.includes('id="army-mobile-menu"'), 'army-fps.html must include top-left MENU pill and mobile menu overlay');
+  assert.ok(armyHtml.includes('class="army-portrait-guard"') && armyHtml.includes('class="at-controls-wrap"'), 'army-fps.html must include portrait guard and controls wrapper');
+  assert.ok(armyHtml.includes('grid-template-columns: repeat(2,') && armyHtml.includes('#game-container.touch-mode .army-nav') && armyHtml.includes('#army-touch.dead-hide .at-controls-wrap'), 'army-fps.html must use 2x2 util grid, hide desktop nav in touch mode, and hide controls while dead');
+  assert.ok(armyMain.includes("'touch-mode'") && armyMain.includes("'dead-hide'") && armyMain.includes('function resetTouchInput(') && armyMain.includes('function setMobileMenuOpen('), 'armyMain must wire touch-mode, dead-hide, resetTouchInput, and setMobileMenuOpen');
+  assert.ok(armyMain.includes('at-stick-mode') && armyMain.includes("binoActive ? '要請' : '射撃'"), 'armyMain must update stick mode badge and binocular fire label');
+  assert.ok(armyHud.includes('isTouch ? 186 : 130') && armyHud.includes('BOLT ${self.boltTimer.toFixed(1)}s'), 'armyHud must reserve ticket bar clearance on touch mode and show BOLT status in mobile pill');
+});
+
+test('BATTLE STATION v1.0 release hygiene: generic .hidden CSS, portal v1.0 badge, no legacy prototypes, online rule & aftermath sync', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const styleCss = fs.readFileSync(path.join(rootDir, 'public', 'css', 'style.css'), 'utf8');
+  const indexHtml = fs.readFileSync(path.join(rootDir, 'public', 'index.html'), 'utf8');
+  const readme = fs.readFileSync(path.join(rootDir, 'README.md'), 'utf8');
+  const wingHtml = fs.readFileSync(path.join(rootDir, 'public', 'wing.html'), 'utf8');
+  const armyLobby = fs.readFileSync(path.join(rootDir, 'public', 'army.html'), 'utf8');
+  const armyMain = fs.readFileSync(path.join(rootDir, 'public', 'js', 'army', 'armyMain.js'), 'utf8');
+
+  assert.ok(styleCss.includes('.hidden,\n.hidden-view {\n  display: none !important;\n}'), 'style.css must define generic .hidden { display: none !important }');
+  assert.ok(indexHtml.includes('portal-tag army">PLAYABLE v1.0') && !indexHtml.includes('PLAYABLE BETA'), 'index.html must show PLAYABLE v1.0 for ARMY');
+  assert.ok(readme.includes('BATTLE STATION : ARMY'), 'README.md must document BATTLE STATION : ARMY');
+  assert.ok(!wingHtml.includes('Back（-）は空きです'), 'wing.html must not claim BACK button is unused');
+  assert.ok(armyLobby.includes("sp.set('map', activeMap)"), 'army.html must forward active map query param on LAN launch');
+  assert.ok(armyLobby.includes('空き枠をAI兵士で埋める') && !armyLobby.includes('AI賑やかし補充'), 'army.html must use concise AI fill label');
+  assert.ok(
+    armyLobby.includes('敵マーカー許可（OFFで非表示）')
+      && armyLobby.includes('TPS視点許可（OFFでFPSのみ）')
+      && armyLobby.includes('爆発物のフレンドリーファイア（OFFで無ダメ）'),
+    'army.html must unify rule labels between quick launch and server mode',
+  );
+  assert.ok(
+    armyLobby.includes('id="q-preset-mobile"')
+      && armyLobby.includes('id="q-preset-casual"')
+      && armyLobby.includes('id="q-preset-standard"')
+      && armyLobby.includes('id="q-preset-sim"')
+      && armyLobby.includes('id="rule-preset-mobile"')
+      && armyLobby.includes('id="rule-preset-casual"')
+      && armyLobby.includes('id="rule-preset-standard"')
+      && armyLobby.includes('id="rule-preset-sim"')
+      && armyLobby.includes('id="q-army-allow-tps" checked'),
+    'army.html must expose all 4 unified presets in quick launch and server mode',
+  );
+  assert.ok(armyLobby.includes('id="q-army-explosive-ff">') && armyLobby.includes('id="cfg-explosive-ff" type="checkbox">'), 'army.html default mobile preset must leave explosive FF unchecked');
+  const cfgSrc = fs.readFileSync(path.join(rootDir, 'server', 'config.js'), 'utf8');
+  assert.ok(cfgSrc.includes('armyExplosiveFriendlyFire: false'), 'server/config.js must default armyExplosiveFriendlyFire to false (mobile preset)');
+  assert.ok(armyMain.includes("const initialAllowTps = params.get('tps') !== '0';"), 'armyMain must honor tps=0 query param from quick launch');
+  assert.ok(armyMain.includes('syncMobileMenuUI();\n  syncMobileToggles();'), 'armyMain applyServerRules must sync mobile menu and toggles');
+  assert.ok(armyMain.includes("data.shortLabel") || armyMain.includes('b.dataset.shortLabel'), 'armyMain must support compact mobile respawn labels');
+  for (const rel of [
+    'public/army-topdown.html',
+    'public/js/army/topdownMain.js',
+    'public/js/army/fpsMain.js',
+    'public/js/army/armyCharPreview.js',
+  ]) {
+    assert.equal(fs.existsSync(path.join(rootDir, rel)), false, `legacy unused file should be removed: ${rel}`);
+  }
 });

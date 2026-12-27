@@ -47,6 +47,13 @@
           </summary>
           <div class="quick-accordion-body">
             <div class="quick-rules-panel">
+              <div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:10px;">
+                <span class="mode-label" style="min-width:auto;">マッチルール:</span>
+                <button type="button" class="btn btn-sm btn-p1" id="q-preset-mobile">スマホ</button>
+                <button type="button" class="btn btn-sm" id="q-preset-casual">カジュアル</button>
+                <button type="button" class="btn btn-sm" id="q-preset-standard">スタンダード</button>
+                <button type="button" class="btn btn-sm" id="q-preset-sim">シム</button>
+              </div>
               <div class="config-grid">
                 <label class="config-field">
                   <span>マップ</span>
@@ -72,8 +79,8 @@
                 <label class="config-field">
                   <span>AIの腕前</span>
                   <select id="q-army-ai-skill">
-                    <option value="rookie">ルーキー</option>
-                    <option value="normal" selected>ノーマル</option>
+                    <option value="rookie" selected>ルーキー</option>
+                    <option value="normal">ノーマル</option>
                     <option value="veteran">ベテラン</option>
                   </select>
                 </label>
@@ -99,15 +106,19 @@
               <div class="config-grid" style="margin-top:10px;padding-top:10px;border-top:1px solid #1e2c3a;">
                 <label class="config-field config-field-check" style="padding-top:2px;">
                   <input type="checkbox" id="q-army-autoaim" checked>
-                  <span>オートエイム（ADS時のみ）</span>
+                  <span>オートエイム許可（ADS時のみ）</span>
                 </label>
                 <label class="config-field config-field-check" style="padding-top:2px;">
                   <input type="checkbox" id="q-army-markers" checked>
-                  <span>兵士頭上マーカー表示</span>
+                  <span>敵マーカー許可（OFFで非表示）</span>
                 </label>
                 <label class="config-field config-field-check" style="padding-top:2px;">
-                  <input type="checkbox" id="q-army-explosive-ff" checked>
-                  <span>爆発物のフレンドリーファイア（迫撃砲など）</span>
+                  <input type="checkbox" id="q-army-allow-tps" checked>
+                  <span>TPS視点許可（OFFでFPSのみ）</span>
+                </label>
+                <label class="config-field config-field-check" style="padding-top:2px;">
+                  <input type="checkbox" id="q-army-explosive-ff">
+                  <span>爆発物のフレンドリーファイア（OFFで無ダメ）</span>
                 </label>
                 <label class="config-field config-field-check" style="padding-top:2px;">
                   <input type="checkbox" id="q-army-debug">
@@ -331,7 +342,8 @@
             <span class="config-group-title">ゲームに関する設定</span>
             <button type="button" class="btn btn-sm btn-p1" id="rule-preset-mobile">スマホ</button>
             <button type="button" class="btn btn-sm" id="rule-preset-casual">カジュアル</button>
-            <button type="button" class="btn btn-sm" id="rule-preset-hardcore">ハードコア</button>
+            <button type="button" class="btn btn-sm" id="rule-preset-standard">スタンダード</button>
+            <button type="button" class="btn btn-sm" id="rule-preset-sim">シム</button>
           </div>
           <div class="config-grid">
             <label class="config-field">
@@ -366,7 +378,7 @@
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;">
               <input id="cfg-ai-fill" type="checkbox" checked>
-              <span>AI賑やかし補充（空き枠をAI兵士で埋める）</span>
+              <span>空き枠をAI兵士で埋める</span>
             </label>
           </div>
         </div>
@@ -382,15 +394,15 @@
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;">
               <input id="cfg-show-markers" type="checkbox" checked>
-              <span>兵士頭上マーカー許可（OFFで非表示）</span>
+              <span>敵マーカー許可（OFFで非表示）</span>
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;">
               <input id="cfg-allow-tps" type="checkbox" checked>
-              <span>TPS視点許可（OFFでFPS固定）</span>
+              <span>TPS視点許可（OFFでFPSのみ）</span>
             </label>
             <label class="config-field config-field-check" style="padding-top:4px;">
-              <input id="cfg-explosive-ff" type="checkbox" checked>
-              <span>爆発物のフレンドリーファイア（ONで味方にも被弾）</span>
+              <input id="cfg-explosive-ff" type="checkbox">
+              <span>爆発物のフレンドリーファイア（OFFで無ダメ）</span>
             </label>
           </div>
         </div>
@@ -512,6 +524,22 @@
       setActiveTab('server');
     }
 
+    // Shared rule presets (default: mobile)
+    const ARMY_RULE_PRESETS = {
+      mobile:   { autoAim: true,  markers: true,  tps: true,  eff: false, aiSkill: 'rookie' },
+      casual:   { autoAim: true,  markers: true,  tps: true,  eff: true,  aiSkill: 'rookie' },
+      standard: { autoAim: false, markers: true,  tps: true,  eff: true,  aiSkill: 'normal' },
+      sim:      { autoAim: false, markers: false, tps: false, eff: true,  aiSkill: 'veteran' },
+    };
+    function detectArmyRulePreset(s) {
+      for (const [k, p] of Object.entries(ARMY_RULE_PRESETS)) {
+        if (Boolean(s.autoAim) === p.autoAim && Boolean(s.markers) === p.markers && Boolean(s.tps) === p.tps && Boolean(s.eff) === p.eff) {
+          return k;
+        }
+      }
+      return '';
+    }
+
     // Quick Launch controls
     const qMap = document.getElementById('q-army-map');
     const qTeam = document.getElementById('q-army-team');
@@ -520,8 +548,43 @@
     const qAiSkill = document.getElementById('q-army-ai-skill');
     const qAutoAim = document.getElementById('q-army-autoaim');
     const qMarkers = document.getElementById('q-army-markers');
+    const qAllowTps = document.getElementById('q-army-allow-tps');
     const qExplosiveFf = document.getElementById('q-army-explosive-ff');
     const qDebug = document.getElementById('q-army-debug');
+    const qPresetBtns = {
+      mobile: document.getElementById('q-preset-mobile'),
+      casual: document.getElementById('q-preset-casual'),
+      standard: document.getElementById('q-preset-standard'),
+      sim: document.getElementById('q-preset-sim'),
+    };
+    function syncQuickPresetHighlight() {
+      const hit = detectArmyRulePreset({
+        autoAim: qAutoAim?.checked !== false,
+        markers: qMarkers?.checked !== false,
+        tps: qAllowTps?.checked !== false,
+        eff: Boolean(qExplosiveFf?.checked),
+      });
+      for (const [k, btn] of Object.entries(qPresetBtns)) {
+        btn?.classList.toggle('btn-p1', k === hit);
+      }
+    }
+    for (const [k, btn] of Object.entries(qPresetBtns)) {
+      btn?.addEventListener('click', () => {
+        const p = ARMY_RULE_PRESETS[k];
+        if (!p) return;
+        if (qAutoAim) qAutoAim.checked = p.autoAim;
+        if (qMarkers) qMarkers.checked = p.markers;
+        if (qAllowTps) qAllowTps.checked = p.tps;
+        if (qExplosiveFf) qExplosiveFf.checked = p.eff;
+        if (qAiSkill) qAiSkill.value = p.aiSkill;
+        syncQuickPresetHighlight();
+      });
+    }
+    for (const el of [qAutoAim, qMarkers, qAllowTps, qExplosiveFf]) {
+      el?.addEventListener('change', syncQuickPresetHighlight);
+    }
+    syncQuickPresetHighlight();
+
     function openQuick(opts = {}) {
       const sp = new URLSearchParams();
       const validMaps = ['ramelle_bridge', 'arnhem_station', 'normandy_beach', 'bunker_maze', 'abbey_courtyard', 'bocage_crossroads', 'toy_sandbox'];
@@ -529,10 +592,11 @@
       sp.set('team', qTeam?.value === 'red' ? 'red' : 'blue');
       sp.set('size', qSize.value || '12');
       sp.set('class', qClass.value || 'rifleman');
-      sp.set('skill', qAiSkill?.value || 'normal');
+      sp.set('skill', qAiSkill?.value || 'rookie');
       sp.set('autoaim', qAutoAim?.checked === false ? '0' : '1');
       sp.set('markers', qMarkers?.checked === false ? '0' : '1');
-      sp.set('eff', qExplosiveFf?.checked === false ? '0' : '1');
+      sp.set('tps', qAllowTps?.checked === false ? '0' : '1');
+      sp.set('eff', qExplosiveFf?.checked ? '1' : '0');
       sp.set('debug', qDebug?.checked ? '1' : '0');
       if (opts.touch) sp.set('touch', '1');
       if (opts.spectate) sp.set('spectate', '1');
@@ -711,12 +775,30 @@
       const aiSkillLabels = { rookie: 'ルーキー', normal: 'ノーマル', veteran: 'ベテラン' };
       add(`AI: ${aiSkillLabels[rules.aiSkill] || 'ノーマル'}`);
       add(rules.allowAutoAim !== false ? 'Auto照準: 許可' : 'Auto照準: 禁止');
-      add(rules.showMarkers !== false ? '頭上マーカー: ON' : '頭上マーカー: OFF');
-      add(rules.allowTps !== false ? 'TPS: 許可' : 'FPS固定');
-      add(rules.explosiveFriendlyFire !== false ? '爆発物FF: ON' : '爆発物FF: OFF');
+      add(rules.showMarkers !== false ? '敵マーカー: ON' : '敵マーカー: OFF');
+      add(rules.allowTps !== false ? 'TPS: 許可' : 'FPSのみ');
+      add(rules.explosiveFriendlyFire ? '爆発物FF: ON' : '爆発物FF: OFF');
       const pt = rules.perTeam || 12;
       const cap = pt >= 16 ? 3 : (pt >= 8 ? 2 : 1);
       add(`特別兵科上限: 各${cap}`);
+    }
+
+    const sPresetBtns = {
+      mobile: document.getElementById('rule-preset-mobile'),
+      casual: document.getElementById('rule-preset-casual'),
+      standard: document.getElementById('rule-preset-standard'),
+      sim: document.getElementById('rule-preset-sim'),
+    };
+    function syncServerPresetHighlight() {
+      const hit = detectArmyRulePreset({
+        autoAim: cfgAllowAutoAim?.checked !== false,
+        markers: cfgShowMarkers?.checked !== false,
+        tps: cfgAllowTps?.checked !== false,
+        eff: Boolean(cfgExplosiveFf?.checked),
+      });
+      for (const [k, btn] of Object.entries(sPresetBtns)) {
+        btn?.classList.toggle('btn-p1', k === hit);
+      }
     }
 
     function applyConfigToUi(cfg, force = false) {
@@ -737,8 +819,9 @@
         cfgAllowAutoAim.checked = cfg.armyAllowAutoAim !== false;
         if (cfgShowMarkers) cfgShowMarkers.checked = cfg.armyShowMarkers !== false;
         cfgAllowTps.checked = cfg.armyAllowTps !== false;
-        if (cfgExplosiveFf) cfgExplosiveFf.checked = cfg.armyExplosiveFriendlyFire !== false;
+        if (cfgExplosiveFf) cfgExplosiveFf.checked = Boolean(cfg.armyExplosiveFriendlyFire);
         cfgSpecMode.value = ['overview', 'tps', 'fps', 'none'].includes(cfg.armySpectatorMode) ? cfg.armySpectatorMode : 'overview';
+        syncServerPresetHighlight();
       }
     }
 
@@ -755,7 +838,7 @@
         armyAllowAutoAim: cfgAllowAutoAim.checked,
         armyShowMarkers: cfgShowMarkers ? cfgShowMarkers.checked : true,
         armyAllowTps: cfgAllowTps.checked,
-        armyExplosiveFriendlyFire: cfgExplosiveFf ? cfgExplosiveFf.checked : true,
+        armyExplosiveFriendlyFire: cfgExplosiveFf ? cfgExplosiveFf.checked : false,
         armySpectatorMode: cfgSpecMode.value,
       };
       send({ type: 'updateConfig', config: payload });
@@ -765,27 +848,23 @@
     document.getElementById('btn-save-config')?.addEventListener('click', saveServerConfig);
 
     const setRulePreset = (mode) => {
-      if (mode === 'mobile') {
-        cfgAllowAutoAim.checked = true;
-        if (cfgShowMarkers) cfgShowMarkers.checked = true;
-        cfgAllowTps.checked = true;
-        if (cfgAiSkill) cfgAiSkill.value = 'rookie';
-      } else if (mode === 'casual') {
-        cfgAllowAutoAim.checked = true;
-        if (cfgShowMarkers) cfgShowMarkers.checked = true;
-        cfgAllowTps.checked = true;
-        if (cfgAiSkill) cfgAiSkill.value = 'normal';
-      } else if (mode === 'hardcore') {
-        cfgAllowAutoAim.checked = false;
-        if (cfgShowMarkers) cfgShowMarkers.checked = false;
-        cfgAllowTps.checked = false;
-        if (cfgAiSkill) cfgAiSkill.value = 'veteran';
-      }
+      const p = ARMY_RULE_PRESETS[mode];
+      if (!p) return;
+      if (cfgAllowAutoAim) cfgAllowAutoAim.checked = p.autoAim;
+      if (cfgShowMarkers) cfgShowMarkers.checked = p.markers;
+      if (cfgAllowTps) cfgAllowTps.checked = p.tps;
+      if (cfgExplosiveFf) cfgExplosiveFf.checked = p.eff;
+      if (cfgAiSkill) cfgAiSkill.value = p.aiSkill;
+      syncServerPresetHighlight();
       saveServerConfig();
     };
-    document.getElementById('rule-preset-mobile')?.addEventListener('click', () => setRulePreset('mobile'));
-    document.getElementById('rule-preset-casual')?.addEventListener('click', () => setRulePreset('casual'));
-    document.getElementById('rule-preset-hardcore')?.addEventListener('click', () => setRulePreset('hardcore'));
+    for (const [k, btn] of Object.entries(sPresetBtns)) {
+      btn?.addEventListener('click', () => setRulePreset(k));
+    }
+    for (const el of [cfgAllowAutoAim, cfgShowMarkers, cfgAllowTps, cfgExplosiveFf]) {
+      el?.addEventListener('change', syncServerPresetHighlight);
+    }
+    syncServerPresetHighlight();
 
     // Server team & preset buttons
     document.getElementById('btn-kick-all')?.addEventListener('click', () => send({ type: 'armyKickAll' }));
@@ -797,6 +876,8 @@
     function openGameUrl(opts = {}) {
       const sp = new URLSearchParams();
       sp.set('online', '1');
+      const activeMap = latestLobby?.config?.armyMap || cfgArmyMap?.value;
+      if (activeMap) sp.set('map', activeMap);
       if (opts.spectate) {
         sp.set('spectate', opts.spectate);
       } else {

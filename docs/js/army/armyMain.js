@@ -27,7 +27,8 @@ const initialSpectate = isOnlineSpectator || params.get('spectate') === '1' || p
 const autoAimParam = params.get('autoaim');
 const initialAutoAim = autoAimParam !== '0';
 const initialShowMarkers = params.get('markers') !== '0';
-const initialExplosiveFf = params.get('eff') !== '0';
+const initialAllowTps = params.get('tps') !== '0';
+const initialExplosiveFf = params.get('eff') === '1';
 const rawSkillParam = params.get('skill');
 const initialAiSkill = ['rookie', 'normal', 'veteran'].includes(rawSkillParam)
   ? rawSkillParam
@@ -73,6 +74,17 @@ const classBtns = Array.from(document.querySelectorAll('[data-army-class]'));
 const touchLayer = document.getElementById('army-touch');
 const stickZone = document.getElementById('at-stick');
 const stickKnob = document.getElementById('at-knob');
+const atStickModeEl = document.getElementById('at-stick-mode');
+const atViewBtn = document.getElementById('at-view');
+const touchMenuBtn = document.getElementById('army-touch-menu');
+const mobileMenuOverlay = document.getElementById('army-mobile-menu');
+const amAutoAimBtn = document.getElementById('am-autoaim');
+const amMarkersBtn = document.getElementById('am-markers');
+const amAtmoBtn = document.getElementById('am-atmo');
+const amFsBtn = document.getElementById('am-fs');
+const amRestartBtn = document.getElementById('am-restart');
+const amCloseBtn = document.getElementById('am-close');
+const dismissPortraitBtn = document.getElementById('btn-army-dismiss-portrait');
 const fpsHint = document.getElementById('fps-hint');
 const deathCaptionEl = document.getElementById('army-death-caption');
 const respawnOverlay = document.getElementById('army-respawn-overlay');
@@ -132,7 +144,12 @@ const audio = new ArmyAudio();
 let latestSnap = null;
 let playerYaw = -Math.PI / 2; // facing east across the stone bridge (synced from spawn yaw in online mode)
 let playerPitch = 0;
-let tpsMode = true; // over-the-shoulder TPS by default; ADS snaps into crisp FPS sights!
+let tpsMode = initialAllowTps; // over-the-shoulder TPS by default; ADS snaps into crisp FPS sights!
+const isTpsLockedOff = () => (isOnline ? serverRules.allowTps === false : !initialAllowTps);
+if (!isOnline && !initialAllowTps && btnView) {
+  btnView.disabled = true;
+  btnView.textContent = '視点: FPS (のみ)';
+}
 let isTouch = isTouchModeInit;
 let autoAimOn = initialAutoAim;
 let showMarkersOn = initialShowMarkers;
@@ -234,6 +251,8 @@ function syncSpectateUI() {
     btnSpecSpeed.classList.toggle('active', specSpeed > 1);
   }
   touchLayer?.classList.toggle('on', isTouch && !spectateMode);
+  gameContainer?.classList.toggle('touch-mode', isTouch && !spectateMode);
+  if (!isTouch || spectateMode) mobileMenuOverlay?.classList.add('hidden');
   if (fpsHint) {
     if (spectateMode) {
       fpsHint.style.display = spectateCam === 'overview' ? '' : 'none';
@@ -301,6 +320,10 @@ function syncAtmoUI() {
     btnAtmo.textContent = atmoQuality === 'high' ? '雰囲気: 高' : '雰囲気: 軽';
     btnAtmo.classList.toggle('active', atmoQuality === 'high');
   }
+  if (amAtmoBtn) {
+    amAtmoBtn.textContent = atmoQuality === 'high' ? '雰囲気: 高' : '雰囲気: 軽';
+    amAtmoBtn.classList.toggle('btn-accent', atmoQuality === 'high');
+  }
   if (atmoBlurLayer) {
     atmoBlurLayer.classList.toggle('atmo-low', atmoQuality !== 'high');
     if (atmoQuality !== 'high') {
@@ -309,9 +332,31 @@ function syncAtmoUI() {
   }
 }
 
+function syncMobileMenuUI() {
+  if (amAutoAimBtn) {
+    amAutoAimBtn.textContent = autoAimOn ? 'Auto照準: ON' : 'Auto照準: OFF';
+    amAutoAimBtn.classList.toggle('btn-accent', autoAimOn);
+    amAutoAimBtn.disabled = Boolean(isOnline && serverRules.allowAutoAim === false);
+  }
+  if (amMarkersBtn) {
+    amMarkersBtn.textContent = showMarkersOn ? 'マーカー: ON' : 'マーカー: OFF';
+    amMarkersBtn.classList.toggle('btn-accent', showMarkersOn);
+    amMarkersBtn.disabled = Boolean(isOnline && serverRules.showMarkers === false);
+  }
+  if (amAtmoBtn) {
+    amAtmoBtn.textContent = atmoQuality === 'high' ? '雰囲気: 高' : '雰囲気: 軽';
+    amAtmoBtn.classList.toggle('btn-accent', atmoQuality === 'high');
+  }
+  if (amRestartBtn) {
+    amRestartBtn.style.display = isOnline ? 'none' : '';
+  }
+}
+
 function applyTouchMode(on) {
   isTouch = Boolean(on);
   touchLayer?.classList.toggle('on', isTouch && !spectateMode);
+  gameContainer?.classList.toggle('touch-mode', isTouch && !spectateMode);
+  if (!isTouch) mobileMenuOverlay?.classList.add('hidden');
   renderer.setMaxPixelRatio(isTouch ? 1.25 : 2);
   if (btnTouch) btnTouch.textContent = isTouch ? 'Touch: ON' : 'Touch';
   if (btnAutoAim) {
@@ -322,7 +367,9 @@ function applyTouchMode(on) {
     btnMarkers.textContent = showMarkersOn ? 'マーカー: ON' : 'マーカー: OFF';
     btnMarkers.classList.toggle('active', showMarkersOn);
   }
+  syncMobileMenuUI();
   syncSpectateUI();
+  syncClassButtons(latestSnap?.soldiers?.find((s) => s.id === mySlotId));
 }
 function syncDebugUI() {
   debugBar?.classList.toggle('hidden', !debugOpen);
@@ -362,7 +409,8 @@ function syncClassButtons(self) {
     if (!b.dataset.baseLabel) b.dataset.baseLabel = b.textContent.trim();
     const u = teamUsage?.[cid];
     const hasCap = u && typeof u.cap === 'number';
-    b.textContent = hasCap ? `${b.dataset.baseLabel} (${u.count}/${u.cap})` : b.dataset.baseLabel;
+    const label = (isTouch && b.dataset.shortLabel) ? b.dataset.shortLabel : b.dataset.baseLabel;
+    b.textContent = hasCap ? `${label} (${u.count}/${u.cap})` : label;
     b.classList.toggle('active', cid === active);
     const isFull = Boolean(hasCap && u.humans >= u.cap && self?.classId !== cid && self?.nextClassId !== cid);
     b.classList.toggle('full', isFull);
@@ -443,10 +491,13 @@ function chooseClass(classId, immediate = false) {
 }
 
 for (const b of classBtns) {
-  b.addEventListener('click', () => chooseClass(b.dataset.armyClass, false));
+  b.addEventListener('click', () => {
+    chooseClass(b.dataset.armyClass, false);
+    if (b.closest('#army-mobile-menu')) setMobileMenuOpen(false);
+  });
 }
 btnView?.addEventListener('click', () => {
-  if (isOnline && serverRules.allowTps === false) return;
+  if (isTpsLockedOff()) return;
   tpsMode = !tpsMode;
   btnView.textContent = tpsMode ? '視点: TPS (V)' : '視点: FPS (V)';
 });
@@ -656,7 +707,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.code === 'KeyV') {
-    if (isOnline && serverRules.allowTps === false) return;
+    if (isTpsLockedOff()) return;
     tpsMode = !tpsMode;
     if (btnView) btnView.textContent = tpsMode ? '視点: TPS (V)' : '視点: FPS (V)';
   }
@@ -751,6 +802,7 @@ if (stickZone && stickKnob) {
     e.preventDefault();
     const t = e.changedTouches[0];
     stickTouchId = t.identifier;
+    stickZone.classList.add('dragging');
     updateStick(t);
   }, { passive: false });
   stickZone.addEventListener('touchmove', (e) => {
@@ -768,6 +820,7 @@ if (stickZone && stickKnob) {
         stickTouchId = null;
         touchMoveX = 0;
         touchMoveY = 0;
+        stickZone.classList.remove('dragging');
         stickKnob.style.transform = '';
       }
     }
@@ -790,8 +843,9 @@ glCanvas.addEventListener('touchstart', (e) => {
     return;
   }
   if (!isTouch || spectateMode || lookTouchId !== null) return;
+  const stickDeadX = Math.max(155, Math.min(220, window.innerWidth * 0.30));
   for (const t of e.changedTouches) {
-    if (t.clientX > 155) {
+    if (t.clientX > stickDeadX) {
       lookTouchId = t.identifier;
       lookLastX = t.clientX;
       lookLastY = t.clientY;
@@ -850,12 +904,34 @@ const bindTap = (id, fn) => {
   el.addEventListener('click', (e) => { if (e.detail === 0 || !isTouch) fn(); });
 };
 const fireBtn = document.getElementById('at-fire');
+function resetTouchInput() {
+  touchFire = false;
+  touchMoveX = 0;
+  touchMoveY = 0;
+  stickTouchId = null;
+  lookTouchId = null;
+  fireBtn?.classList.remove('pressed');
+  stickZone?.classList.remove('dragging');
+  if (stickKnob) stickKnob.style.transform = '';
+}
+function setMobileMenuOpen(open) {
+  if (!mobileMenuOverlay) return;
+  const show = Boolean(open);
+  mobileMenuOverlay.classList.toggle('hidden', !show);
+  if (show) {
+    resetTouchInput();
+    syncMobileMenuUI();
+    syncClassButtons(latestSnap?.soldiers?.find((s) => s.id === mySlotId));
+  }
+}
 if (fireBtn) {
-  fireBtn.addEventListener('touchstart', (e) => { e.preventDefault(); touchFire = true; }, { passive: false });
-  fireBtn.addEventListener('touchend', () => { touchFire = false; });
-  fireBtn.addEventListener('touchcancel', () => { touchFire = false; });
-  fireBtn.addEventListener('mousedown', () => { touchFire = true; });
-  window.addEventListener('mouseup', () => { touchFire = false; });
+  const pressFire = (e) => { if (e.cancelable) e.preventDefault(); touchFire = true; fireBtn.classList.add('pressed'); };
+  const releaseFire = () => { touchFire = false; fireBtn.classList.remove('pressed'); };
+  fireBtn.addEventListener('touchstart', pressFire, { passive: false });
+  fireBtn.addEventListener('touchend', releaseFire);
+  fireBtn.addEventListener('touchcancel', releaseFire);
+  fireBtn.addEventListener('mousedown', pressFire);
+  window.addEventListener('mouseup', releaseFire);
 }
 const atAdsBtn = document.getElementById('at-ads');
 const atCrouchBtn = document.getElementById('at-crouch');
@@ -864,6 +940,21 @@ const atDigBtn = document.getElementById('at-dig');
 function syncMobileToggles() {
   atAdsBtn?.classList.toggle('active', adsToggle);
   atCrouchBtn?.classList.toggle('active', crouchToggle);
+  if (atViewBtn) {
+    const tpsLockedOff = isTpsLockedOff();
+    atViewBtn.textContent = tpsMode ? 'TPS' : 'FPS';
+    atViewBtn.classList.toggle('active', !tpsMode);
+    atViewBtn.style.opacity = tpsLockedOff ? '0.42' : '';
+  }
+  if (fireBtn) {
+    fireBtn.textContent = binoActive ? '要請' : '射撃';
+    fireBtn.classList.toggle('bino-fire', binoActive);
+  }
+  if (atStickModeEl) {
+    atStickModeEl.textContent = crouchToggle
+      ? 'しゃがみ'
+      : ((touchMoveY > 0.85 && !adsToggle && !binoActive) ? 'ダッシュ' : '移動');
+  }
   const self = latestSnap?.soldiers?.find((s) => s.id === mySlotId);
   if (atBinoBtn) {
     const showBino = !spectateMode && self?.classId === 'officer';
@@ -895,7 +986,47 @@ bindTap('at-crouch', () => { crouchToggle = !crouchToggle; syncMobileToggles(); 
 bindTap('at-reload', () => { pendingReload = true; });
 bindTap('at-bino', () => toggleBinoculars());
 bindTap('at-dig', () => triggerClassSkill());
-bindTap('at-view', () => { if (!(isOnline && serverRules.allowTps === false)) tpsMode = !tpsMode; });
+bindTap('at-view', () => { if (!isTpsLockedOff()) { tpsMode = !tpsMode; if (btnView) btnView.textContent = tpsMode ? '視点: TPS (V)' : '視点: FPS (V)'; syncMobileToggles(); } });
+touchMenuBtn?.addEventListener('click', () => setMobileMenuOpen(true));
+amCloseBtn?.addEventListener('click', () => setMobileMenuOpen(false));
+mobileMenuOverlay?.addEventListener('click', (e) => { if (e.target === mobileMenuOverlay) setMobileMenuOpen(false); });
+amAutoAimBtn?.addEventListener('click', () => {
+  if (isOnline && serverRules.allowAutoAim === false) return;
+  autoAimOn = !autoAimOn;
+  if (!autoAimOn) resetAutoAimState(autoAimState);
+  applyTouchMode(isTouch);
+});
+amMarkersBtn?.addEventListener('click', () => {
+  if (isOnline && serverRules.showMarkers === false) return;
+  showMarkersOn = !showMarkersOn;
+  applyTouchMode(isTouch);
+});
+amAtmoBtn?.addEventListener('click', () => {
+  atmoQuality = atmoQuality === 'high' ? 'low' : 'high';
+  syncAtmoUI();
+});
+amFsBtn?.addEventListener('click', () => {
+  if (!document.fullscreenElement) {
+    document.documentElement.requestFullscreen?.().catch(() => {});
+  } else {
+    document.exitFullscreen?.().catch(() => {});
+  }
+});
+amRestartBtn?.addEventListener('click', () => {
+  if (isOnline) return;
+  transport?.resetMatch();
+  resetTouchInput();
+  clearDeathAftermath();
+  hitMarker = null;
+  damageArcs = [];
+  killFeed = [];
+  lastResultSig = '';
+  resultOverlay?.classList.add('hidden');
+  setMobileMenuOpen(false);
+});
+dismissPortraitBtn?.addEventListener('click', () => {
+  touchLayer?.classList.add('portrait-dismissed');
+});
 
 btnArmyRematch?.addEventListener('click', () => {
   if (isOnline) {
@@ -905,6 +1036,8 @@ btnArmyRematch?.addEventListener('click', () => {
     return;
   }
   transport?.resetMatch();
+  resetTouchInput();
+  clearDeathAftermath();
   hitMarker = null;
   damageArcs = [];
   killFeed = [];
@@ -1044,6 +1177,8 @@ function applyServerRules(rules) {
     btnMarkers.classList.toggle('active', showMarkersOn);
   }
   if (btnView) btnView.disabled = !serverRules.allowTps;
+  syncMobileMenuUI();
+  syncMobileToggles();
 }
 
 function onIncomingSnapshot(snap) {
@@ -1081,6 +1216,8 @@ if (isOnline) {
       if (msg.type === 'armyState') {
         onIncomingSnapshot(msg);
       } else if (msg.type === 'armyMatchStarted') {
+        resetTouchInput();
+        clearDeathAftermath();
         hitMarker = null;
         damageArcs = [];
         killFeed = [];
@@ -1216,8 +1353,10 @@ function frame(now) {
       deathState.elapsed = 0;
       padAdsToggle = false;
       padClassCursor = self.nextClassId || self.classId || 'rifleman';
+      resetTouchInput();
     }
     prevAlive = Boolean(self.alive);
+    touchLayer?.classList.toggle('dead-hide', !self?.alive || Boolean(latestSnap?.match?.ended));
     syncClassButtons(self);
     if (!self.alive && !latestSnap?.match?.ended) {
       deathState.active = true;
@@ -1241,6 +1380,7 @@ function frame(now) {
         }
       }
     } else if (latestSnap?.match?.ended) {
+      resetTouchInput();
       clearDeathAftermath();
     }
   }
@@ -1280,7 +1420,7 @@ function frame(now) {
     const viewBack = edge('back', Boolean(pad.buttons[8]?.pressed));
     const viewR3 = edge('r3', Boolean(pad.buttons[11]?.pressed));
     if (viewBack || viewR3) { // BACK / R3: view toggle (FPS <-> TPS)
-      if (!(isOnline && serverRules.allowTps === false)) {
+      if (!isTpsLockedOff()) {
         tpsMode = !tpsMode;
         if (btnView) btnView.textContent = tpsMode ? '視点: TPS (V)' : '視点: FPS (V)';
       }
@@ -1312,14 +1452,17 @@ function frame(now) {
     const kbRight = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
     const kbLean = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
     const kbSprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
+    const totalFwd = Math.max(-1, Math.min(1, kbFwd + touchMoveY + padFwd));
+    const totalRight = Math.max(-1, Math.min(1, kbRight + touchMoveX + padRight));
     const rawFire = Boolean(mouseFire || touchFire || padFire || keys.has('Space'));
-    if (kbSprint && kbFwd > 0.35 && binoActive) binoActive = false;
+    if ((kbSprint || padSprint) && totalFwd > 0.35 && binoActive) binoActive = false;
     if (binoActive && self?.alive) {
       binoTarget = raycastArmyMortarTarget(getSoldierAdsOrigin(self), getAimDir(playerYaw, playerPitch), latestSnap?.coverStates, latestSnap?.trenches, latestSnap?.sandbags, latestSnap?.mapId);
     }
     adsActive = !binoActive && Boolean(mouseAds || adsToggle || padAds || dbgAdsHold);
     const weaponBusy = (self?.boltTimer || 0) > 0 || (self?.reloadTimer || 0) > 0;
-    if (autoAimOn && adsActive && !binoActive && !weaponBusy && self?.alive && latestSnap) {
+    const followThrough = (self?.boltDelayTimer || 0) > 0;
+    if (autoAimOn && adsActive && !binoActive && !weaponBusy && !followThrough && self?.alive && latestSnap) {
       const assisted = stepArmyAutoAim({
         self,
         soldiers: latestSnap.soldiers,
@@ -1355,14 +1498,18 @@ function frame(now) {
       wantFire = false;
     }
     prevWantFire = rawFire;
+    if (crouchToggle && (kbSprint || padSprint) && totalFwd > 0.35 && !binoActive && !adsActive && !wantFire && (self?.reloadTimer || 0) <= 0) {
+      crouchToggle = false;
+      syncDebugUI();
+    }
     syncMobileToggles();
 
     const nextInput = {
-      moveFwd: Math.max(-1, Math.min(1, kbFwd + touchMoveY + padFwd)),
-      moveRight: Math.max(-1, Math.min(1, kbRight + touchMoveX + padRight)),
+      moveFwd: totalFwd,
+      moveRight: totalRight,
       aimYaw: playerYaw,
       aimPitch: playerPitch,
-      sprint: !binoActive && (kbSprint || padSprint || (isTouch && touchMoveY > 0.85 && !adsActive)),
+      sprint: !binoActive && (kbSprint || padSprint || (isTouch && touchMoveY > 0.85 && !adsActive && !crouchToggle)),
       crouch: crouchToggle,
       ads: adsActive,
       lean: Math.max(-1, Math.min(1, kbLean + padLean)),

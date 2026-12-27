@@ -268,7 +268,7 @@ test('TANK frontend modules use ../../games/ relative imports (never ../../../ga
   }
 });
 
-test('server serves portal, WING, TANK, /games/tank/*, and ARMY prototypes with HTTP 200', async () => {
+test('server serves portal, WING, TANK, /games/tank/*, and ARMY with HTTP 200', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bs-routes-'));
   const gs = await createGameServer({
     port: 0,
@@ -279,7 +279,7 @@ test('server serves portal, WING, TANK, /games/tank/*, and ARMY prototypes with 
   });
   try {
     const base = `http://127.0.0.1:${gs.port}`;
-    for (const p of ['/', '/wing.html', '/tank.html', '/tank-game.html', '/games/tank/tankTypes.js', '/army-topdown.html', '/army-fps.html']) {
+    for (const p of ['/', '/wing.html', '/tank.html', '/tank-game.html', '/games/tank/tankTypes.js', '/army.html', '/army-fps.html']) {
       const res = await fetch(`${base}${p}`);
       assert.equal(res.status, 200, `expected HTTP 200 for ${p}, got ${res.status}`);
     }

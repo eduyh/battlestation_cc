@@ -148,6 +148,10 @@
       outline: 2px solid #ffd86b;
       box-shadow: 0 0 10px rgba(255, 216, 107, 0.55);
     }
+    #game-container.touch-mode .army-nav { display: none; }
+    #game-container.touch-mode #audio-banner { bottom: 60px; }
+    #game-container.touch-mode .respawn-hint-pad { display: none; }
+    #game-container:not(.touch-mode) .respawn-hint-touch { display: none; }
     #army-touch {
       position: absolute;
       inset: 0;
@@ -155,30 +159,136 @@
       pointer-events: none;
       display: none;
       touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
     }
     #army-touch.on { display: block; }
-    .at-stick {
+    .army-portrait-guard {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(6, 10, 16, 0.94);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      color: #f0f6fc;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      pointer-events: auto;
+      text-align: center;
+      padding: 24px;
+    }
+    .army-portrait-icon { font-size: 2.2rem; }
+    .army-portrait-text { font-size: 0.98rem; font-weight: 800; color: #ffe082; }
+    .army-portrait-sub { font-size: 0.78rem; color: #b7cadb; }
+    @media (orientation: portrait) {
+      #army-touch.on:not(.portrait-dismissed) .army-portrait-guard { display: flex; }
+    }
+    #army-touch-menu {
+      position: absolute;
+      top: max(8px, env(safe-area-inset-top));
+      left: max(10px, env(safe-area-inset-left));
+      pointer-events: auto;
+      padding: 6px 13px;
+      border-radius: 999px;
+      background: rgba(10, 16, 24, 0.76);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      border: 1px solid rgba(160, 200, 240, 0.36);
+      color: #f0f6fc;
+      font-size: 0.72rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      touch-action: none;
+      cursor: pointer;
+    }
+    #army-touch-menu:active {
+      transform: scale(0.94);
+      background: rgba(30, 48, 68, 0.88);
+    }
+    .at-controls-wrap {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 1;
+      transition: opacity 0.35s ease;
+    }
+    #army-touch.dead-hide .at-controls-wrap {
+      opacity: 0;
+      pointer-events: none;
+    }
+    #army-touch.dead-hide .at-controls-wrap * {
+      pointer-events: none !important;
+    }
+    .at-left-controls {
       position: absolute;
       left: max(14px, env(safe-area-inset-left));
       bottom: max(14px, env(safe-area-inset-bottom));
-      width: 112px;
-      height: 112px;
+      pointer-events: none;
+    }
+    .at-stick {
+      position: relative;
+      width: 124px;
+      height: 124px;
       border-radius: 50%;
-      background: rgba(10, 16, 22, 0.36);
+      background: radial-gradient(circle, rgba(16, 24, 34, 0.34) 0%, rgba(10, 16, 22, 0.56) 100%);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
       border: 2px solid rgba(255, 255, 255, 0.25);
+      box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.35);
       pointer-events: auto;
       touch-action: none;
+      transition: border-color 0.12s ease, box-shadow 0.12s ease;
     }
+    .at-stick.dragging {
+      border-color: rgba(240, 191, 98, 0.78);
+      box-shadow: inset 0 0 20px rgba(240, 191, 98, 0.16), 0 0 14px rgba(240, 191, 98, 0.22);
+    }
+    .at-stick-cross {
+      position: absolute;
+      inset: 14px;
+      border-radius: 50%;
+      border: 1px dashed rgba(255, 255, 255, 0.14);
+      pointer-events: none;
+    }
+    .at-stick-cross::before,
+    .at-stick-cross::after {
+      content: '';
+      position: absolute;
+      background: rgba(255, 255, 255, 0.12);
+    }
+    .at-stick-cross::before { left: 50%; top: 0; bottom: 0; width: 1px; transform: translateX(-50%); }
+    .at-stick-cross::after { top: 50%; left: 0; right: 0; height: 1px; transform: translateY(-50%); }
     .at-knob {
       position: absolute;
       left: 50%;
       top: 50%;
-      width: 44px;
-      height: 44px;
-      margin: -22px 0 0 -22px;
+      width: 48px;
+      height: 48px;
+      margin: -24px 0 0 -24px;
       border-radius: 50%;
-      background: rgba(240, 191, 98, 0.72);
-      border: 2px solid rgba(255, 240, 200, 0.9);
+      background: radial-gradient(circle at 35% 32%, rgba(255, 224, 150, 0.92), rgba(226, 168, 66, 0.72));
+      border: 2px solid rgba(255, 245, 214, 0.9);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+      pointer-events: none;
+    }
+    .at-stick-mode {
+      position: absolute;
+      left: 50%;
+      bottom: -8px;
+      transform: translateX(-50%);
+      padding: 1px 8px;
+      border-radius: 999px;
+      background: rgba(10, 16, 24, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      color: #dbe8f5;
+      font-size: 0.60rem;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
       pointer-events: none;
     }
     .at-right {
@@ -188,39 +298,126 @@
       display: flex;
       flex-direction: column;
       align-items: flex-end;
-      gap: 6px;
+      gap: 8px;
       pointer-events: none;
     }
     .at-util {
-      display: flex;
-      gap: 5px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(56px, 1fr));
+      gap: 6px;
       pointer-events: auto;
     }
     .at-primary {
       display: flex;
-      gap: 8px;
+      gap: 10px;
       align-items: flex-end;
       pointer-events: auto;
     }
     .at-btn {
-      height: 34px;
-      min-width: 50px;
-      padding: 0 8px;
-      border-radius: 8px;
-      background: rgba(12, 18, 26, 0.72);
-      border: 1px solid rgba(255, 255, 255, 0.3);
+      height: 36px;
+      min-width: 56px;
+      padding: 0 9px;
+      border-radius: 9px;
+      background: rgba(12, 18, 26, 0.74);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      border: 1px solid rgba(255, 255, 255, 0.28);
       color: #f0f6fc;
-      font-size: 0.68rem;
+      font-size: 0.70rem;
       font-weight: 800;
       touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      transition: transform 0.08s ease, background 0.12s ease, border-color 0.12s ease;
     }
-    .at-btn.ads { width: 56px; height: 56px; border-radius: 50%; background: rgba(45, 95, 145, 0.65); }
+    .at-btn:active,
+    .at-btn.pressed {
+      transform: scale(0.94);
+    }
+    .at-btn.ads {
+      width: 60px;
+      height: 60px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, rgba(72, 134, 198, 0.78), rgba(34, 72, 118, 0.74));
+      border-color: rgba(170, 212, 255, 0.58);
+      font-size: 0.74rem;
+    }
     .at-btn.active {
-      background: rgba(76, 163, 255, 0.62);
-      border-color: rgba(185, 226, 255, 0.95);
-      box-shadow: 0 0 10px rgba(95, 185, 255, 0.5);
+      background: rgba(76, 163, 255, 0.66);
+      border-color: rgba(185, 226, 255, 0.96);
+      box-shadow: 0 0 12px rgba(95, 185, 255, 0.5);
     }
-    .at-btn.fire { width: 72px; height: 72px; border-radius: 50%; background: rgba(215, 78, 46, 0.84); border-color: #ffb299; font-size: 0.78rem; }
+    .at-btn.fire {
+      width: 78px;
+      height: 78px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, rgba(242, 106, 70, 0.92), rgba(188, 52, 28, 0.88));
+      border: 2px solid rgba(255, 192, 168, 0.92);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+      font-size: 0.84rem;
+    }
+    .at-btn.fire.bino-fire {
+      background: radial-gradient(circle at 35% 30%, rgba(255, 214, 92, 0.94), rgba(196, 136, 24, 0.90));
+      border-color: #fff0b3;
+      color: #1a1204;
+    }
+    #army-mobile-menu {
+      position: fixed;
+      inset: 0;
+      z-index: 55;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(6, 10, 16, 0.74);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+    }
+    #army-mobile-menu.hidden { display: none; }
+    .mobile-menu-card {
+      width: min(94vw, 440px);
+      background: rgba(12, 18, 26, 0.94);
+      border: 1px solid rgba(155, 200, 245, 0.34);
+      border-radius: 12px;
+      padding: 14px 16px;
+      color: #eef5fc;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.55);
+    }
+    .mobile-menu-title {
+      font-size: 0.96rem;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      text-align: center;
+      color: #ffe082;
+    }
+    .mobile-class-grid,
+    .mobile-toggle-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+    }
+    .mobile-menu-actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: center;
+      padding-top: 6px;
+      border-top: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    @media (max-height: 440px) {
+      .at-stick { width: 110px; height: 110px; }
+      .at-knob { width: 42px; height: 42px; margin: -21px 0 0 -21px; }
+      .at-btn { height: 32px; min-width: 52px; font-size: 0.66rem; }
+      .at-btn.ads { width: 54px; height: 54px; }
+      .at-btn.fire { width: 70px; height: 70px; font-size: 0.78rem; }
+      .respawn-dock { padding: 8px 12px; gap: 6px; }
+      #army-death-caption { bottom: max(110px, calc(env(safe-area-inset-bottom) + 104px)); font-size: 0.74rem; }
+      .mobile-menu-card { padding: 10px 12px; gap: 7px; }
+    }
     #army-spectate-bar {
       position: absolute;
       left: 50%;
@@ -454,18 +651,57 @@
     <div id="fps-hint">画面クリックで照準ロック（Esc解除） ／ WASD移動・Shift走・C/Ctrlしゃがみ・Q/E左右リーン・R装填 ／ 左射撃・右ADS(遮蔽自動覗き) ／ F特殊(双眼鏡/土嚢/塹壕/煙幕) ／ V視点 ／ 1〜4兵科</div>
 
     <div id="army-touch">
-      <div class="at-stick" id="at-stick"><div class="at-knob" id="at-knob"></div></div>
-      <div class="at-right">
-        <div class="at-util">
-          <button type="button" class="at-btn" id="at-bino" style="display:none;">双眼鏡</button>
-          <button type="button" class="at-btn" id="at-dig" style="display:none;">土嚢</button>
-          <button type="button" class="at-btn" id="at-view">視点</button>
-          <button type="button" class="at-btn" id="at-crouch">しゃがみ</button>
-          <button type="button" class="at-btn" id="at-reload">装填</button>
+      <div class="army-portrait-guard">
+        <div class="army-portrait-icon">📱↻</div>
+        <div class="army-portrait-text">スマホを横持ちにしてください</div>
+        <div class="army-portrait-sub">バーチャル操作は横持ち（ランドスケープ）に最適化されています</div>
+        <button type="button" class="btn btn-sm" id="btn-army-dismiss-portrait">このまま続ける</button>
+      </div>
+      <button type="button" id="army-touch-menu" aria-label="メニュー">MENU</button>
+      <div class="at-controls-wrap">
+        <div class="at-left-controls">
+          <div class="at-stick" id="at-stick">
+            <div class="at-stick-cross"></div>
+            <div class="at-knob" id="at-knob"></div>
+            <span class="at-stick-mode" id="at-stick-mode">移動</span>
+          </div>
         </div>
-        <div class="at-primary">
-          <button type="button" class="at-btn ads" id="at-ads">ADS</button>
-          <button type="button" class="at-btn fire" id="at-fire">射撃</button>
+        <div class="at-right">
+          <div class="at-util">
+            <button type="button" class="at-btn" id="at-bino" style="display:none;">双眼鏡</button>
+            <button type="button" class="at-btn" id="at-dig" style="display:none;">土嚢</button>
+            <button type="button" class="at-btn" id="at-reload">装填</button>
+            <button type="button" class="at-btn" id="at-crouch">しゃがみ</button>
+            <button type="button" class="at-btn" id="at-view">TPS</button>
+          </div>
+          <div class="at-primary">
+            <button type="button" class="at-btn ads" id="at-ads">ADS</button>
+            <button type="button" class="at-btn fire" id="at-fire">射撃</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div id="army-mobile-menu" class="hidden" role="dialog" aria-modal="true" aria-label="メニュー">
+      <div class="mobile-menu-card">
+        <div class="mobile-menu-title">MENU</div>
+        <div class="muted" style="font-size:0.72rem;text-align:center;">次の出撃兵科</div>
+        <div class="mobile-class-grid">
+          <button type="button" class="btn btn-sm" data-army-class="officer">オフィサー</button>
+          <button type="button" class="btn btn-sm active" data-army-class="rifleman">ライフルマン</button>
+          <button type="button" class="btn btn-sm" data-army-class="sniper">スナイパー</button>
+          <button type="button" class="btn btn-sm" data-army-class="gunner">ガンナー</button>
+        </div>
+        <div class="mobile-toggle-grid">
+          <button type="button" class="btn btn-sm" id="am-autoaim">Auto照準: ON</button>
+          <button type="button" class="btn btn-sm" id="am-markers">マーカー: ON</button>
+          <button type="button" class="btn btn-sm" id="am-atmo">雰囲気: 軽</button>
+          <button type="button" class="btn btn-sm" id="am-fs">全画面</button>
+        </div>
+        <div class="mobile-menu-actions">
+          <button type="button" class="btn btn-sm" id="am-restart">再戦</button>
+          <a href="./army.html" id="am-lobby" class="btn btn-sm" style="text-decoration:none;">ロビーへ戻る</a>
+          <button type="button" class="btn btn-sm btn-accent" id="am-close">閉じる</button>
         </div>
       </div>
     </div>
@@ -477,12 +713,13 @@
     <div id="army-respawn-overlay" class="hidden">
       <div class="respawn-dock">
         <div style="font-size:1.05rem;font-weight:800;color:#ff9b8a;">戦死 — 再出撃まで <span id="army-respawn-timer">7.0s</span></div>
-        <div class="muted" style="font-size:0.78rem;">次の出撃兵科を選択できます（左右で選択・Aで決定 ／ 前線拠点から再出撃）</div>
+        <div class="muted respawn-hint-pad" style="font-size:0.78rem;">次の出撃兵科を選択できます（左右で選択・Aで決定 ／ 前線拠点から再出撃）</div>
+        <div class="muted respawn-hint-touch" style="font-size:0.74rem;">次の出撃兵科をタップで選択（前線拠点から再出撃）</div>
         <div class="army-class-pick">
-          <button type="button" class="btn btn-sm" data-army-class="officer">1: オフィサー（Thompson / MP40）</button>
-          <button type="button" class="btn btn-sm active" data-army-class="rifleman">2: ライフルマン（M1 Garand / G43）</button>
-          <button type="button" class="btn btn-sm" data-army-class="sniper">3: スナイパー（Springfield / Kar98k）</button>
-          <button type="button" class="btn btn-sm" data-army-class="gunner">4: ガンナー（BAR / MG34）</button>
+          <button type="button" class="btn btn-sm" data-army-class="officer" data-short-label="オフィサー">1: オフィサー（Thompson / MP40）</button>
+          <button type="button" class="btn btn-sm active" data-army-class="rifleman" data-short-label="ライフルマン">2: ライフルマン（M1 Garand / G43）</button>
+          <button type="button" class="btn btn-sm" data-army-class="sniper" data-short-label="スナイパー">3: スナイパー（Springfield / Kar98k）</button>
+          <button type="button" class="btn btn-sm" data-army-class="gunner" data-short-label="ガンナー">4: ガンナー（BAR / MG34）</button>
         </div>
       </div>
     </div>

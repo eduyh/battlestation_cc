@@ -352,6 +352,7 @@ export class ArmyWorld {
         ammo: wp.magSize,
         magSize: wp.magSize,
         reloadTimer: 0,
+        boltDelayTimer: 0,
         boltTimer: 0,
         fireCooldown: 0,
         bloom: 0,
@@ -454,6 +455,7 @@ export class ArmyWorld {
     ai.ammo = wp.magSize;
     ai.magSize = wp.magSize;
     ai.reloadTimer = 0;
+    ai.boltDelayTimer = 0;
     ai.boltTimer = 0;
     ai.fireCooldown = 0;
     ai.bloom = 0;
@@ -577,6 +579,7 @@ export class ArmyWorld {
     s.ammo = wp.magSize;
     s.magSize = wp.magSize;
     s.reloadTimer = 0;
+    s.boltDelayTimer = 0;
     s.boltTimer = 0;
     s.fireCooldown = 0;
     s.bloom = 0;
@@ -661,6 +664,7 @@ export class ArmyWorld {
     s.ammo = wp.magSize;
     s.magSize = wp.magSize;
     s.reloadTimer = 0;
+    s.boltDelayTimer = 0;
     s.boltTimer = 0;
     s.fireCooldown = 0;
     s.bloom = 0;
@@ -754,6 +758,8 @@ export class ArmyWorld {
     if (s.ammo >= wp.magSize) return false;
     const isEmpty = s.ammo === 0;
     s.reloadTimer = wp.reloadSec;
+    s.boltDelayTimer = 0;
+    s.boltTimer = 0;
     s.sprinting = false;
     this.emitEvent({
       type: 'reload',
@@ -768,7 +774,7 @@ export class ArmyWorld {
 
   fireWeapon(s) {
     const wp = getArmyWeaponSpec(s.team, s.classId);
-    if (!s.alive || s.reloadTimer > 0 || s.boltTimer > 0 || s.fireCooldown > 0) return false;
+    if (!s.alive || s.reloadTimer > 0 || s.boltDelayTimer > 0 || s.boltTimer > 0 || s.fireCooldown > 0) return false;
     if (s.ammo <= 0) {
       this.startReload(s);
       return false;
@@ -778,9 +784,14 @@ export class ArmyWorld {
     s.shotsFired++;
     s.fireCooldown = 60 / wp.rpm;
     if (wp.boltAction && s.ammo > 0) {
-      // Un-scope & cycle bolt before next shot (~2.0s bolt + ~1.0s re-scope = ~3.0s cadence)
-      s.boltTimer = wp.boltCycleSec || 2.0;
-      s.ads = false;
+      // Hold scope/reticle for follow-through (1.0s) so the shooter sees the shot land before cycling bolt
+      const delay = wp.boltDelaySec ?? 1.0;
+      if (delay > 0) {
+        s.boltDelayTimer = delay;
+      } else {
+        s.boltTimer = wp.boltCycleSec || 2.0;
+        s.ads = false;
+      }
     }
     s.spotTimer = 2.4;
 
@@ -1603,7 +1614,15 @@ export class ArmyWorld {
 
       if (s.spotTimer > 0) s.spotTimer = Math.max(0, s.spotTimer - dt);
       if (s.fireCooldown > 0) s.fireCooldown = Math.max(0, s.fireCooldown - dt);
-      if (s.boltTimer > 0) s.boltTimer = Math.max(0, s.boltTimer - dt);
+      if (s.boltDelayTimer > 0) {
+        s.boltDelayTimer = Math.max(0, s.boltDelayTimer - dt);
+        if (s.boltDelayTimer <= 0 && s.reloadTimer <= 0 && s.ammo > 0 && wp.boltAction) {
+          s.boltTimer = wp.boltCycleSec || 2.0;
+          s.ads = false;
+        }
+      } else if (s.boltTimer > 0) {
+        s.boltTimer = Math.max(0, s.boltTimer - dt);
+      }
       if (s.bloom > 0) s.bloom = Math.max(0, s.bloom - wp.bloomRecover * dt);
       s.timeSinceDamaged += dt;
 
@@ -1673,10 +1692,9 @@ export class ArmyWorld {
       }
 
       const workingNow = diggingNow || buildingNow;
-      if (!workingNow) s.crouching = Boolean(inp.crouch);
-
-      // ADS immediately cancels sprint, but drops automatically during bolt cycling or reloading
-      const wantSprint = !workingNow && Boolean(inp.sprint && nFwd > 0.35 && !s.crouching && !inp.ads && s.reloadTimer <= 0 && !inp.fire);
+      // Sprinting forward stands up out of crouch; ADS / firing / reloading still cancel sprint
+      const wantSprint = !workingNow && Boolean(inp.sprint && nFwd > 0.35 && !inp.ads && s.reloadTimer <= 0 && !inp.fire);
+      if (!workingNow) s.crouching = Boolean(inp.crouch) && !wantSprint;
       s.sprinting = wantSprint;
       s.ads = !workingNow && Boolean(inp.ads && !wantSprint && s.boltTimer <= 0 && s.reloadTimer <= 0);
 
@@ -1852,6 +1870,7 @@ export class ArmyWorld {
         ammo: s.ammo,
         magSize: s.magSize,
         reloadTimer: Number(s.reloadTimer.toFixed(2)),
+        boltDelayTimer: Number((s.boltDelayTimer || 0).toFixed(2)),
         boltTimer: Number(s.boltTimer.toFixed(2)),
         mortarCooldown: Number((s.mortarCooldown || 0).toFixed(1)),
         trenchCooldown: Number((s.trenchCooldown || 0).toFixed(1)),

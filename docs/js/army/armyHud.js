@@ -230,7 +230,7 @@ export class ArmyHud {
     }
 
     // 6. Top Conquest Ticket & Flag bar
-    this._drawTicketBar(ctx, w, snapshot, compact);
+    this._drawTicketBar(ctx, w, snapshot, compact, isTouch);
 
     // 7. Minimap (top-right) & kill feed
     this._drawMinimap(ctx, w, snapshot, self, compact, isTouch, spectateMode, isOverview);
@@ -247,40 +247,34 @@ export class ArmyHud {
   }
 
   _drawAutoAimIndicator(ctx, cx, cy, st, useScope) {
-    const r = useScope ? 28 : 22;
+    const p = Math.max(0, Math.min(1, st.headProgress || 0));
     const isHead = st.stage === 'head';
+    const maxB = useScope ? 32 : 25;
+    const minB = useScope ? 16 : 13;
+    const b = maxB - (maxB - minB) * p;
+    const l = isHead ? 7 : 6;
+    // Smoothly blend bracket color from cool cyan (body lock) -> warm gold (HS lock)
+    const rCol = Math.round(130 + (255 - 130) * p);
+    const gCol = Math.round(210 + (212 - 210) * p);
+    const bCol = Math.round(255 + (77 - 255) * p);
+    const alpha = isHead ? 0.95 : (0.52 + 0.36 * p);
+
     ctx.save();
+    ctx.strokeStyle = `rgba(${rCol}, ${gCol}, ${bCol}, ${alpha.toFixed(2)})`;
+    ctx.lineWidth = isHead ? 2.1 : 1.7;
+    ctx.beginPath();
+    ctx.moveTo(cx - b, cy - b + l); ctx.lineTo(cx - b, cy - b); ctx.lineTo(cx - b + l, cy - b);
+    ctx.moveTo(cx + b - l, cy - b); ctx.lineTo(cx + b, cy - b); ctx.lineTo(cx + b, cy - b + l);
+    ctx.moveTo(cx - b, cy + b - l); ctx.lineTo(cx - b, cy + b); ctx.lineTo(cx - b + l, cy + b);
+    ctx.moveTo(cx + b - l, cy + b); ctx.lineTo(cx + b, cy + b); ctx.lineTo(cx + b, cy + b - l);
+    ctx.stroke();
+
     if (isHead) {
-      // Crisp gold headshot lock brackets + HS tag
-      ctx.strokeStyle = 'rgba(255, 212, 77, 0.94)';
-      ctx.lineWidth = 2.0;
-      const b = r * 0.62;
-      const l = 6;
-      ctx.beginPath();
-      ctx.moveTo(cx - b, cy - b + l); ctx.lineTo(cx - b, cy - b); ctx.lineTo(cx - b + l, cy - b);
-      ctx.moveTo(cx + b - l, cy - b); ctx.lineTo(cx + b, cy - b); ctx.lineTo(cx + b, cy - b + l);
-      ctx.moveTo(cx - b, cy + b - l); ctx.lineTo(cx - b, cy + b); ctx.lineTo(cx - b + l, cy + b);
-      ctx.moveTo(cx + b - l, cy + b); ctx.lineTo(cx + b, cy + b); ctx.lineTo(cx + b, cy + b - l);
-      ctx.stroke();
       ctx.fillStyle = '#ffd44d';
       ctx.font = '900 9px monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       ctx.fillText('HS', cx, cy + b + 4);
-    } else {
-      // Subtle lock ring + body -> head climb progress arc
-      ctx.strokeStyle = 'rgba(130, 210, 255, 0.45)';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.stroke();
-      if (st.headProgress > 0.02) {
-        ctx.strokeStyle = 'rgba(255, 212, 77, 0.92)';
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * st.headProgress);
-        ctx.stroke();
-      }
     }
     ctx.restore();
   }
@@ -574,10 +568,10 @@ export class ArmyHud {
     ctx.restore();
   }
 
-  _drawTicketBar(ctx, w, snapshot, compact) {
+  _drawTicketBar(ctx, w, snapshot, compact, isTouch = false) {
     const flags = snapshot.flags || [];
     const hasMany = flags.length >= 5;
-    const bw = compact ? Math.min(w - 130, hasMany ? 296 : 236) : (hasMany ? 360 : 290);
+    const bw = compact ? Math.min(w - (isTouch ? 186 : 130), hasMany ? 292 : 236) : (hasMany ? 360 : 290);
     const bh = compact ? 30 : 36;
     const x = Math.floor((w - bw) * 0.5);
     const y = compact ? 6 : 10;
@@ -616,7 +610,7 @@ export class ArmyHud {
   }
 
   _drawMinimap(ctx, w, snapshot, self, compact, isTouch, spectateMode = false, isOverview = false) {
-    const size = isTouch ? 88 : (compact ? 110 : 146);
+    const size = isTouch ? 84 : (compact ? 110 : 146);
     const x0 = w - size - (isTouch ? 10 : 14);
     const y0 = isTouch ? 8 : 12;
     const cx = x0 + size * 0.5;
@@ -829,7 +823,7 @@ export class ArmyHud {
   _drawKillFeed(ctx, w, feed, compact, isTouch) {
     if (!feed.length) return;
     const x = w - (isTouch ? 12 : 16);
-    let y = isTouch ? 106 : (compact ? 136 : 172);
+    let y = isTouch ? 98 : (compact ? 136 : 172);
     ctx.save();
     ctx.font = `700 ${compact ? 10 : 11}px sans-serif`;
     ctx.textAlign = 'right';
@@ -837,7 +831,7 @@ export class ArmyHud {
     const teamColor = (team, alpha) => (team === 'blue'
       ? `rgba(128,198,255,${alpha})`
       : `rgba(255,142,126,${alpha})`);
-    for (const item of feed.slice(0, 4)) {
+    for (const item of feed.slice(0, isTouch ? 3 : 4)) {
       const killerTxt = item.killerName || '';
       const midTxt = ` [${item.weaponName}${item.headshot ? ' HS' : ''}] → `;
       const victimTxt = item.victimName || '';
@@ -958,53 +952,78 @@ export class ArmyHud {
   }
 
   _drawMobileStatus(ctx, w, h, self, wp, autoAimOn = false) {
-    const bw = Math.min(240, Math.max(175, w - 340));
-    const bh = 38;
+    const bw = Math.min(244, Math.max(176, w - 344));
+    const bh = 40;
     const x = Math.floor((w - bw) * 0.5);
-    const y = h - bh - 8;
+    const y = h - bh - 10;
+    const hpFrac = Math.max(0, Math.min(1, self.hp / Math.max(1, self.maxHp)));
+    const hpColor = hpFrac > 0.5 ? '#66e393' : (hpFrac > 0.25 ? '#ffd24d' : '#ff5544');
     ctx.save();
+    ctx.beginPath();
+    if (typeof ctx.roundRect === 'function') {
+      ctx.roundRect(x, y, bw, bh, 8);
+    } else {
+      ctx.rect(x, y, bw, bh);
+    }
     ctx.fillStyle = 'rgba(9, 15, 22, 0.78)';
-    ctx.fillRect(x, y, bw, bh);
+    ctx.fill();
     ctx.strokeStyle = 'rgba(130, 190, 240, 0.30)';
-    ctx.strokeRect(x, y, bw, bh);
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Slim HP bar along bottom interior edge
+    ctx.fillStyle = 'rgba(255,255,255,0.12)';
+    ctx.fillRect(x + 8, y + bh - 6, bw - 16, 3);
+    ctx.fillStyle = hpColor;
+    ctx.fillRect(x + 8, y + bh - 6, (bw - 16) * hpFrac, 3);
 
     ctx.font = '800 11px monospace';
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    ctx.fillStyle = self.hp > 50 ? '#66e393' : '#ff6b5c';
-    ctx.fillText(`HP ${self.hp}`, x + 8, y + bh * 0.5);
+    ctx.fillStyle = hpColor;
+    ctx.fillText(`HP ${self.hp}`, x + 9, y + (bh - 5) * 0.5);
 
     ctx.textAlign = 'center';
     if (self.classId === 'officer') {
       const cd = Math.ceil(self.mortarCooldown || 0);
       ctx.fillStyle = cd <= 0 ? '#7dffaa' : '#ffd27a';
       ctx.font = '800 10px monospace';
-      ctx.fillText(cd <= 0 ? '迫撃OK' : `砲${cd}s`, x + bw * 0.5, y + bh * 0.5);
+      ctx.fillText(cd <= 0 ? '迫撃OK' : `砲${cd}s`, x + bw * 0.5, y + (bh - 5) * 0.5);
     } else if (self.classId === 'rifleman') {
       const cd = Math.ceil(self.sandbagCooldown || 0);
       ctx.fillStyle = (self.buildTimer > 0 || self.digTimer > 0) ? '#ffe082' : (cd <= 0 ? '#7dffaa' : '#ffd27a');
       ctx.font = '800 10px monospace';
-      ctx.fillText(self.buildTimer > 0 ? '設置中' : (self.digTimer > 0 ? '掘削中' : (cd <= 0 ? '土嚢OK' : `嚢${cd}s`)), x + bw * 0.5, y + bh * 0.5);
+      ctx.fillText(self.buildTimer > 0 ? '設置中' : (self.digTimer > 0 ? '掘削中' : (cd <= 0 ? '土嚢OK' : `嚢${cd}s`)), x + bw * 0.5, y + (bh - 5) * 0.5);
     } else if (self.classId === 'sniper') {
       const cd = Math.ceil(self.trenchCooldown || 0);
       ctx.fillStyle = self.digTimer > 0 ? '#ffe082' : (cd <= 0 ? '#7dffaa' : '#ffd27a');
       ctx.font = '800 10px monospace';
-      ctx.fillText(self.digTimer > 0 ? '掘削中' : (cd <= 0 ? '塹壕OK' : `壕${cd}s`), x + bw * 0.5, y + bh * 0.5);
+      ctx.fillText(self.digTimer > 0 ? '掘削中' : (cd <= 0 ? '塹壕OK' : `壕${cd}s`), x + bw * 0.5, y + (bh - 5) * 0.5);
     } else if (self.classId === 'gunner') {
       const cd = Math.ceil(self.smokeCooldown || 0);
       ctx.fillStyle = cd <= 0 ? '#7dffaa' : '#ffd27a';
       ctx.font = '800 10px monospace';
-      ctx.fillText(cd <= 0 ? '煙幕OK' : `煙${cd}s`, x + bw * 0.5, y + bh * 0.5);
+      ctx.fillText(cd <= 0 ? '煙幕OK' : `煙${cd}s`, x + bw * 0.5, y + (bh - 5) * 0.5);
     } else {
       ctx.fillStyle = autoAimOn ? '#ffd24d' : '#8ea7be';
       ctx.font = '700 10px sans-serif';
-      ctx.fillText(autoAimOn ? 'AIM' : wp.name.split(' ')[0], x + bw * 0.5, y + bh * 0.5);
+      ctx.fillText(autoAimOn ? 'AIM' : wp.name.split(' ')[0], x + bw * 0.5, y + (bh - 5) * 0.5);
     }
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = self.reloadTimer > 0 ? '#ffd24d' : '#eaf3fc';
-    ctx.font = '900 12px monospace';
-    ctx.fillText(self.reloadTimer > 0 ? `RLD ${self.reloadTimer.toFixed(1)}s` : `${self.ammo}/${wp.magSize}`, x + bw - 8, y + bh * 0.5);
+    if (self.reloadTimer > 0) {
+      ctx.fillStyle = '#ffd24d';
+      ctx.font = '900 11.5px monospace';
+      ctx.fillText(`RLD ${self.reloadTimer.toFixed(1)}s`, x + bw - 9, y + (bh - 5) * 0.5);
+    } else if (self.boltTimer > 0) {
+      ctx.fillStyle = '#cfe4f8';
+      ctx.font = '900 11px monospace';
+      ctx.fillText(`BOLT ${self.boltTimer.toFixed(1)}s`, x + bw - 9, y + (bh - 5) * 0.5);
+    } else {
+      ctx.fillStyle = self.ammo <= Math.ceil(wp.magSize * 0.25) ? '#ff6b5c' : '#eaf3fc';
+      ctx.font = '900 12.5px monospace';
+      ctx.fillText(`${self.ammo}/${wp.magSize}`, x + bw - 9, y + (bh - 5) * 0.5);
+    }
     ctx.restore();
   }
 }

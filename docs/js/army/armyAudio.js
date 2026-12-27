@@ -271,9 +271,9 @@ export class ArmyAudio {
     });
     if (played) {
       if ((weaponId === 'm1903' || weaponId === 'kar98k') && distM < 12) {
-        if (!this._playSample('bolt_cycle', { gain: 0.56 * atten, delay: 0.50 }) && !this._shouldSkipFallback()) {
-          this._tone(780, 1080, 0.055, 0.05, 'triangle', 0.62);
-          this._tone(1080, 620, 0.065, 0.05, 'triangle', 1.08);
+        if (!this._playSample('bolt_cycle', { gain: 0.56 * atten, delay: 1.05 }) && !this._shouldSkipFallback()) {
+          this._tone(780, 1080, 0.055, 0.05, 'triangle', 1.10);
+          this._tone(1080, 620, 0.065, 0.05, 'triangle', 1.56);
         }
       }
       return;
@@ -286,8 +286,8 @@ export class ArmyAudio {
       this._noiseBurst(0.28, 1200, 0.7, 0.85 * atten, 'lowpass');
       this._tone(185, 42, 0.22, 0.5 * atten, 'triangle');
       if (distM < 8) {
-        this._tone(780, 1080, 0.055, 0.05, 'triangle', 0.62);
-        this._tone(1080, 620, 0.065, 0.05, 'triangle', 1.08);
+        this._tone(780, 1080, 0.055, 0.05, 'triangle', 1.10);
+        this._tone(1080, 620, 0.065, 0.05, 'triangle', 1.56);
       }
     } else if (weaponId === 'bar') {
       this._noiseBurst(0.20, 1100, 0.7, 0.74 * atten, 'lowpass');
