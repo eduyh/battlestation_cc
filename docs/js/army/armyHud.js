@@ -899,25 +899,25 @@ export class ArmyHud {
       ctx.textAlign = 'right';
       ctx.font = '800 10.5px monospace';
       ctx.fillStyle = cd <= 0 ? '#7dffaa' : '#ffd27a';
-      ctx.fillText(cd <= 0 ? '[Q]迫撃砲 READY' : `[Q]迫撃砲 ${cd}s`, 14 + pw - 10, y + ph - 12);
+      ctx.fillText(cd <= 0 ? '[F]迫撃砲 READY' : `[F]迫撃砲 ${cd}s`, 14 + pw - 10, y + ph - 12);
     } else if (self.classId === 'rifleman') {
       const cd = Math.ceil(self.sandbagCooldown || 0);
       ctx.textAlign = 'right';
       ctx.font = '800 10.5px monospace';
       ctx.fillStyle = (self.buildTimer > 0 || self.digTimer > 0) ? '#ffe082' : (cd <= 0 ? '#7dffaa' : '#ffd27a');
-      ctx.fillText(self.buildTimer > 0 ? '土嚢 設置中' : (self.digTimer > 0 ? '塹壕 掘削中' : (cd <= 0 ? '[Q]土嚢 READY' : `[Q]土嚢 ${cd}s`)), 14 + pw - 10, y + ph - 12);
+      ctx.fillText(self.buildTimer > 0 ? '土嚢 設置中' : (self.digTimer > 0 ? '塹壕 掘削中' : (cd <= 0 ? '[F]土嚢 READY' : `[F]土嚢 ${cd}s`)), 14 + pw - 10, y + ph - 12);
     } else if (self.classId === 'sniper') {
       const cd = Math.ceil(self.trenchCooldown || 0);
       ctx.textAlign = 'right';
       ctx.font = '800 10.5px monospace';
       ctx.fillStyle = self.digTimer > 0 ? '#ffe082' : (cd <= 0 ? '#7dffaa' : '#ffd27a');
-      ctx.fillText(self.digTimer > 0 ? '塹壕 掘削中' : (cd <= 0 ? '[Q]塹壕 READY' : `[Q]塹壕 ${cd}s`), 14 + pw - 10, y + ph - 12);
+      ctx.fillText(self.digTimer > 0 ? '塹壕 掘削中' : (cd <= 0 ? '[F]塹壕 READY' : `[F]塹壕 ${cd}s`), 14 + pw - 10, y + ph - 12);
     } else if (self.classId === 'gunner') {
       const cd = Math.ceil(self.smokeCooldown || 0);
       ctx.textAlign = 'right';
       ctx.font = '800 10.5px monospace';
       ctx.fillStyle = cd <= 0 ? '#7dffaa' : '#ffd27a';
-      ctx.fillText(cd <= 0 ? '[Q]スモーク READY' : `[Q]スモーク ${cd}s`, 14 + pw - 10, y + ph - 12);
+      ctx.fillText(cd <= 0 ? '[F]スモーク READY' : `[F]スモーク ${cd}s`, 14 + pw - 10, y + ph - 12);
     }
 
     // Bottom-right: Weapon & Ammo

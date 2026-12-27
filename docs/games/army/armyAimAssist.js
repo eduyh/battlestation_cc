@@ -6,8 +6,9 @@ import { hasArmyLineOfSight, isLineBlockedByArmySmoke } from './armyTerrain.js';
 import { getSoldierAdsOrigin, wrapAngle } from './ArmyWorld.js';
 
 export const ARMY_AIM_ASSIST_CONFIG = Object.freeze({
-  bodyHoldSec: 0.55,      // hold on body before climbing toward head
-  headClimbSec: 0.60,     // smooth transition duration body -> head (full HS at ~1.15s)
+  bodyHoldSec: 0.90,      // hold on body before climbing toward head
+  headClimbSec: 1.10,     // smooth transition duration body -> head (full HS at ~2.00s)
+  headOnlyRampSec: 0.75,  // smooth ramp when only enemy's head is peeking above cover
   acquireErrorRad: 0.075, // angular error within which lock timer progresses
   adsConeRad: 0.23,       // ~13 deg iron-sight ADS acquisition cone
   scopeConeRad: 0.115,    // ~6.5 deg sniper scope acquisition cone
@@ -140,10 +141,18 @@ export function stepArmyAutoAim({
 
   // Stage 1 (body) -> Stage 2 (smooth climb to headshot)
   let headProgress = 0;
+  let pullScale = 1.0;
   if (!best.bodyClear && best.headClear) {
-    // Only enemy's head is peeking above low cover
-    headProgress = 1;
-    st.stage = 'head';
+    // Only enemy's head is peeking above low cover: ramp convergence over headOnlyRampSec instead of instant snap
+    const headPitch = Math.atan2(best.headY - origin.y, best.horiz);
+    const headErr = Math.hypot(wrapAngle(best.exactYaw - aimYaw), headPitch - aimPitch);
+    if (headErr <= cfg.acquireErrorRad) {
+      st.lockTime += dt;
+    }
+    const rawP = Math.max(0, Math.min(1, st.lockTime / cfg.headOnlyRampSec));
+    headProgress = rawP * rawP * (3 - 2 * rawP);
+    pullScale = 0.25 + 0.75 * headProgress;
+    st.stage = headProgress >= 0.92 ? 'head' : 'climbing';
   } else {
     if (best.angErr <= cfg.acquireErrorRad) {
       st.lockTime += dt;
@@ -154,10 +163,12 @@ export function stepArmyAutoAim({
   }
   st.headProgress = headProgress;
 
-  const targetY = best.bodyY + (best.headY - best.bodyY) * headProgress;
+  const targetY = (!best.bodyClear && best.headClear)
+    ? best.headY
+    : (best.bodyY + (best.headY - best.bodyY) * headProgress);
   const targetPitch = Math.atan2(targetY - origin.y, best.horiz);
 
-  const baseRate = wp.scope ? cfg.scopePullRate : cfg.adsPullRate;
+  const baseRate = (wp.scope ? cfg.scopePullRate : cfg.adsPullRate) * pullScale;
   const manualFactor = Math.max(0.25, 1.0 - manualLookDelta * 4.5);
   const k = 1 - Math.exp(-baseRate * manualFactor * Math.max(0.001, dt));
 

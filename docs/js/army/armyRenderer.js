@@ -309,6 +309,12 @@ export class ArmyRenderer {
     this._camEyeY = null;
     this._camSelfId = null;
     this._camWasAlive = false;
+    this._deathCamTime = 0;
+    this._deathCamActive = false;
+    this._deathCamStartYaw = 0;
+    this._deathCamStartPos = new THREE.Vector3();
+    this._deathCamPos = new THREE.Vector3();
+    this._deathCamLook = new THREE.Vector3();
     this._tmpVec = new THREE.Vector3();
 
     // Pooled 3D ankle-height terrain-conforming warning rings for incoming mortar shells (NO warning smoke!)
@@ -492,9 +498,7 @@ export class ArmyRenderer {
       ? 0.0072
       : (nextId === 'normandy_beach'
         ? 0.0058
-        : (nextId === 'bunker_maze'
-          ? 0.0068
-          : ((nextId === 'abbey_courtyard' || nextId === 'bocage_crossroads' || nextId === 'toy_sandbox') ? 0.0052 : 0.0064)));
+        : ((nextId === 'bunker_maze' || nextId === 'abbey_courtyard' || nextId === 'bocage_crossroads' || nextId === 'toy_sandbox') ? 0.0052 : 0.0064));
 
     this._buildBattlefield(nextId);
     this._buildAtmosphere(nextId);
@@ -924,12 +928,12 @@ export class ArmyRenderer {
         beacon.position.set(px, 8.4, pz);
         staticWorld.add(pylon, cap, beacon);
       }
-      // North D: 2 brick/concrete vent towers
+      // North A: 2 brick/concrete vent towers
       for (const vx of [-15, 15]) {
         const tower = new THREE.Mesh(new THREE.BoxGeometry(2.6, 8.6, 2.6), matBrick);
-        tower.position.set(vx, 4.3, -75);
+        tower.position.set(vx, 4.3, -55);
         const hood = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.7, 3.4), matIron);
-        hood.position.set(vx, 8.8, -75);
+        hood.position.set(vx, 8.8, -55);
         staticWorld.add(tower, hood);
       }
     } else if (map.id === 'abbey_courtyard') {
@@ -2846,6 +2850,18 @@ export class ArmyRenderer {
       } else {
         this._camEyeY += (targetEyeH - this._camEyeY) * (1 - Math.exp(-15 * dt));
       }
+      const justDied = !self.alive && (this._camWasAlive || !this._deathCamActive || this._camSelfId !== self.id);
+      if (self.alive) {
+        this._deathCamActive = false;
+        this._deathCamTime = 0;
+      } else if (justDied) {
+        this._deathCamActive = true;
+        this._deathCamTime = 0;
+        this._deathCamStartYaw = aimYaw;
+        this._deathCamStartPos.copy(this.camera.position);
+        this._deathCamPos.copy(this.camera.position);
+        this._deathCamLook.set(self.pos[0], self.pos[1] + 0.9, self.pos[2]);
+      }
       this._camSelfId = self.id;
       this._camWasAlive = Boolean(self.alive);
       const eyeY = self.pos[1] + this._camEyeY;
@@ -2853,16 +2869,62 @@ export class ArmyRenderer {
       const adsActive = Boolean(self.alive && !binoActive && !weaponBusy && (spectateMode ? (spectateCam === 'fps' && self.ads) : viewOpts?.adsActive));
       useScope = adsActive && Boolean(wp.scope);
 
-      const targetFov = binoActive ? 24 : (adsActive ? wp.adsFov : (self.sprinting ? 78 : 70));
-      this.currentFov += (targetFov - this.currentFov) * (1 - Math.exp(-15 * dt));
+      const targetFov = !self.alive ? 64 : (binoActive ? 24 : (adsActive ? wp.adsFov : (self.sprinting ? 78 : 70)));
+      const fovRate = !self.alive ? 4 : 15;
+      this.currentFov += (targetFov - this.currentFov) * (1 - Math.exp(-fovRate * dt));
       this.camera.fov = this.currentFov;
       this.camera.updateProjectionMatrix();
 
       if (!self.alive) {
-        // Gentle elevated battlefield death cam
-        const ang = nowSec * 0.25;
-        this.camera.position.set(self.pos[0] + Math.sin(ang) * 14, self.pos[1] + 9, self.pos[2] + Math.cos(ang) * 14);
-        this.camera.lookAt(self.pos[0], self.pos[1] + 1.0, self.pos[2]);
+        // 2-phase lingering aftermath cam: low close watch during collapse, brief killer glance, then gentle pull-up
+        this._deathCamTime += dt;
+        const t = this._deathCamTime;
+        const smooth = (x) => { const c = Math.max(0, Math.min(1, x)); return c * c * (3 - 2 * c); };
+        const settle = smooth(t / 1.5);
+        const pull = smooth((t - 1.8) / 3.4);
+        const ang = this._deathCamStartYaw + 0.35 * settle + Math.max(0, t - 1.8) * 0.12;
+        const dist = 2.5 + 1.4 * settle + 8.6 * pull;
+        const height = 1.25 - 0.10 * settle + 6.35 * pull;
+        const idealX = self.pos[0] + Math.sin(ang) * dist;
+        const idealZ = self.pos[2] + Math.cos(ang) * dist;
+        const groundH = getArmyTerrainBaseHeight(idealX, idealZ, snapMapId);
+        const desired = { x: idealX, y: Math.max(groundH + 0.45, self.pos[1] + height), z: idealZ };
+        const anchor = { x: self.pos[0], y: self.pos[1] + 0.9, z: self.pos[2] };
+        const camBlock = raycastArmyCover(anchor, desired, snapshot.coverStates, snapshot.trenches, snapshot.sandbags, snapMapId);
+        let goalX = desired.x;
+        let goalY = desired.y;
+        let goalZ = desired.z;
+        if (camBlock) {
+          const pullFactor = Math.max(0.28, camBlock.t * 0.86);
+          goalX = anchor.x + (desired.x - anchor.x) * pullFactor;
+          goalY = anchor.y + (desired.y - anchor.y) * pullFactor;
+          goalZ = anchor.z + (desired.z - anchor.z) * pullFactor;
+        }
+        let lookX = self.pos[0];
+        let lookY = self.pos[1] + 0.55 + 0.45 * pull;
+        let lookZ = self.pos[2];
+        const killerPos = viewOpts?.deathInfo?.killerPos;
+        if (Array.isArray(killerPos) && killerPos.length === 3) {
+          const kx = killerPos[0] - self.pos[0];
+          const kz = killerPos[2] - self.pos[2];
+          const kDist = Math.hypot(kx, kz);
+          if (kDist > 0.5) {
+            const glance = smooth((t - 0.45) / 0.55) * (1 - smooth((t - 1.85) / 1.15)) * 0.42;
+            const shift = glance * Math.min(14, kDist);
+            lookX += (kx / kDist) * shift;
+            lookZ += (kz / kDist) * shift;
+            lookY = Math.max(self.pos[1] + 0.7, lookY + ((killerPos[1] + 1.0) - lookY) * glance * 0.35);
+          }
+        }
+        const damp = 1 - Math.exp(-3.2 * dt);
+        this._deathCamPos.x += (goalX - this._deathCamPos.x) * damp;
+        this._deathCamPos.y += (goalY - this._deathCamPos.y) * damp;
+        this._deathCamPos.z += (goalZ - this._deathCamPos.z) * damp;
+        this._deathCamLook.x += (lookX - this._deathCamLook.x) * damp;
+        this._deathCamLook.y += (lookY - this._deathCamLook.y) * damp;
+        this._deathCamLook.z += (lookZ - this._deathCamLook.z) * damp;
+        this.camera.position.copy(this._deathCamPos);
+        this.camera.lookAt(this._deathCamLook);
       } else if (tpMode) {
         // Over-the-shoulder TPS camera clamped against cover/walls so it never clips through objects
         const rgtX = Math.cos(aimYaw);

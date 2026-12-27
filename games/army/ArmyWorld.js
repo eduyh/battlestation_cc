@@ -899,6 +899,9 @@ export class ArmyWorld {
           killerId: s.id,
           killerName: s.name,
           killerTeam: s.team,
+          killerClassId: s.classId,
+          killerPos: [Number(s.pos.x.toFixed(2)), Number(s.pos.y.toFixed(2)), Number(s.pos.z.toFixed(2))],
+          dist: Math.round(Math.hypot(hitSoldier.pos.x - s.pos.x, hitSoldier.pos.z - s.pos.z)),
           victimId: hitSoldier.id,
           victimName: hitSoldier.name,
           victimTeam: hitSoldier.team,
@@ -1325,11 +1328,15 @@ export class ArmyWorld {
           caller.kills++;
         }
         this.tickets[other.team] = Math.max(0, this.tickets[other.team] - 1);
+        const killerRefPos = caller ? caller.pos : { x: m.x, y: m.y, z: m.z };
         this.emitEvent({
           type: 'kill',
           killerId: m.ownerId,
           killerName: m.ownerName || caller?.name || '迫撃砲',
           killerTeam: m.team,
+          killerClassId: caller?.classId || 'officer',
+          killerPos: [Number(killerRefPos.x.toFixed(2)), Number(killerRefPos.y.toFixed(2)), Number(killerRefPos.z.toFixed(2))],
+          dist: Math.round(Math.hypot(other.pos.x - killerRefPos.x, other.pos.z - killerRefPos.z)),
           victimId: other.id,
           victimName: other.name,
           victimTeam: other.team,

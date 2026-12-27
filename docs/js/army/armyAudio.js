@@ -34,6 +34,8 @@ export class ArmyAudio {
     this.noiseBuf = null;
     this.master = null;
     this.masterIn = null;
+    this.deathFilter = null;
+    this._deathMuffled = false;
     this.unlocked = false;
     this.buffers = new Map();
     this._rawBuffers = new Map();
@@ -84,9 +86,14 @@ export class ArmyAudio {
       comp.ratio.value = 4.5;
       comp.attack.value = 0.004;
       comp.release.value = 0.14;
+      this.deathFilter = this.ctx.createBiquadFilter();
+      this.deathFilter.type = 'lowpass';
+      this.deathFilter.frequency.value = this._deathMuffled ? 520 : 20000;
+      this.deathFilter.Q.value = 0.7;
       this.master = this.ctx.createGain();
-      this.master.gain.value = 0.78;
-      comp.connect(this.master);
+      this.master.gain.value = this._deathMuffled ? 0.50 : 0.78;
+      comp.connect(this.deathFilter);
+      this.deathFilter.connect(this.master);
       this.master.connect(this.ctx.destination);
       this.masterIn = comp;
 
@@ -108,6 +115,22 @@ export class ArmyAudio {
       ]);
     }
     return this.unlocked;
+  }
+
+  setDeathMuffle(dead) {
+    const on = Boolean(dead);
+    if (on === this._deathMuffled) return;
+    this._deathMuffled = on;
+    if (!this.ctx || !this.deathFilter || !this.master) return;
+    const now = this.ctx.currentTime;
+    const fParam = this.deathFilter.frequency;
+    const gParam = this.master.gain;
+    fParam.cancelScheduledValues(now);
+    fParam.setValueAtTime(Math.max(40, fParam.value), now);
+    fParam.exponentialRampToValueAtTime(on ? 520 : 20000, now + (on ? 0.45 : 0.35));
+    gParam.cancelScheduledValues(now);
+    gParam.setValueAtTime(gParam.value, now);
+    gParam.linearRampToValueAtTime(on ? 0.50 : 0.78, now + (on ? 0.60 : 0.35));
   }
 
   _decodeSamples() {

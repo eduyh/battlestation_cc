@@ -54,10 +54,10 @@
                     <option value="ramelle_bridge" selected>運河にかかる橋</option>
                     <option value="arnhem_station">廃墟の駅前広場</option>
                     <option value="normandy_beach">上陸戦</option>
-                    <option value="bunker_maze">要塞の迷宮</option>
-                    <option value="abbey_courtyard">修道院の中庭</option>
-                    <option value="bocage_crossroads">ボカージュの交差点</option>
-                    <option value="toy_sandbox">箱庭の砂場</option>
+                    <option value="bunker_maze">（狭）要塞の迷宮</option>
+                    <option value="abbey_courtyard">（狭）修道院の中庭</option>
+                    <option value="bocage_crossroads">（狭）ボカージュの交差点</option>
+                    <option value="toy_sandbox">（狭）箱庭の砂場</option>
                   </select>
                 </label>
                 <label class="config-field">
@@ -108,6 +108,10 @@
                 <label class="config-field config-field-check" style="padding-top:2px;">
                   <input type="checkbox" id="q-army-explosive-ff" checked>
                   <span>爆発物のフレンドリーファイア（迫撃砲など）</span>
+                </label>
+                <label class="config-field config-field-check" style="padding-top:2px;">
+                  <input type="checkbox" id="q-army-debug">
+                  <span>デバッグバー表示</span>
                 </label>
               </div>
             </div>
@@ -229,13 +233,13 @@
                   <tbody>
                     <tr><td>前後左右移動</td><td>W / A / S / D</td></tr>
                     <tr><td>ダッシュ（ADSで解除）</td><td>Shift</td></tr>
-                    <tr><td>しゃがみ / 立ち切替</td><td>C</td></tr>
-                    <tr><td>覗き出し（リーン）</td><td>Z / X（手動左右） ／ 遮蔽・角で ADS 自動ピーク＆オートリーン</td></tr>
+                    <tr><td>しゃがみ / 立ち切替</td><td>C / Ctrl</td></tr>
+                    <tr><td>覗き出し（リーン）</td><td>Q / E（手動左右） ／ 遮蔽・角で ADS 自動ピーク＆オートリーン</td></tr>
                     <tr><td>視点・照準移動</td><td>マウス（クリックでロック / Esc解除）</td></tr>
                     <tr><td>射撃 / ADS（スコープ）</td><td>左クリック（Space） / 右クリック</td></tr>
                     <tr><td>リロード / 視点切替</td><td>R / V（FPS ⇄ TPS）</td></tr>
                     <tr><td>兵科変更予約</td><td>1: オフィサー / 2: ライフルマン / 3: スナイパー / 4: ガンナー</td></tr>
-                    <tr><td>特殊スキル</td><td>Q / B（オフィサー: 双眼鏡＋迫撃砲30s / ライフルマン: 土嚢設置 / スナイパー: タコツボ掘り / ガンナー: スモーク弾）</td></tr>
+                    <tr><td>特殊スキル</td><td>F / B（オフィサー: 双眼鏡＋迫撃砲30s / ライフルマン: 土嚢設置 / スナイパー: タコツボ掘り / ガンナー: スモーク弾）</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -245,12 +249,12 @@
                   <thead><tr><th>操作</th><th>入力</th></tr></thead>
                   <tbody>
                     <tr><td>移動 / 視点（パッド）</td><td>左スティック / 右スティック</td></tr>
-                    <tr><td>射撃（迫撃砲要請）（パッド）</td><td>LT / RT</td></tr>
+                    <tr><td>射撃（迫撃砲要請）（パッド）</td><td>RT</td></tr>
+                    <tr><td>ADS（自動ピーク＆リーン）（パッド）</td><td>LT（長押し） / Y（トグル）</td></tr>
                     <tr><td>左右リーン（パッド）</td><td>LB / RB</td></tr>
-                    <tr><td>ADS（自動ピーク＆リーン）（パッド）</td><td>A（トグル）</td></tr>
                     <tr><td>特殊スキル / リロード（パッド）</td><td>B / X</td></tr>
-                    <tr><td>ダッシュ（パッド）</td><td>Y / L3</td></tr>
-                    <tr><td>立ち・しゃがみ / 視点切替（パッド）</td><td>R3 / BACK</td></tr>
+                    <tr><td>ダッシュ（パッド）</td><td>A（長押し）</td></tr>
+                    <tr><td>立ち・しゃがみ / 視点切替（パッド）</td><td>L3・LB+RB同時 / BACK・R3</td></tr>
                     <tr><td>戦死中の出撃兵科選択（パッド）</td><td>左右入力で選択 → Aで決定</td></tr>
                     <tr><td>スマホ操作</td><td>左スティック移動（奥でダッシュ） / 画面ドラッグ視点 / 右下ボタン</td></tr>
                     <tr><td>観戦カメラ操作</td><td>ドラッグ回転 / ホイール拡大縮小 / WASD移動 / V切替 / Tab・[ ] 兵士切替</td></tr>
@@ -336,10 +340,10 @@
                 <option value="ramelle_bridge" selected>運河にかかる橋</option>
                 <option value="arnhem_station">廃墟の駅前広場</option>
                 <option value="normandy_beach">上陸戦</option>
-                <option value="bunker_maze">要塞の迷宮</option>
-                <option value="abbey_courtyard">修道院の中庭</option>
-                <option value="bocage_crossroads">ボカージュの交差点</option>
-                <option value="toy_sandbox">箱庭の砂場</option>
+                <option value="bunker_maze">（狭）要塞の迷宮</option>
+                <option value="abbey_courtyard">（狭）修道院の中庭</option>
+                <option value="bocage_crossroads">（狭）ボカージュの交差点</option>
+                <option value="toy_sandbox">（狭）箱庭の砂場</option>
               </select>
             </label>
             <label class="config-field">
@@ -517,6 +521,7 @@
     const qAutoAim = document.getElementById('q-army-autoaim');
     const qMarkers = document.getElementById('q-army-markers');
     const qExplosiveFf = document.getElementById('q-army-explosive-ff');
+    const qDebug = document.getElementById('q-army-debug');
     function openQuick(opts = {}) {
       const sp = new URLSearchParams();
       const validMaps = ['ramelle_bridge', 'arnhem_station', 'normandy_beach', 'bunker_maze', 'abbey_courtyard', 'bocage_crossroads', 'toy_sandbox'];
@@ -528,6 +533,7 @@
       sp.set('autoaim', qAutoAim?.checked === false ? '0' : '1');
       sp.set('markers', qMarkers?.checked === false ? '0' : '1');
       sp.set('eff', qExplosiveFf?.checked === false ? '0' : '1');
+      sp.set('debug', qDebug?.checked ? '1' : '0');
       if (opts.touch) sp.set('touch', '1');
       if (opts.spectate) sp.set('spectate', '1');
       location.href = `./army-fps.html?${sp.toString()}`;
@@ -693,10 +699,10 @@
         ramelle_bridge: '運河にかかる橋',
         arnhem_station: '廃墟の駅前広場',
         normandy_beach: '上陸戦',
-        bunker_maze: '要塞の迷宮',
-        abbey_courtyard: '修道院の中庭',
-        bocage_crossroads: 'ボカージュの交差点',
-        toy_sandbox: '箱庭の砂場',
+        bunker_maze: '（狭）要塞の迷宮',
+        abbey_courtyard: '（狭）修道院の中庭',
+        bocage_crossroads: '（狭）ボカージュの交差点',
+        toy_sandbox: '（狭）箱庭の砂場',
       };
       add(mapLabels[rules.mapId] || '運河にかかる橋');
       add(`${rules.perTeam || 12}v${rules.perTeam || 12}`, 'online');

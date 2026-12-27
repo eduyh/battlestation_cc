@@ -56,10 +56,13 @@ function clampRallyPoint(officer, ang, rad, mapId = ARMY_MAP_ID) {
     } else if (Math.abs(tx) < 8.5) {
       tx = (officer.pos.x >= 0 ? 1 : -1) * 9.5;
     }
-  } else if (map.mazeNav && Math.abs(officer.pos.x) < 94 && Math.abs(officer.pos.z) < 94) {
-    const r = Math.min(3.2, rad);
-    tx = Math.max(-93, Math.min(93, officer.pos.x + Math.cos(ang) * r));
-    tz = Math.max(-93, Math.min(93, officer.pos.z + Math.sin(ang) * r));
+  } else if (map.mazeNav) {
+    const mLim = map.mazeNav.halfSpan - 1;
+    if (Math.abs(officer.pos.x) < mLim && Math.abs(officer.pos.z) < mLim) {
+      const r = Math.min(3.2, rad);
+      tx = Math.max(-(mLim - 1), Math.min(mLim - 1, officer.pos.x + Math.cos(ang) * r));
+      tz = Math.max(-(mLim - 1), Math.min(mLim - 1, officer.pos.z + Math.sin(ang) * r));
+    }
   }
   return {
     x: tx,

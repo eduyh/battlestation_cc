@@ -977,30 +977,28 @@ export function sampleNormandyTerrainHeight(x, z) {
 }
 
 export const MAZE_FLAGS = Object.freeze([
-  Object.freeze({ id: 'A', name: '西要塞中庭', x: -60, z: 0, radius: 10 }),
-  Object.freeze({ id: 'B', name: '中央指令中庭', x: 0, z: 0, radius: 11 }),
-  Object.freeze({ id: 'C', name: '東要塞中庭', x: 60, z: 0, radius: 10 }),
-  Object.freeze({ id: 'D', name: '北弾薬庫中庭', x: 0, z: -60, radius: 10 }),
-  Object.freeze({ id: 'E', name: '南格納庫中庭', x: 0, z: 60, radius: 10 }),
+  Object.freeze({ id: 'A', name: '北弾薬庫中庭', x: 0, z: -40, radius: 9 }),
+  Object.freeze({ id: 'B', name: '中央指令中庭', x: 0, z: 0, radius: 10 }),
+  Object.freeze({ id: 'C', name: '南格納庫中庭', x: 0, z: 40, radius: 9 }),
 ]);
 
 export const MAZE_HQS = Object.freeze({
-  blue: Object.freeze({ team: 'blue', name: 'Allies 西入口', x: -114, z: 0, radius: 12 }),
-  red: Object.freeze({ team: 'red', name: 'Axis 東入口', x: 114, z: 0, radius: 12 }),
+  blue: Object.freeze({ team: 'blue', name: 'Allies 西入口', x: -64, z: 0, radius: 9 }),
+  red: Object.freeze({ team: 'red', name: 'Axis 東入口', x: 64, z: 0, radius: 9 }),
 });
 
 function buildBunkerMaze() {
-  const cols = 19;
-  const rows = 19;
+  const cols = 11;
+  const rows = 11;
   const cellSize = 10;
-  const halfSpan = (cols * cellSize) * 0.5; // 95
+  const halfSpan = (cols * cellSize) * 0.5; // 55
   const T = 2.4;
   const H = 3.4;
   const nCells = cols * rows;
   const idx = (c, r) => r * cols + c;
   const cellCenter = (c, r) => ({
-    x: (c - 9) * cellSize,
-    z: (r - 9) * cellSize,
+    x: (c - 5) * cellSize,
+    z: (r - 5) * cellSize,
   });
 
   // 180-degree symmetric seedable PRNG
@@ -1050,13 +1048,11 @@ function buildBunkerMaze() {
     return true;
   };
 
-  // 5 open 3x3 flag courtyards
+  // 3 open 3x3 flag courtyards (compact 6v6 labyrinth)
   const courtyardCenters = [
-    [3, 9],  // A
-    [9, 9],  // B
-    [15, 9], // C
-    [9, 3],  // D
-    [9, 15], // E
+    [5, 1], // A
+    [5, 5], // B
+    [5, 9], // C
   ];
   const inCourtyard = (c, r) =>
     courtyardCenters.some(([cc, cr]) => Math.abs(c - cc) <= 1 && Math.abs(r - cr) <= 1);
@@ -1083,10 +1079,10 @@ function buildBunkerMaze() {
     return a < b ? `${a}_${b}` : `${b}_${a}`;
   };
   const protectedEdges = new Set([
-    edgeKey(6, 9, 7, 9),   // A <-> B
-    edgeKey(11, 9, 12, 9), // B <-> C
-    edgeKey(9, 6, 9, 7),   // B <-> D
-    edgeKey(9, 11, 9, 12), // B <-> E
+    edgeKey(5, 2, 5, 3), // A <-> B
+    edgeKey(5, 7, 5, 8), // B <-> C
+    edgeKey(2, 5, 3, 5), // West HQ <-> B
+    edgeKey(7, 5, 8, 5), // East HQ <-> B
   ]);
 
   // Enumerate all internal edges with 180° mirror partner
@@ -1199,9 +1195,9 @@ function buildBunkerMaze() {
     }
   }
 
-  // Phase 3: Braid Pass 2 — open ~14% of remaining non-protected internal walls for flanking loops
+  // Phase 3: Braid Pass 2 — open ~16% of remaining non-protected internal walls for flanking loops
   const closedRem = edges.filter(([c1, r1, c2, r2]) => !isOpen(c1, r1, c2, r2) && !protectedEdges.has(edgeKey(c1, r1, c2, r2)));
-  const extraTarget = Math.floor(closedRem.length * 0.14);
+  const extraTarget = Math.floor(closedRem.length * 0.16);
   let opened = 0;
   for (const [c1, r1, c2, r2] of closedRem) {
     if (opened >= extraTarget) break;
@@ -1227,15 +1223,15 @@ function buildBunkerMaze() {
     vWall[r][0] = 1;
     vWall[r][cols] = 1;
   }
-  // Carve 6 HQ gates (West & East at rows 3, 9, 15 -> z = -60, 0, +60)
-  const gateRows = [3, 9, 15];
+  // Carve 6 HQ gates (West & East at rows 1, 5, 9 -> z = -40, 0, +40)
+  const gateRows = [1, 5, 9];
   const gates = [];
   for (const gr of gateRows) {
     vWall[gr][0] = 0;
     vWall[gr][cols] = 0;
-    const z = (gr - 9) * cellSize;
-    gates.push({ side: -1, col: 0, row: gr, x: -halfSpan - 6, z, innerX: -90, innerZ: z });
-    gates.push({ side: 1, col: cols - 1, row: gr, x: halfSpan + 6, z, innerX: 90, innerZ: z });
+    const z = (gr - 5) * cellSize;
+    gates.push({ side: -1, col: 0, row: gr, x: -halfSpan - 5, z, innerX: -50, innerZ: z });
+    gates.push({ side: 1, col: cols - 1, row: gr, x: halfSpan + 5, z, innerX: 50, innerZ: z });
   }
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
@@ -1317,14 +1313,12 @@ function buildBunkerMaze() {
       { id: `mz_cr_${f.id}_2`, kind: 'crate', x: f.x - 6.0, z: f.z + 6.0, w: 2.2, d: 2.2, h: 1.15, destructible: true, maxHp: 90 },
     );
   }
-  // Outer HQ staging yard cover (never blocks the 6 gates)
+  // Outer HQ staging yard cover (never blocks the 6 gates at z=-40, 0, +40)
   for (const side of [-1, 1]) {
     const tag = side < 0 ? 'w' : 'e';
     covers.push(
-      { id: `mz_hq_bar_${tag}n`, kind: 'barricade', x: side * 105, z: -30, w: 1.4, d: 4.4, h: 1.18 },
-      { id: `mz_hq_bar_${tag}s`, kind: 'barricade', x: side * 105, z: 30, w: 1.4, d: 4.4, h: 1.18 },
-      { id: `mz_hq_sb_${tag}n`, kind: 'sandbag', x: side * 103, z: -12, w: 1.1, d: 4.2, h: 1.12, destructible: true, maxHp: 140 },
-      { id: `mz_hq_sb_${tag}s`, kind: 'sandbag', x: side * 103, z: 12, w: 1.1, d: 4.2, h: 1.12, destructible: true, maxHp: 140 },
+      { id: `mz_hq_bar_${tag}n`, kind: 'barricade', x: side * 60, z: -20, w: 1.4, d: 4.4, h: 1.18 },
+      { id: `mz_hq_bar_${tag}s`, kind: 'barricade', x: side * 60, z: 20, w: 1.4, d: 4.4, h: 1.18 },
     );
   }
 
@@ -1356,13 +1350,13 @@ export const MAZE_TREES = Object.freeze((() => {
     return s / 4294967296;
   };
   let guard = 0;
-  while (list.length < 28 && guard < 400) {
+  while (list.length < 22 && guard < 360) {
     guard++;
-    const x = (rnd() * 2 - 1) * 126;
-    const z = (rnd() * 2 - 1) * 126;
-    if (Math.max(Math.abs(x), Math.abs(z)) <= 104) continue;
-    if (Math.hypot(x - (-114), z) < 16 || Math.hypot(x - 114, z) < 16) continue;
-    if (Math.abs(z) < 8) continue;
+    const x = (rnd() * 2 - 1) * 74;
+    const z = (rnd() * 2 - 1) * 74;
+    if (Math.max(Math.abs(x), Math.abs(z)) <= 62) continue;
+    if (Math.hypot(x + 64, z) < 12 || Math.hypot(x - 64, z) < 12) continue;
+    if (Math.abs(z) < 6) continue;
     let blocked = false;
     for (const c of MAZE_COVERS) {
       if (Math.abs(x - c.x) < c.w * 0.5 + 3.8 && Math.abs(z - c.z) < c.d * 0.5 + 3.8) {
@@ -1478,9 +1472,9 @@ export function getMazeNextWaypoint(fromX, fromZ, toX, toZ, soldierId = 0, mapId
 }
 
 export function sampleMazeTerrainHeight(x, z) {
-  const edge = Math.max(0, Math.min(1, (Math.max(Math.abs(x), Math.abs(z)) - 102) / 30));
+  const edge = Math.max(0, Math.min(1, (Math.max(Math.abs(x), Math.abs(z)) - 60) / 22));
   if (edge <= 0) return 0;
-  return (Math.sin(x * 0.036) * Math.cos(z * 0.032) * 0.42 + Math.sin(z * 0.05) * 0.16) * edge;
+  return (Math.sin(x * 0.048) * Math.cos(z * 0.042) * 0.36 + Math.sin(z * 0.07) * 0.14) * edge;
 }
 
 // --- Compact 6v6 Map 1: 修道院の中庭 (abbey_courtyard) ---
@@ -2198,11 +2192,13 @@ export const ARMY_MAPS = Object.freeze({
   }),
   bunker_maze: Object.freeze({
     id: 'bunker_maze',
-    name: '要塞の迷宮',
-    shortName: '要塞の迷宮',
+    name: '（狭）要塞の迷宮',
+    shortName: '（狭）要塞の迷宮',
+    boundary: 72,
+    mapHalf: 78,
     hasCanal: false,
     canal: null,
-    concreteCoreHalf: 96,
+    concreteCoreHalf: 56,
     mazeNav: MAZE_NAV,
     bridges: Object.freeze([]),
     bridgeColliders: Object.freeze([]),
@@ -2222,8 +2218,8 @@ export const ARMY_MAPS = Object.freeze({
   }),
   abbey_courtyard: Object.freeze({
     id: 'abbey_courtyard',
-    name: '修道院の中庭',
-    shortName: '修道院の中庭',
+    name: '（狭）修道院の中庭',
+    shortName: '（狭）修道院の中庭',
     boundary: 72,
     mapHalf: 78,
     hasCanal: false,
@@ -2246,8 +2242,8 @@ export const ARMY_MAPS = Object.freeze({
   }),
   bocage_crossroads: Object.freeze({
     id: 'bocage_crossroads',
-    name: 'ボカージュの交差点',
-    shortName: 'ボカージュの交差点',
+    name: '（狭）ボカージュの交差点',
+    shortName: '（狭）ボカージュの交差点',
     boundary: 74,
     mapHalf: 80,
     hasCanal: false,
@@ -2270,8 +2266,8 @@ export const ARMY_MAPS = Object.freeze({
   }),
   toy_sandbox: Object.freeze({
     id: 'toy_sandbox',
-    name: '箱庭の砂場',
-    shortName: '箱庭の砂場',
+    name: '（狭）箱庭の砂場',
+    shortName: '（狭）箱庭の砂場',
     boundary: 66,
     mapHalf: 74,
     sandboxHalf: 68,

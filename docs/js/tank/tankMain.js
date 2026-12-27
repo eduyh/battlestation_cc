@@ -1532,7 +1532,9 @@ function frame(now) {
       if (edge('a', Boolean(pad.buttons[0]?.pressed))) applyGearStep(-1, self, p);
       if (edge('b', Boolean(pad.buttons[1]?.pressed))) p.edges.deploySmoke = true;
       if (edge('l3', Boolean(pad.buttons[10]?.pressed))) triggerNeutralBrake(p);
-      if (edge('back', Boolean(pad.buttons[8]?.pressed))) cycleView(p);
+      const viewBack = edge('back', Boolean(pad.buttons[8]?.pressed));
+      const viewR3 = edge('r3', Boolean(pad.buttons[11]?.pressed));
+      if (viewBack || viewR3) cycleView(p);
       if (edge('up', Boolean(pad.buttons[12]?.pressed))) toggleFollowDrive(p);
       if (edge('down', Boolean(pad.buttons[13]?.pressed))) p.edges.toggleHatch = true;
       if (edge('left', Boolean(pad.buttons[14]?.pressed))) cycleView(p);

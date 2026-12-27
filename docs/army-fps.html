@@ -58,21 +58,86 @@
       pointer-events: none;
       white-space: nowrap;
     }
-    #army-respawn-overlay {
+    #gl-canvas { transition: filter 0.75s ease; }
+    #game-container.player-dead #gl-canvas {
+      transition: filter 1.6s ease;
+      filter: saturate(0.26) sepia(0.14) contrast(1.06) brightness(0.84);
+    }
+    #death-vignette {
       position: absolute;
       inset: 0;
+      z-index: 6;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.75s ease;
+      background: radial-gradient(ellipse at 50% 48%, transparent 42%, rgba(10, 8, 8, 0.42) 78%, rgba(6, 5, 6, 0.78) 100%);
+    }
+    #game-container.player-dead #death-vignette {
+      opacity: 1;
+      transition: opacity 1.5s ease;
+    }
+    #army-death-caption {
+      position: absolute;
+      left: 50%;
+      bottom: max(136px, calc(env(safe-area-inset-bottom) + 128px));
+      transform: translate(-50%, 8px);
+      z-index: 25;
+      pointer-events: none;
+      padding: 4px 14px;
+      border-radius: 999px;
+      background: rgba(8, 10, 14, 0.56);
+      color: rgba(242, 238, 232, 0.94);
+      font-size: 0.80rem;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
+      white-space: nowrap;
+      max-width: 92vw;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      opacity: 0;
+      transition: opacity 0.75s ease, transform 0.75s ease;
+    }
+    #army-death-caption.visible {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+    #army-death-caption.hidden { display: none; }
+    #army-respawn-overlay {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: max(14px, env(safe-area-inset-bottom));
       z-index: 26;
+      display: flex;
+      justify-content: center;
+      padding: 0 12px;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(14px);
+      transition: opacity 0.65s ease, transform 0.65s ease;
+    }
+    #army-respawn-overlay.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+    #army-respawn-overlay.hidden { display: none; }
+    .respawn-dock {
+      pointer-events: auto;
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
-      gap: 12px;
-      background: rgba(6, 10, 14, 0.68);
-      backdrop-filter: blur(4px);
-      -webkit-backdrop-filter: blur(4px);
+      gap: 8px;
+      padding: 10px 16px;
+      border-radius: 10px;
+      max-width: min(94vw, 760px);
+      background: rgba(8, 12, 17, 0.76);
+      backdrop-filter: blur(5px);
+      -webkit-backdrop-filter: blur(5px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       color: #eef5fc;
+      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45);
     }
-    #army-respawn-overlay.hidden { display: none; }
     .army-class-pick {
       display: flex;
       gap: 8px;
@@ -323,6 +388,7 @@
   <div id="game-container">
     <canvas id="gl-canvas"></canvas>
     <div id="atmo-blur-layer" aria-hidden="true"></div>
+    <div id="death-vignette" aria-hidden="true"></div>
     <canvas id="hud-canvas"></canvas>
 
     <div class="army-nav">
@@ -336,10 +402,10 @@
         <option value="ramelle_bridge" selected>運河にかかる橋</option>
         <option value="arnhem_station">廃墟の駅前広場</option>
         <option value="normandy_beach">上陸戦</option>
-        <option value="bunker_maze">要塞の迷宮</option>
-        <option value="abbey_courtyard">修道院の中庭</option>
-        <option value="bocage_crossroads">ボカージュの交差点</option>
-        <option value="toy_sandbox">箱庭の砂場</option>
+        <option value="bunker_maze">（狭）要塞の迷宮</option>
+        <option value="abbey_courtyard">（狭）修道院の中庭</option>
+        <option value="bocage_crossroads">（狭）ボカージュの交差点</option>
+        <option value="toy_sandbox">（狭）箱庭の砂場</option>
       </select>
       <select id="army-size-select" title="対戦人数">
         <option value="6">6v6 (12人)</option>
@@ -385,7 +451,7 @@
       </div>
     </div>
 
-    <div id="fps-hint">画面クリックで照準ロック（Esc解除） ／ WASD移動・Shift走・Cしゃがみ・R装填 ／ 左射撃・右ADS ／ Q特殊(双眼鏡/土嚢/塹壕/煙幕) ／ V視点 ／ 1〜4兵科</div>
+    <div id="fps-hint">画面クリックで照準ロック（Esc解除） ／ WASD移動・Shift走・C/Ctrlしゃがみ・Q/E左右リーン・R装填 ／ 左射撃・右ADS(遮蔽自動覗き) ／ F特殊(双眼鏡/土嚢/塹壕/煙幕) ／ V視点 ／ 1〜4兵科</div>
 
     <div id="army-touch">
       <div class="at-stick" id="at-stick"><div class="at-knob" id="at-knob"></div></div>
@@ -406,14 +472,18 @@
 
     <button id="audio-banner">クリックして銃声・効果音を有効化</button>
 
+    <div id="army-death-caption" class="hidden" aria-live="polite"></div>
+
     <div id="army-respawn-overlay" class="hidden">
-      <div style="font-size:1.2rem;font-weight:800;color:#ff8a7a;">戦死 — 再出撃まで <span id="army-respawn-timer">7.0s</span></div>
-      <div class="muted" style="font-size:0.82rem;">次の出撃兵科を選択できます（左右で選択・Aで決定 ／ 前線拠点から再出撃）</div>
-      <div class="army-class-pick">
-        <button type="button" class="btn btn-sm" data-army-class="officer">1: オフィサー（Thompson / MP40）</button>
-        <button type="button" class="btn btn-sm active" data-army-class="rifleman">2: ライフルマン（M1 Garand / G43）</button>
-        <button type="button" class="btn btn-sm" data-army-class="sniper">3: スナイパー（Springfield / Kar98k）</button>
-        <button type="button" class="btn btn-sm" data-army-class="gunner">4: ガンナー（BAR / MG34）</button>
+      <div class="respawn-dock">
+        <div style="font-size:1.05rem;font-weight:800;color:#ff9b8a;">戦死 — 再出撃まで <span id="army-respawn-timer">7.0s</span></div>
+        <div class="muted" style="font-size:0.78rem;">次の出撃兵科を選択できます（左右で選択・Aで決定 ／ 前線拠点から再出撃）</div>
+        <div class="army-class-pick">
+          <button type="button" class="btn btn-sm" data-army-class="officer">1: オフィサー（Thompson / MP40）</button>
+          <button type="button" class="btn btn-sm active" data-army-class="rifleman">2: ライフルマン（M1 Garand / G43）</button>
+          <button type="button" class="btn btn-sm" data-army-class="sniper">3: スナイパー（Springfield / Kar98k）</button>
+          <button type="button" class="btn btn-sm" data-army-class="gunner">4: ガンナー（BAR / MG34）</button>
+        </div>
       </div>
     </div>
 

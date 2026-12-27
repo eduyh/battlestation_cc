@@ -74,6 +74,7 @@ const touchLayer = document.getElementById('army-touch');
 const stickZone = document.getElementById('at-stick');
 const stickKnob = document.getElementById('at-knob');
 const fpsHint = document.getElementById('fps-hint');
+const deathCaptionEl = document.getElementById('army-death-caption');
 const respawnOverlay = document.getElementById('army-respawn-overlay');
 const respawnTimerEl = document.getElementById('army-respawn-timer');
 const resultOverlay = document.getElementById('army-result-overlay');
@@ -137,7 +138,7 @@ let autoAimOn = initialAutoAim;
 let showMarkersOn = initialShowMarkers;
 const autoAimState = createAutoAimState();
 let frameLookDelta = 0;
-let debugOpen = !isOnline && (params.get('debug') === '1' || (!isTouchModeInit && params.get('debug') !== '0'));
+let debugOpen = !isOnline && params.get('debug') === '1';
 let dbgAdsHold = false;
 let dbgInstantClass = true;
 let dbgAiSkill = initialAiSkill;
@@ -169,6 +170,50 @@ let hitMarker = null;
 let damageArcs = [];
 let killFeed = [];
 let lastResultSig = '';
+const deathState = {
+  active: false,
+  elapsed: 0,
+  killerName: '',
+  killerTeam: '',
+  weaponName: '',
+  headshot: false,
+  friendlyFire: false,
+  dist: null,
+  killerPos: null,
+};
+
+function clearDeathAftermath() {
+  deathState.active = false;
+  deathState.elapsed = 0;
+  deathState.killerName = '';
+  deathState.killerTeam = '';
+  deathState.weaponName = '';
+  deathState.headshot = false;
+  deathState.friendlyFire = false;
+  deathState.dist = null;
+  deathState.killerPos = null;
+  gameContainer?.classList.remove('player-dead');
+  if (deathCaptionEl) {
+    deathCaptionEl.classList.remove('visible');
+    deathCaptionEl.classList.add('hidden');
+    deathCaptionEl.textContent = '';
+  }
+  if (respawnOverlay) {
+    respawnOverlay.classList.remove('visible');
+    respawnOverlay.classList.add('hidden');
+  }
+  audio.setDeathMuffle(false);
+}
+
+function formatDeathCaption(ds) {
+  if (!ds?.killerName) return '戦死';
+  const parts = [];
+  if (ds.weaponName) parts.push(ds.weaponName);
+  if (Number.isFinite(ds.dist)) parts.push(`${ds.dist}m`);
+  if (ds.headshot) parts.push('ヘッドショット');
+  if (ds.friendlyFire && !String(ds.weaponName || '').includes('FF')) parts.push('味方誤爆');
+  return parts.length > 0 ? `${ds.killerName}（${parts.join('・')}）により戦死` : `${ds.killerName}により戦死`;
+}
 let prevAlive = true;
 
 function syncSpectateUI() {
@@ -195,11 +240,11 @@ function syncSpectateUI() {
       fpsHint.textContent = '俯瞰観戦：ドラッグ回転・ホイール拡大縮小・WASD移動 ／ V視点切替（俯瞰/TPS/FPS） ／ Tab・[ ] 兵士切替';
     } else {
       fpsHint.style.display = isTouch ? 'none' : '';
-      fpsHint.textContent = '画面クリックで照準ロック（Esc解除） ／ WASD移動・Shift走・Cしゃがみ・Z/X左右リーン・R装填 ／ 左射撃・右ADS(遮蔽自動覗き) ／ Q特殊(双眼鏡/土嚢/塹壕/煙幕) ／ V視点 ／ 1〜4兵科';
+      fpsHint.textContent = '画面クリックで照準ロック（Esc解除） ／ WASD移動・Shift走・C/Ctrlしゃがみ・Q/E左右リーン・R装填 ／ 左射撃・右ADS(遮蔽自動覗き) ／ F特殊(双眼鏡/土嚢/塹壕/煙幕) ／ V視点 ／ 1〜4兵科';
     }
   }
   if (spectateMode) {
-    respawnOverlay?.classList.add('hidden');
+    clearDeathAftermath();
   }
 }
 
@@ -616,8 +661,8 @@ window.addEventListener('keydown', (e) => {
     if (btnView) btnView.textContent = tpsMode ? '視点: TPS (V)' : '視点: FPS (V)';
   }
   if (e.code === 'KeyR') pendingReload = true;
-  if (e.code === 'KeyQ' || e.code === 'KeyB') triggerClassSkill();
-  if (e.code === 'KeyC') { crouchToggle = !crouchToggle; syncMobileToggles(); syncDebugUI(); }
+  if (e.code === 'KeyF' || e.code === 'KeyB') triggerClassSkill();
+  if (e.code === 'KeyC' || e.code === 'ControlLeft' || e.code === 'ControlRight') { crouchToggle = !crouchToggle; syncMobileToggles(); syncDebugUI(); }
   if (e.code === 'Digit1') chooseClass('officer', false);
   if (e.code === 'Digit2') chooseClass('rifleman', false);
   if (e.code === 'Digit3') chooseClass('sniper', false);
@@ -957,6 +1002,15 @@ function handleEvents(events) {
     } else if (ev.type === 'kill') {
       killFeed.unshift({ ...ev, timer: 6.0 });
       if (killFeed.length > 5) killFeed.pop();
+      if (!spectateMode && ev.victimId === mySlotId) {
+        deathState.killerName = ev.killerName || '';
+        deathState.killerTeam = ev.killerTeam || '';
+        deathState.weaponName = ev.weaponName || '';
+        deathState.headshot = Boolean(ev.headshot);
+        deathState.friendlyFire = Boolean(ev.friendlyFire);
+        deathState.dist = Number.isFinite(ev.dist) ? ev.dist : null;
+        deathState.killerPos = Array.isArray(ev.killerPos) && ev.killerPos.length === 3 ? ev.killerPos : null;
+      }
     }
   }
 }
@@ -1115,7 +1169,7 @@ function frame(now) {
   const activeId = spectateMode ? watchId : mySlotId;
   const self = latestSnap?.soldiers?.find((s) => s.id === activeId) || latestSnap?.soldiers?.[0] || null;
   if (spectateMode) {
-    respawnOverlay?.classList.add('hidden');
+    clearDeathAftermath();
     if (spectateCam === 'overview') {
       if (overview.autoOrbit) overview.yaw += dt * 0.08;
       const panSpd = Math.max(18, overview.dist * 0.52) * dt;
@@ -1152,50 +1206,80 @@ function frame(now) {
     }
   } else if (self) {
     if (!prevAlive && self.alive) {
+      clearDeathAftermath();
       playerYaw = self.yaw;
       playerPitch = 0;
       padAdsToggle = false;
       padClassCursor = null;
     } else if (prevAlive && !self.alive) {
+      deathState.active = true;
+      deathState.elapsed = 0;
       padAdsToggle = false;
       padClassCursor = self.nextClassId || self.classId || 'rifleman';
     }
     prevAlive = Boolean(self.alive);
     syncClassButtons(self);
-    if (respawnOverlay) {
-      respawnOverlay.classList.toggle('hidden', self.alive || Boolean(latestSnap?.match?.ended));
-      if (!self.alive && respawnTimerEl) {
-        respawnTimerEl.textContent = `${self.respawnTimer.toFixed(1)}s`;
+    if (!self.alive && !latestSnap?.match?.ended) {
+      deathState.active = true;
+      deathState.elapsed += dt;
+      gameContainer?.classList.add('player-dead');
+      audio.setDeathMuffle(true);
+      if (deathCaptionEl) {
+        if (deathState.elapsed >= 0.45) {
+          deathCaptionEl.textContent = formatDeathCaption(deathState);
+          deathCaptionEl.classList.remove('hidden');
+        }
+        deathCaptionEl.classList.toggle('visible', deathState.elapsed >= 0.48);
       }
+      if (respawnOverlay) {
+        if (deathState.elapsed >= 1.72) {
+          respawnOverlay.classList.remove('hidden');
+        }
+        respawnOverlay.classList.toggle('visible', deathState.elapsed >= 1.75);
+        if (respawnTimerEl) {
+          respawnTimerEl.textContent = `${self.respawnTimer.toFixed(1)}s`;
+        }
+      }
+    } else if (latestSnap?.match?.ended) {
+      clearDeathAftermath();
     }
   }
 
   // Optional gamepad support (Xbox / PS / Switch Pro)
   const pad = navigator.getGamepads ? Array.from(navigator.getGamepads()).find(Boolean) : null;
   const dead = (v, dz = 0.14) => (Math.abs(v) < dz ? 0 : Math.sign(v) * ((Math.abs(v) - dz) / (1 - dz)));
-  const respawnPickOpen = Boolean(!spectateMode && self && !self.alive && !latestSnap?.match?.ended);
-  let padFwd = 0, padRight = 0, padLean = 0, padFire = false, padSprint = false;
+  const respawnPickOpen = Boolean(!spectateMode && self && !self.alive && !latestSnap?.match?.ended && deathState.elapsed >= 1.75);
+  let padFwd = 0, padRight = 0, padLean = 0, padFire = false, padAds = false, padSprint = false;
   if (pad) {
     padRight = dead(pad.axes[0] || 0);
     padFwd = -dead(pad.axes[1] || 0);
     const lookX = dead(pad.axes[2] || 0);
     const lookY = dead(pad.axes[3] || 0);
     const wp = self ? getArmyWeaponSpec(self.team, self.classId) : null;
-    const sens = padAdsToggle ? (wp?.scope ? 1.15 : 1.75) : 2.8;
+    const padLb = Boolean(pad.buttons[4]?.pressed);
+    const padRb = Boolean(pad.buttons[5]?.pressed);
+    const padAdsHold = (pad.buttons[6]?.value || 0) > 0.25; // LT: ADS hold
+    padFire = (pad.buttons[7]?.value || 0) > 0.25; // RT: fire & mortar call
+    padLean = (padRb ? 1 : 0) - (padLb ? 1 : 0); // LB / RB: lean (both held => 0)
+    padSprint = Boolean(!respawnPickOpen && pad.buttons[0]?.pressed); // A (alive): sprint hold
+    if (padSprint) padAdsToggle = false;
+    const edge = (k, cur) => { const fire = cur && !prevPad[k]; prevPad[k] = cur; return fire; };
+    if (edge('b', Boolean(pad.buttons[1]?.pressed))) { padAdsToggle = false; triggerClassSkill(); } // B: class skill
+    if (edge('x', Boolean(pad.buttons[2]?.pressed))) { padAdsToggle = false; pendingReload = true; } // X: reload
+    if (edge('y', Boolean(pad.buttons[3]?.pressed)) && !binoActive && self?.alive) { padAdsToggle = !padAdsToggle; } // Y: ADS toggle
+    const crouchL3 = edge('l3', Boolean(pad.buttons[10]?.pressed));
+    const crouchLbRb = edge('lbrb', padLb && padRb);
+    if (crouchL3 || crouchLbRb) { crouchToggle = !crouchToggle; syncMobileToggles(); syncDebugUI(); } // L3 / LB+RB: crouch toggle
+    padAds = padAdsHold || padAdsToggle;
+    const sens = padAds ? (wp?.scope ? 1.15 : 1.75) : 2.8;
     const dyaw = -lookX * sens * dt;
     const dpitch = -lookY * sens * 0.72 * dt;
     playerYaw = wrapAngle(playerYaw + dyaw);
     playerPitch = Math.max(-1.2, Math.min(1.2, playerPitch + dpitch));
     frameLookDelta += Math.hypot(dyaw, dpitch);
-    padFire = (pad.buttons[7]?.value || 0) > 0.25 || (pad.buttons[6]?.value || 0) > 0.25; // LT / RT: fire & mortar call
-    padLean = (Boolean(pad.buttons[5]?.pressed) ? 1 : 0) - (Boolean(pad.buttons[4]?.pressed) ? 1 : 0); // LB / RB: lean
-    padSprint = Boolean(pad.buttons[10]?.pressed || pad.buttons[3]?.pressed); // L3 / Y: sprint
-    if (padSprint) padAdsToggle = false;
-    const edge = (k, cur) => { const fire = cur && !prevPad[k]; prevPad[k] = cur; return fire; };
-    if (edge('b', Boolean(pad.buttons[1]?.pressed))) { padAdsToggle = false; triggerClassSkill(); } // B: class skill
-    if (edge('x', Boolean(pad.buttons[2]?.pressed))) { padAdsToggle = false; pendingReload = true; } // X: reload
-    if (edge('r3', Boolean(pad.buttons[11]?.pressed))) { crouchToggle = !crouchToggle; syncMobileToggles(); syncDebugUI(); } // R3: crouch
-    if (edge('back', Boolean(pad.buttons[8]?.pressed))) { // BACK: view toggle (FPS <-> TPS)
+    const viewBack = edge('back', Boolean(pad.buttons[8]?.pressed));
+    const viewR3 = edge('r3', Boolean(pad.buttons[11]?.pressed));
+    if (viewBack || viewR3) { // BACK / R3: view toggle (FPS <-> TPS)
       if (!(isOnline && serverRules.allowTps === false)) {
         tpsMode = !tpsMode;
         if (btnView) btnView.textContent = tpsMode ? '視点: TPS (V)' : '視点: FPS (V)';
@@ -1213,12 +1297,8 @@ function frame(now) {
       padClassCursor = ARMY_CLASS_ORDER[(idx + 1) % ARMY_CLASS_ORDER.length];
       syncClassButtons(self);
     }
-    if (edge('a', Boolean(pad.buttons[0]?.pressed))) {
-      if (respawnPickOpen) {
-        chooseClass(padClassCursor || self?.nextClassId || 'rifleman', false);
-      } else if (!binoActive && self?.alive) {
-        padAdsToggle = !padAdsToggle; // A: ADS toggle
-      }
+    if (edge('a', Boolean(pad.buttons[0]?.pressed)) && respawnPickOpen) {
+      chooseClass(padClassCursor || self?.nextClassId || 'rifleman', false);
     }
   }
 
@@ -1230,14 +1310,14 @@ function frame(now) {
     }
     const kbFwd = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
     const kbRight = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
-    const kbLean = (keys.has('KeyX') ? 1 : 0) - (keys.has('KeyZ') ? 1 : 0);
+    const kbLean = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);
     const kbSprint = keys.has('ShiftLeft') || keys.has('ShiftRight');
     const rawFire = Boolean(mouseFire || touchFire || padFire || keys.has('Space'));
     if (kbSprint && kbFwd > 0.35 && binoActive) binoActive = false;
     if (binoActive && self?.alive) {
       binoTarget = raycastArmyMortarTarget(getSoldierAdsOrigin(self), getAimDir(playerYaw, playerPitch), latestSnap?.coverStates, latestSnap?.trenches, latestSnap?.sandbags, latestSnap?.mapId);
     }
-    adsActive = !binoActive && Boolean(mouseAds || adsToggle || padAdsToggle || dbgAdsHold);
+    adsActive = !binoActive && Boolean(mouseAds || adsToggle || padAds || dbgAdsHold);
     const weaponBusy = (self?.boltTimer || 0) > 0 || (self?.reloadTimer || 0) > 0;
     if (autoAimOn && adsActive && !binoActive && !weaponBusy && self?.alive && latestSnap) {
       const assisted = stepArmyAutoAim({
@@ -1331,6 +1411,7 @@ function frame(now) {
       spectateMode,
       spectateCam,
       overview,
+      deathInfo: (!spectateMode && self && !self.alive) ? deathState : null,
     }, renderDt);
 
     const weaponBusy = (self?.boltTimer || 0) > 0 || (self?.reloadTimer || 0) > 0;

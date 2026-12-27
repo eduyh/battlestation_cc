@@ -440,6 +440,14 @@ test('ARMY 2-stage progressive Auto-Aim locks body first, climbs to headshot, an
   assert.equal(st.stage, 'body', `expected body stage early, got ${st.stage}`);
   assert.ok(pitch < -0.015, `expected pitch aimed at chest (~-0.021), got ${pitch}`);
 
+  // Intermediate check at 1.00s (60 frames total): climb has barely begun (slower than old 1.15s full HS)
+  for (let i = 0; i < 42; i++) {
+    const res = stepArmyAutoAim({ self, soldiers: world.soldiers, coverStates: world.coverStates, aimYaw: yaw, aimPitch: pitch, ads: true, dt: 1 / 60, state: st });
+    yaw = res.yaw;
+    pitch = res.pitch;
+  }
+  assert.ok(st.headProgress < 0.25, `expected slow climb at 1.0s, got headProgress=${st.headProgress.toFixed(3)}`);
+
   // Stage 2: holding aim over time smoothly climbs to HEADSHOT (1.54m -> pitch ~ -0.002 rad)
   for (let i = 0; i < 80; i++) {
     const res = stepArmyAutoAim({ self, soldiers: world.soldiers, coverStates: world.coverStates, aimYaw: yaw, aimPitch: pitch, ads: true, dt: 1 / 60, state: st });
@@ -462,6 +470,9 @@ test('ARMY 2-stage progressive Auto-Aim locks body first, climbs to headshot, an
   assert.ok(html.includes('id="army-debug-bar"'));
   assert.ok(html.includes('id="btn-debug-toggle"'));
   assert.ok(html.includes('id="dbg-stats"'));
+  const lobbyHtml = fs.readFileSync(path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'public', 'army.html'), 'utf8');
+  assert.ok(lobbyHtml.includes('id="q-army-debug"'), 'army.html must expose quick launch debug checkbox');
+  assert.ok(lobbyHtml.includes("sp.set('debug',"), 'army.html must forward debug query param');
 });
 
 test('ARMY bolt-action snipers use 3s cycle with un-scoped boltTimer, and AI has reaction delay', () => {
@@ -2158,22 +2169,23 @@ test('ARMY normandy_beach landing map has gentle beach-to-inland slope, 3 sightl
   assert.ok(fpsHtml.includes('value="normandy_beach"') && fpsHtml.includes('上陸戦'));
 });
 
-test('ARMY bunker_maze concrete labyrinth has 100% connected corridors, blocked flag sightlines, BFS AI routing, and skirmish stability', () => {
+test('ARMY bunker_maze concrete labyrinth is compact (11x11, 3 flags) with 100% connected corridors, blocked flag sightlines, BFS AI routing, and skirmish stability', () => {
   const map = getArmyMap('bunker_maze');
   assert.equal(map.id, 'bunker_maze');
-  assert.equal(map.name, '要塞の迷宮');
-  assert.equal(map.shortName, '要塞の迷宮');
-  assert.ok(!map.name.includes('（'), 'map name must not contain parentheticals');
+  assert.equal(map.name, '（狭）要塞の迷宮');
+  assert.equal(map.shortName, '（狭）要塞の迷宮');
   assert.equal(normalizeArmyMapId('bunker_maze'), 'bunker_maze');
-  assert.equal(map.flags.length, 5);
+  assert.equal(map.flags.length, 3);
+  assert.equal(map.boundary, 72);
+  assert.equal(map.mapHalf, 78);
   assert.equal(map.hasCanal, false);
-  assert.ok(map.mazeNav && map.concreteCoreHalf === 96);
+  assert.ok(map.mazeNav && map.concreteCoreHalf === 56);
 
-  // 100% connectivity across all 361 (19x19) cells
+  // 100% connectivity across all 121 (11x11) cells
   const { cols, rows, adj } = map.mazeNav;
   const totalCells = cols * rows;
   const seen = new Uint8Array(totalCells);
-  const q = [9 * cols + 9];
+  const q = [5 * cols + 5];
   seen[q[0]] = 1;
   for (let qh = 0; qh < q.length; qh++) {
     const cur = q[qh];
@@ -2208,13 +2220,13 @@ test('ARMY bunker_maze concrete labyrinth has 100% connected corridors, blocked 
     }
   }
 
-  // Direct center-to-center flag sightlines blocked
+  // Direct center-to-center flag/HQ sightlines blocked
   const pairs = [
-    [[-60, 0], [0, 0], 'A<->B'],
-    [[0, 0], [60, 0], 'B<->C'],
-    [[0, 0], [0, -60], 'B<->D'],
-    [[0, 0], [0, 60], 'B<->E'],
-    [[0, -60], [0, 60], 'D<->E'],
+    [[-64, 0], [0, 0], 'HQ(blue)<->B'],
+    [[64, 0], [0, 0], 'HQ(red)<->B'],
+    [[0, -40], [0, 0], 'A<->B'],
+    [[0, 0], [0, 40], 'B<->C'],
+    [[0, -40], [0, 40], 'A<->C'],
   ];
   for (const [p0, p1, label] of pairs) {
     assert.equal(
@@ -2226,13 +2238,13 @@ test('ARMY bunker_maze concrete labyrinth has 100% connected corridors, blocked 
 
   // Trench digging blocked on concrete fortress floor, allowed outside
   assert.equal(validateArmyTrenchSite({ x: 0, y: 0, z: 0 }, 0, null, null, 'bunker_maze').valid, false);
-  assert.equal(validateArmyTrenchSite({ x: -108, y: 0, z: 24 }, 0, null, null, 'bunker_maze').valid, true);
+  assert.equal(validateArmyTrenchSite({ x: -62, y: 0, z: 16 }, 0, null, null, 'bunker_maze').valid, true);
 
   // BFS routeAcrossCanal walks soldier cleanly from West HQ -> B -> East HQ
-  const pos = { x: -114, y: 0, z: 0 };
-  for (const goal of [{ x: 0, z: 0 }, { x: 114, z: 0 }]) {
+  const pos = { x: -64, y: 0, z: 0 };
+  for (const goal of [{ x: 0, z: 0 }, { x: 64, z: 0 }]) {
     let reached = false;
-    for (let step = 0; step < 1800; step++) {
+    for (let step = 0; step < 1200; step++) {
       if (Math.hypot(goal.x - pos.x, goal.z - pos.z) < 2.2) { reached = true; break; }
       const wp = routeAcrossCanal(pos, goal, 0, 'bunker_maze');
       const dx = wp.x - pos.x;
@@ -2248,18 +2260,18 @@ test('ARMY bunker_maze concrete labyrinth has 100% connected corridors, blocked 
     assert.equal(reached, true, `BFS walker must reach (${goal.x},${goal.z}), stopped at (${pos.x.toFixed(1)},${pos.z.toFixed(1)})`);
   }
 
-  // 30s 16v16 AI skirmish on bunker_maze
-  const world = new ArmyWorld({ mapId: 'bunker_maze', matchTimeSec: 600 });
+  // 25s 6v6 AI skirmish on compact bunker_maze
+  const world = new ArmyWorld({ mapId: 'bunker_maze', perTeam: 6, matchTimeSec: 480 });
   const roster = [];
-  for (let i = 0; i < 32; i++) {
-    roster.push({ team: i % 2 === 0 ? 'blue' : 'red', controller: 'ai', classId: i < 4 ? 'officer' : (i < 8 ? 'sniper' : (i < 12 ? 'gunner' : 'rifleman')) });
+  for (let i = 0; i < 12; i++) {
+    roster.push({ team: i % 2 === 0 ? 'blue' : 'red', controller: 'ai', classId: i < 2 ? 'officer' : (i < 4 ? 'sniper' : (i < 6 ? 'gunner' : 'rifleman')) });
   }
   world.applyCustomRoster(roster);
   assert.equal(world.mapId, 'bunker_maze');
   let hits = 0;
   let shots = 0;
   const activeFlags = new Set();
-  for (let t = 0; t < 60 * 30; t++) {
+  for (let t = 0; t < 60 * 25; t++) {
     const inputs = {};
     for (const s of world.soldiers) {
       if (s.alive) inputs[s.id] = computeArmyAiInput(s, world, ARMY_SIM_DT);
@@ -2270,7 +2282,7 @@ test('ARMY bunker_maze concrete labyrinth has 100% connected corridors, blocked 
     }
   }
   for (const s of world.soldiers) { shots += s.shotsFired; hits += s.shotsHit; }
-  assert.ok(shots > 20, `bunker_maze skirmish should fire shots, got ${shots}`);
+  assert.ok(shots > 15, `bunker_maze skirmish should fire shots, got ${shots}`);
   assert.ok(hits > 0, `bunker_maze skirmish should score hits, got ${hits}`);
   assert.ok(activeFlags.size >= 1, 'bunker_maze skirmish should contest/capture at least one flag');
   assert.ok(world.soldiers.every((s) => Number.isFinite(s.pos.x) && Number.isFinite(s.pos.y) && Number.isFinite(s.pos.z)));
@@ -2287,15 +2299,15 @@ test('ARMY bunker_maze concrete labyrinth has 100% connected corridors, blocked 
   const pubDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'public');
   const lobbyHtml = fs.readFileSync(path.join(pubDir, 'army.html'), 'utf8');
   const fpsHtml = fs.readFileSync(path.join(pubDir, 'army-fps.html'), 'utf8');
-  assert.ok(lobbyHtml.includes('value="bunker_maze"') && lobbyHtml.includes('要塞の迷宮'));
-  assert.ok(fpsHtml.includes('value="bunker_maze"') && fpsHtml.includes('要塞の迷宮'));
+  assert.ok(lobbyHtml.includes('value="bunker_maze"') && lobbyHtml.includes('（狭）要塞の迷宮'));
+  assert.ok(fpsHtml.includes('value="bunker_maze"') && fpsHtml.includes('（狭）要塞の迷宮'));
 });
 
 test('ARMY 3 compact 6v6 maps (abbey_courtyard, bocage_crossroads, toy_sandbox) have 3 flags, tight bounds, blocked sightlines, and stable 6v6 AI skirmishes', () => {
   const specs = [
-    ['abbey_courtyard', '修道院の中庭'],
-    ['bocage_crossroads', 'ボカージュの交差点'],
-    ['toy_sandbox', '箱庭の砂場'],
+    ['abbey_courtyard', '（狭）修道院の中庭'],
+    ['bocage_crossroads', '（狭）ボカージュの交差点'],
+    ['toy_sandbox', '（狭）箱庭の砂場'],
   ];
   const pubDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', 'public');
   const lobbyHtml = fs.readFileSync(path.join(pubDir, 'army.html'), 'utf8');
@@ -2306,7 +2318,7 @@ test('ARMY 3 compact 6v6 maps (abbey_courtyard, bocage_crossroads, toy_sandbox) 
     assert.equal(map.id, mapId);
     assert.equal(map.name, expectedName);
     assert.equal(map.shortName, expectedName);
-    assert.ok(!map.name.includes('（'), `${mapId} name must not contain parentheticals`);
+    assert.ok(map.name.startsWith('（狭）'), `${mapId} name must start with （狭）`);
     assert.equal(normalizeArmyMapId(mapId), mapId);
     assert.equal(map.flags.length, 3, `${mapId} must have 3 flags`);
     assert.ok(map.boundary < 80 && map.mapHalf <= 80, `${mapId} must stay compact for 6v6`);
@@ -2486,22 +2498,73 @@ test('ARMY cover peek & lean (crouch ADS auto-popup over sandbag, corner auto-le
   assert.ok(rig.bodyPivot.position.y > lowY + 0.12, `soldier pelvis must rise when peeking out of crouch (${lowY.toFixed(3)} -> ${rig.bodyPivot.position.y.toFixed(3)})`);
 });
 
-test('Unified BACK view-toggle across WING/TANK/ARMY and updated ARMY gamepad bindings', () => {
+test('Unified BACK/R3 view-toggle across WING/TANK/ARMY and updated ARMY gamepad bindings', () => {
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   const wingMain = fs.readFileSync(path.join(rootDir, 'public', 'js', 'main.js'), 'utf8');
   const sdlPad = fs.readFileSync(path.join(rootDir, 'server', 'input', 'SdlGamepadProvider.js'), 'utf8');
   const tankMain = fs.readFileSync(path.join(rootDir, 'public', 'js', 'tank', 'tankMain.js'), 'utf8');
   const armyMain = fs.readFileSync(path.join(rootDir, 'public', 'js', 'army', 'armyMain.js'), 'utf8');
 
-  assert.ok(wingMain.includes('toggleView: Boolean(pad.buttons[8]?.pressed)'), 'WING browser gamepad must use BACK (buttons[8]) for view toggle');
-  assert.ok(sdlPad.includes("toggleView: justPressed('back')"), 'WING SDL gamepad must use back for view toggle');
-  assert.ok(tankMain.includes("edge('back', Boolean(pad.buttons[8]?.pressed))"), 'TANK gamepad must use BACK (buttons[8]) for view toggle');
-  assert.ok(armyMain.includes("edge('back', Boolean(pad.buttons[8]?.pressed))"), 'ARMY gamepad must use BACK (buttons[8]) for view toggle');
-  assert.ok(armyMain.includes('padFire = (pad.buttons[7]?.value || 0) > 0.25 || (pad.buttons[6]?.value || 0) > 0.25'), 'ARMY LT/RT must trigger fire/mortar');
-  assert.ok(armyMain.includes('padLean = (Boolean(pad.buttons[5]?.pressed) ? 1 : 0) - (Boolean(pad.buttons[4]?.pressed) ? 1 : 0)'), 'ARMY LB/RB must trigger left/right lean');
-  assert.ok(armyMain.includes('padSprint = Boolean(pad.buttons[10]?.pressed || pad.buttons[3]?.pressed)'), 'ARMY L3/Y must trigger sprint');
+  assert.ok(wingMain.includes('toggleView: Boolean(pad.buttons[8]?.pressed || pad.buttons[11]?.pressed)'), 'WING browser gamepad must use BACK (buttons[8]) and R3 (buttons[11]) for view toggle');
+  assert.ok(sdlPad.includes("toggleView: justPressed('back') || justPressed('rightStick')"), 'WING SDL gamepad must use back and rightStick for view toggle');
+  assert.ok(tankMain.includes("edge('back', Boolean(pad.buttons[8]?.pressed))") && tankMain.includes("edge('r3', Boolean(pad.buttons[11]?.pressed))"), 'TANK gamepad must use BACK (buttons[8]) and R3 (buttons[11]) for view toggle');
+  assert.ok(armyMain.includes("edge('back', Boolean(pad.buttons[8]?.pressed))") && armyMain.includes("edge('r3', Boolean(pad.buttons[11]?.pressed))"), 'ARMY gamepad must use BACK (buttons[8]) and R3 (buttons[11]) for view toggle');
+  assert.ok(armyMain.includes('padAdsHold = (pad.buttons[6]?.value || 0) > 0.25'), 'ARMY LT must hold ADS');
+  assert.ok(armyMain.includes("edge('y', Boolean(pad.buttons[3]?.pressed))") && armyMain.includes('padAdsToggle = !padAdsToggle'), 'ARMY Y must toggle ADS');
+  assert.ok(armyMain.includes('padAds = padAdsHold || padAdsToggle;'), 'ARMY ADS must combine LT hold and Y toggle');
+  assert.ok(armyMain.includes('padFire = (pad.buttons[7]?.value || 0) > 0.25;'), 'ARMY RT only must trigger fire/mortar');
+  assert.ok(armyMain.includes('padLean = (padRb ? 1 : 0) - (padLb ? 1 : 0);'), 'ARMY LB/RB must trigger left/right lean');
+  assert.ok(armyMain.includes('padSprint = Boolean(!respawnPickOpen && pad.buttons[0]?.pressed);'), 'ARMY A (alive) only must hold sprint');
   assert.ok(armyMain.includes("edge('b', Boolean(pad.buttons[1]?.pressed))") && armyMain.includes('triggerClassSkill()'), 'ARMY B must trigger class skill');
   assert.ok(armyMain.includes("edge('x', Boolean(pad.buttons[2]?.pressed))") && armyMain.includes('pendingReload = true'), 'ARMY X must trigger reload');
-  assert.ok(armyMain.includes("edge('r3', Boolean(pad.buttons[11]?.pressed))") && armyMain.includes('crouchToggle = !crouchToggle'), 'ARMY R3 must toggle crouch');
-  assert.ok(armyMain.includes('padAdsToggle = !padAdsToggle') && armyMain.includes('padClassCursor'), 'ARMY A must toggle ADS when alive and confirm class cursor on respawn');
+  assert.ok(armyMain.includes("edge('l3', Boolean(pad.buttons[10]?.pressed))") && armyMain.includes("edge('lbrb', padLb && padRb)") && armyMain.includes('crouchToggle = !crouchToggle'), 'ARMY L3 and LB+RB must toggle crouch');
+  assert.ok(armyMain.includes("edge('a', Boolean(pad.buttons[0]?.pressed)) && respawnPickOpen") && armyMain.includes('padClassCursor'), 'ARMY A must confirm class cursor on respawn');
+
+  // Keyboard bindings: Q/E lean, F/B special skill, C/Ctrl crouch, [F] HUD labels
+  const armyHud = fs.readFileSync(path.join(rootDir, 'public', 'js', 'army', 'armyHud.js'), 'utf8');
+  assert.ok(armyMain.includes("const kbLean = (keys.has('KeyE') ? 1 : 0) - (keys.has('KeyQ') ? 1 : 0);"), 'ARMY Q/E must control manual lean');
+  assert.ok(armyMain.includes("if (e.code === 'KeyF' || e.code === 'KeyB') triggerClassSkill();"), 'ARMY F/B must trigger special skill');
+  assert.ok(armyMain.includes("e.code === 'KeyC' || e.code === 'ControlLeft' || e.code === 'ControlRight'"), 'ARMY C/Ctrl must toggle crouch');
+  assert.ok(armyHud.includes('[F]迫撃砲') && armyHud.includes('[F]土嚢') && armyHud.includes('[F]塹壕') && armyHud.includes('[F]スモーク'), 'ARMY HUD must label special skill with [F]');
+});
+
+test('ARMY death aftermath (A+B+C+D): kill telemetry, audio lowpass muffle, 2-phase lingering death cam, delayed bottom dock', () => {
+  // D: ArmyWorld gun kill event carries killerClassId, killerPos, and dist
+  const world = new ArmyWorld({
+    mapId: 'ramelle_bridge',
+    perTeam: 6,
+    aiFill: false,
+    roster: [
+      { team: 'blue', classId: 'rifleman', controller: 'human', name: 'Killer' },
+      { team: 'red', classId: 'rifleman', controller: 'human', name: 'Victim' },
+    ],
+  });
+  const killer = world.getSoldier(1);
+  const victim = world.getSoldier(2);
+  killer.pos = { x: -50, y: 0, z: 56 };
+  victim.pos = { x: -30, y: 0, z: 56 };
+  killer.yaw = -Math.PI / 2;
+  killer.pitch = 0;
+  killer.ads = true;
+  victim.crouching = false;
+  victim.hp = 10;
+  const fired = world.fireWeapon(killer);
+  assert.equal(fired, true, 'killer shot should fire');
+  const killEv = world.events.find((e) => e.type === 'kill');
+  assert.ok(killEv, 'gun kill must emit kill event');
+  assert.equal(killEv.killerClassId, 'rifleman');
+  assert.ok(Array.isArray(killEv.killerPos) && killEv.killerPos.length === 3, 'kill event must include 3D killerPos');
+  assert.equal(killEv.dist, 20, `expected 20m kill distance, got ${killEv.dist}`);
+
+  // A + B + C + D static wiring checks
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const armyAudio = fs.readFileSync(path.join(rootDir, 'public', 'js', 'army', 'armyAudio.js'), 'utf8');
+  const armyRenderer = fs.readFileSync(path.join(rootDir, 'public', 'js', 'army', 'armyRenderer.js'), 'utf8');
+  const armyHtml = fs.readFileSync(path.join(rootDir, 'public', 'army-fps.html'), 'utf8');
+  const armyMain = fs.readFileSync(path.join(rootDir, 'public', 'js', 'army', 'armyMain.js'), 'utf8');
+
+  assert.ok(armyAudio.includes('createBiquadFilter()') && armyAudio.includes('setDeathMuffle('), 'armyAudio must wire lowpass deathFilter and setDeathMuffle');
+  assert.ok(armyRenderer.includes('_deathCamTime') && armyRenderer.includes('_deathCamStartPos') && armyRenderer.includes('deathInfo') && armyRenderer.includes('raycastArmyCover(anchor, desired'), 'armyRenderer must implement 2-phase lingering death cam with killer glance and cover clamp');
+  assert.ok(armyHtml.includes('id="death-vignette"') && armyHtml.includes('id="army-death-caption"') && armyHtml.includes('class="respawn-dock"') && armyHtml.includes('#game-container.player-dead'), 'army-fps.html must include vignette, caption, respawn dock, and player-dead desaturation styles');
+  assert.ok(armyMain.includes('setDeathMuffle(') && armyMain.includes('player-dead') && armyMain.includes('deathState.elapsed >= 1.75') && armyMain.includes('deathInfo:'), 'armyMain must orchestrate delayed dock, desaturation, audio muffle, and deathInfo');
 });

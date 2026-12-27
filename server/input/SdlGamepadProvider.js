@@ -196,7 +196,7 @@ export class SdlGamepadProvider {
         throttleHoldUp: pressed('y'),
         throttleHoldDown: pressed('a'),
         deployCountermeasure: justPressed('b'), // B: chaff / flare (reserved)
-        toggleView: justPressed('back'), // BACK press: cockpit / chase toggle
+        toggleView: justPressed('back') || justPressed('rightStick'), // BACK / R3 press: cockpit / chase toggle
         toggleMenu: justPressed('start'), // Start (+): open Start menu
         respawn: false, // respawn triggered from Start menu
         toggleGear: justPressed('dpadDown'), // D-Pad Down: landing gear toggle
