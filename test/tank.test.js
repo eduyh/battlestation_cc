@@ -1748,3 +1748,16 @@ test('TANK v1.0 polish enforces server allowExternalView, hides debug bar for se
   assert.ok(tankMainJs.includes('!isServerPlayer && params.get(\'debug\') === \'1\''));
   assert.ok(tankMainJs.includes('if (!isAiControlled && !isExternalAllowed() && p.viewMode === \'external\')'));
 });
+
+test('TANK binds KeyZ as optics/binoculars toggle for Mac trackpad users', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const tankMainJs = fs.readFileSync(path.join(rootDir, 'public', 'js', 'tank', 'tankMain.js'), 'utf8');
+  const tankHtml = fs.readFileSync(path.join(rootDir, 'public', 'tank.html'), 'utf8');
+  const driveCtrl = fs.readFileSync(path.join(rootDir, 'games', 'tank', 'tankDriveControl.js'), 'utf8');
+
+  assert.ok(tankMainJs.includes("if (e.code === 'KeyZ' && !pauseOpen)") && tankMainJs.includes('triggerOpticsCycle(self, primaryPane);'), 'tankMain must route KeyZ through triggerOpticsCycle');
+  assert.ok(tankMainJs.includes('|| padLtGunnerActive || padBinoToggle || keys.has(\'ShiftLeft\') || keys.has(\'ShiftRight\')'), 'tankMain mousemove must allow trackpad aiming during Z/Shift optics');
+  assert.ok(tankMainJs.includes("if (viewMode === 'gunner' || mouseZoom || padLtGunnerActive)"), 'tankMain wheel must handle padLtGunnerActive');
+  assert.ok(tankHtml.includes('右クリック / Shift（長押し）・Z（切替）'), 'tank.html must document Z optics toggle');
+  assert.ok(driveCtrl.includes('ハッチ閉鎖中（H / 十字↓で開放）'), 'closed-hatch toast should mention H key');
+});

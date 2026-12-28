@@ -259,7 +259,7 @@ function syncSpectateUI() {
       fpsHint.textContent = '俯瞰観戦：ドラッグ回転・ホイール拡大縮小・WASD移動 ／ V視点切替（俯瞰/TPS/FPS） ／ Tab・[ ] 兵士切替';
     } else {
       fpsHint.style.display = isTouch ? 'none' : '';
-      fpsHint.textContent = '画面クリックで照準ロック（Esc解除） ／ WASD移動・Shift走・C/Ctrlしゃがみ・Q/E左右リーン・R装填 ／ 左射撃・右ADS(遮蔽自動覗き) ／ F特殊(双眼鏡/土嚢/塹壕/煙幕) ／ V視点 ／ 1〜4兵科';
+      fpsHint.textContent = '画面クリックで照準ロック（Esc解除） ／ WASD移動・Shift走・C/Ctrlしゃがみ・Q/E左右リーン・R装填 ／ 左射撃・右クリック/ZでADS(遮蔽自動覗き) ／ F特殊(双眼鏡/土嚢/塹壕/煙幕) ／ V視点 ／ 1〜4兵科';
     }
   }
   if (spectateMode) {
@@ -712,6 +712,13 @@ window.addEventListener('keydown', (e) => {
     if (btnView) btnView.textContent = tpsMode ? '視点: TPS (V)' : '視点: FPS (V)';
   }
   if (e.code === 'KeyR') pendingReload = true;
+  if (e.code === 'KeyZ' && !binoActive) {
+    const self = latestSnap?.soldiers?.find((s) => s.id === mySlotId);
+    if (self?.alive) {
+      adsToggle = !adsToggle;
+      syncMobileToggles();
+    }
+  }
   if (e.code === 'KeyF' || e.code === 'KeyB') triggerClassSkill();
   if (e.code === 'KeyC' || e.code === 'ControlLeft' || e.code === 'ControlRight') { crouchToggle = !crouchToggle; syncMobileToggles(); syncDebugUI(); }
   if (e.code === 'Digit1') chooseClass('officer', false);
@@ -763,7 +770,7 @@ window.addEventListener('mousemove', (e) => {
   if (isTouch || spectateMode || document.pointerLockElement !== glCanvas) return;
   const self = latestSnap?.soldiers?.find((s) => s.id === mySlotId);
   const wp = self ? getArmyWeaponSpec(self.team, self.classId) : null;
-  const sens = binoActive ? 0.00105 : (mouseAds ? (wp?.scope ? 0.00085 : 0.0014) : 0.0023);
+  const sens = binoActive ? 0.00105 : ((mouseAds || adsToggle || dbgAdsHold) ? (wp?.scope ? 0.00085 : 0.0014) : 0.0023);
   const dyaw = -e.movementX * sens;
   const dpitch = -e.movementY * sens;
   playerYaw = wrapAngle(playerYaw + dyaw);
@@ -1346,11 +1353,13 @@ function frame(now) {
       clearDeathAftermath();
       playerYaw = self.yaw;
       playerPitch = 0;
+      adsToggle = false;
       padAdsToggle = false;
       padClassCursor = null;
     } else if (prevAlive && !self.alive) {
       deathState.active = true;
       deathState.elapsed = 0;
+      adsToggle = false;
       padAdsToggle = false;
       padClassCursor = self.nextClassId || self.classId || 'rifleman';
       resetTouchInput();
@@ -1456,6 +1465,7 @@ function frame(now) {
     const totalRight = Math.max(-1, Math.min(1, kbRight + touchMoveX + padRight));
     const rawFire = Boolean(mouseFire || touchFire || padFire || keys.has('Space'));
     if ((kbSprint || padSprint) && totalFwd > 0.35 && binoActive) binoActive = false;
+    if (kbSprint && totalFwd > 0.35 && adsToggle) adsToggle = false;
     if (binoActive && self?.alive) {
       binoTarget = raycastArmyMortarTarget(getSoldierAdsOrigin(self), getAimDir(playerYaw, playerPitch), latestSnap?.coverStates, latestSnap?.trenches, latestSnap?.sandbags, latestSnap?.mapId);
     }

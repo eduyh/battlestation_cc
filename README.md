@@ -28,6 +28,7 @@
   - 小マップ（6v6向け）：`（狭）要塞の迷宮` / `（狭）修道院の中庭` / `（狭）ボカージュの交差点` / `（狭）箱庭の砂場`
 - **操作・演出・スマホUI**：
   - しゃがみ ADS での遮蔽自動ピーク、壁際オートリーン＆手動リーン（`Q`/`E`・`LB`/`RB`）、しゃがみからの前進ダッシュ自動立ち上がり。
+  - **ADS（照準）**：右クリック（長押し）に加え **`Z` キー（切替）** に対応（Mac トラックパッド向け）。ゲームパッドは `LT`（長押し）/ `Y`（切替）で ADS、`LB`/`RB` で左右リーン、`L3` または `LB+RB` 同時でしゃがみ切替、`BACK`/`R3` で視点切替。
   - 2段階オートエイム（胴体キープ `1.35s` → 緩やかな HS 移行 `1.85s`、四隅ブラケット収束表示）。
   - 戦死時は2段階の余韻カメラ・撃たれた方向への振り向き・色彩の脱色・ローパス音のくぐもり・因果キャプション・1.75秒後の下部リスポーンドック表示。
   - スマホ横持ちUI：左上 `MENU` モーダル集約、縦持ちガード、2×2ユーティリティ、`BOLT`/`RLD`/HP ゲージ付き下部ピル、コンパクト兵科ボタン。
@@ -48,6 +49,7 @@
 - **ゲームモード（全3種）**：`拠点占領（A・B・C）` / `チーム戦` / `デスマッチ（全員敵）`。再出撃は **10秒**。
 - **操作・視点仕様**：
   - 3視点（`車体外` / `車長キューポラ＋双眼鏡` / `砲手光学スコープ`）。砲手ビューのカメラは実砲身に拘束され、レティクルと砲身が常に一致します。
+  - **光学スコープ／双眼鏡**：右クリック / `Shift`（長押し）に加え、**`Z` キー（切替・倍率循環）** に対応（Mac トラックパッド向け）。視点切替は `V` / `BACK` / `R3`。
   - **追従走行 ON**：左スティック方向へ車体を回しつつ移動（砲手ビュー時は砲塔旋回速度の90%以下に車体旋回を抑え、照準ブレを防止）。
   - **戦車操縦（追従 OFF / LB・RB 直接旋回）**：砲手ビュー時は車体と砲塔が完全連動（超信地旋回後に元の向きへ戻りません）。
   - サーバモードで「車体外ビュー許可：OFF」の場合はオンライン参加者にも即座に適用され、デバッグバーは既定で非表示になります。
@@ -209,7 +211,7 @@ npm start          # サーバ起動（既定ポート 3000、使用中なら自
 | :--- | :--- | :--- | :--- |
 | ピッチ（下引きで上昇） / ロール | 左スティック（LT中は精密エイム） | `W` `S` / `A` `D` | 左下フローティング操縦桿 |
 | コックピット見回し | 右スティック | — | 中央ドラッグ |
-| 視点切替（コックピット / 後方） | `R3` | `V` | `VIEW` ボタン |
+| 視点切替（コックピット / 後方） | `BACK` / `R3`（`-` / `R3`） | `V` | `VIEW` ボタン |
 | ラダー（ヨー） | `LB` / `RB`（`L` / `R`） | `Q` / `E` | 空中自動協調 |
 | 強ブレーキ（地上）／エアブレーキ（Me 263空中） | `LB + RB` 同時押し（`L + R`） | `B`（または `Q + E`） | `BRK` / `AIRBRK` |
 | スロットル アップ / ダウン（100%止＋WEP） | `Y` / `A`（上 `X` / 下 `B`） | `Shift` / `Ctrl` | 左端縦スライダー |
@@ -223,7 +225,7 @@ npm start          # サーバ起動（既定ポート 3000、使用中なら自
 | 簡易HUD表示切替 | — | `U`（デバッグバー `HUD`） | デバッグバー `HUD` |
 
 ※ Switch プロコンは Bluetooth 接続時に **物理位置基準**（ブラウザ Gamepad API・ローカル SDL 共通）で自動マッピングされます。  
-※ 十字キー 上 / `L3` / `Back`（`-`）ボタンは将来の機能拡張用に空きとなっています。  
+※ 十字キー 上 / `L3` ボタンは将来の機能拡張用に空きとなっています。  
 ※ エアブレーキは **Me 263 V1 のみ搭載**（レシプロ機・水上機は地上ブレーキのみ）。
 
 ---
@@ -231,13 +233,14 @@ npm start          # サーバ起動（既定ポート 3000、使用中なら自
 ## 開発コマンド & 公開時の隔離ポリシー
 
 ```bash
-npm run build:pages # public/ + shared/ + server/sim/ + three.js を docs/ へ再生成
-npm test            # WING / TANK 物理・AI・UI・ロビーWS・LAN探索・Pages互換テスト（96項目）
+npm run build:pages # public/ + shared/ + games/ + server/sim/ + three.js を docs/ へ再生成
+npm test            # WING / TANK / ARMY / NAVY 物理・AI・UI・ロビーWS・LAN探索・Pages互換テスト（145項目）
 ```
 
 ### ディレクトリ構成
 - `public/`：クライアントUI・3Dレンダラ・計器盤・音響・スマホバーチャルパッド
 - `shared/`：Node / ブラウザ共通の機体データ（`aircraftTypes.js`）・ゲームモード定義（`gameModes.js`）・地形／海面レーン／境界定義（`terrainMath.js`）
+- `games/`：TANK / ARMY 等の純粋シミュレーション・AI・マップ定義
 - `server/`：60Hz物理・AI・武装・モード管理・HTTP/WebSocketサーバ・UDP LAN探索・SDLコントローラー取得
 - `docs/`：**GitHub Pages 公開用静的ビルド**（`npm run build:pages` で自動生成・Git追跡対象）
 - `test/`：`node --test` による自動テストスイート
@@ -245,3 +248,29 @@ npm test            # WING / TANK 物理・AI・UI・ロビーWS・LAN探索・P
 - `.local/`：**Git除外・隔離フォルダ**（実行時に生成される `config.json` など個人環境固有のファイルを格納）
 
 > 実行時の設定ファイル（ホスト名・パイロット名・LAN公開設定など）は `.local/config.json` に保存され、`.gitignore` により GitHub へアップロードされません。
+
+---
+
+## License
+
+MIT License
+
+Copyright (c) 2026 eduyh
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

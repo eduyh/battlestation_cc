@@ -133,7 +133,7 @@ export function stepPadLtPress({
     if (hatchOpen && !commanderInjured) {
       return { padLtGunnerActive: false, padBinoToggle: !padBinoToggle, scopeMagIdx, toast: null };
     }
-    return { padLtGunnerActive: false, padBinoToggle: false, scopeMagIdx, toast: 'ハッチ閉鎖中（十字↓で開放）' };
+    return { padLtGunnerActive: false, padBinoToggle: false, scopeMagIdx, toast: 'ハッチ閉鎖中（H / 十字↓で開放）' };
   }
 
   return { padLtGunnerActive, padBinoToggle, scopeMagIdx, toast: null };

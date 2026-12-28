@@ -2691,3 +2691,17 @@ test('BATTLE STATION v1.0 release hygiene: generic .hidden CSS, portal v1.0 badg
     assert.equal(fs.existsSync(path.join(rootDir, rel)), false, `legacy unused file should be removed: ${rel}`);
   }
 });
+
+test('Portal hides NAVY card and ARMY binds KeyZ as ADS toggle for Mac trackpad users', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const indexHtml = fs.readFileSync(path.join(rootDir, 'public', 'index.html'), 'utf8');
+  const armyMain = fs.readFileSync(path.join(rootDir, 'public', 'js', 'army', 'armyMain.js'), 'utf8');
+  const armyLobby = fs.readFileSync(path.join(rootDir, 'public', 'army.html'), 'utf8');
+  const armyFps = fs.readFileSync(path.join(rootDir, 'public', 'army-fps.html'), 'utf8');
+
+  assert.ok(!indexHtml.includes('navy.html') && !indexHtml.includes('BATTLE STATION : NAVY'), 'index.html must not show NAVY card');
+  assert.ok(armyMain.includes("if (e.code === 'KeyZ' && !binoActive)") && armyMain.includes('adsToggle = !adsToggle;'), 'armyMain must bind KeyZ to toggle adsToggle');
+  assert.ok(armyMain.includes('(mouseAds || adsToggle || dbgAdsHold)'), 'armyMain mousemove sensitivity must honor adsToggle');
+  assert.ok(armyLobby.includes('右クリック（長押し）・Z（切替）'), 'army.html controls table must document Z ADS toggle');
+  assert.ok(armyFps.includes('右クリック/ZでADS'), 'army-fps.html hint must document Z ADS toggle');
+});

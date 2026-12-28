@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>BATTLE STATION : NAVY — WW2 Prototype</title>
+  <link rel="stylesheet" href="./css/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/build/three.module.js"
+      }
+    }
+  </script>
+  <style>
+    .navy-nav {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      z-index: 24;
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+      align-items: center;
+      max-width: 48vw;
+    }
+    .navy-nav a, .navy-nav button {
+      background: rgba(8, 16, 24, 0.80);
+      border: 1px solid rgba(130, 195, 235, 0.30);
+      color: #eef5fc;
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 0.70rem;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .navy-nav button.active {
+      background: rgba(64, 198, 178, 0.34);
+      border-color: rgba(110, 240, 216, 0.9);
+      color: #edfffb;
+    }
+    #btn-speed.fast {
+      background: rgba(235, 162, 54, 0.38);
+      border-color: rgba(255, 204, 102, 0.92);
+      color: #fff3d6;
+    }
+    #navy-hint {
+      position: absolute;
+      bottom: 104px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 22;
+      background: rgba(8, 16, 24, 0.68);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #dfe9f3;
+      padding: 4px 12px;
+      border-radius: 6px;
+      font-size: 0.68rem;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+    #navy-help-overlay, #navy-result-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: rgba(5, 10, 16, 0.72);
+      backdrop-filter: blur(5px);
+      -webkit-backdrop-filter: blur(5px);
+    }
+    .navy-card {
+      width: min(94vw, 640px);
+      background: rgba(10, 18, 26, 0.94);
+      border: 1px solid rgba(120, 215, 200, 0.38);
+      border-radius: 12px;
+      padding: 16px 20px;
+      color: #eef5fc;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .navy-card table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
+    .navy-card th, .navy-card td { padding: 4px 8px; border-bottom: 1px solid rgba(255,255,255,0.1); text-align: left; }
+    #navy-touch {
+      position: absolute;
+      inset: 0;
+      z-index: 20;
+      pointer-events: none;
+      display: none;
+    }
+    #navy-touch.on { display: block; }
+    .nt-pad {
+      position: absolute;
+      bottom: max(96px, env(safe-area-inset-bottom));
+      display: flex;
+      gap: 6px;
+      pointer-events: auto;
+    }
+    .nt-pad.left { left: 12px; flex-direction: column; }
+    .nt-pad.right { right: 12px; flex-direction: column; align-items: flex-end; }
+    .nt-row { display: flex; gap: 6px; }
+    .nt-btn {
+      min-width: 52px;
+      height: 36px;
+      padding: 0 9px;
+      border-radius: 8px;
+      background: rgba(10, 20, 28, 0.78);
+      border: 1px solid rgba(130, 215, 205, 0.45);
+      color: #eef8f6;
+      font-size: 0.72rem;
+      font-weight: 800;
+      touch-action: none;
+    }
+    .nt-btn.fire {
+      background: rgba(215, 92, 54, 0.85);
+      border-color: #ffc2a8;
+      min-width: 68px;
+      height: 44px;
+    }
+  </style>
+</head>
+<body class="game-body">
+  <div id="game-container">
+    <canvas id="gl-canvas"></canvas>
+    <canvas id="hud-canvas"></canvas>
+
+    <div class="navy-nav">
+      <a href="./index.html">← ポータル</a>
+      <button type="button" id="btn-role-sub" class="active">潜水艦</button>
+      <button type="button" id="btn-role-dd">駆逐艦</button>
+      <button type="button" id="btn-view">視点: 発令所 (V)</button>
+      <button type="button" id="btn-speed">速度: 1x</button>
+      <button type="button" id="btn-guide" class="active">予測ガイド: ON</button>
+      <button type="button" id="btn-help">操作説明</button>
+      <button type="button" id="btn-restart">再戦</button>
+    </div>
+
+    <div id="navy-hint">W/S 機関 ・ A/D 操舵 ・ Q/E 深度（浅で自動潜望鏡）/爆雷深度 ・ Shift/右クリック ズーム ・ Space 発射/爆雷 ・ F デコイ/ソナー ・ C 扇幅/煙幕 ・ V 視点</div>
+
+    <div id="navy-touch">
+      <div class="nt-pad left">
+        <div class="nt-row">
+          <button type="button" class="nt-btn" id="nt-thr-up">機関+</button>
+          <button type="button" class="nt-btn" id="nt-dep-up">浅</button>
+        </div>
+        <div class="nt-row">
+          <button type="button" class="nt-btn" id="nt-left">◀</button>
+          <button type="button" class="nt-btn" id="nt-right">▶</button>
+        </div>
+        <div class="nt-row">
+          <button type="button" class="nt-btn" id="nt-thr-dn">機関-</button>
+          <button type="button" class="nt-btn" id="nt-dep-dn">深</button>
+        </div>
+      </div>
+      <div class="nt-pad right">
+        <div class="nt-row">
+          <button type="button" class="nt-btn" id="nt-spec">デコイ</button>
+          <button type="button" class="nt-btn" id="nt-alt">扇幅</button>
+          <button type="button" class="nt-btn" id="nt-view">視点</button>
+        </div>
+        <div class="nt-row">
+          <button type="button" class="nt-btn" id="nt-focus">潜望鏡</button>
+          <button type="button" class="nt-btn fire" id="nt-fire">雷撃</button>
+        </div>
+      </div>
+    </div>
+
+    <button id="audio-banner">クリックしてソナー・環境音を有効化</button>
+
+    <div id="navy-help-overlay" class="hidden">
+      <div class="navy-card">
+        <h2 style="margin:0;color:#8ef0dc;">BATTLE STATION : NAVY（WW2 一人称プロトタイプ）</h2>
+        <p style="margin:0;font-size:0.78rem;color:#c7dde8;">
+          潜水艦は「発令所」の270°透明スクリーンドーム（艦尾±45°はスクリュー死角）で音を読み、「浅」に浮上すると自動で「潜望鏡」に切り替わります。音なし（ミュート）でも全情報を視認できます。
+        </p>
+        <table>
+          <thead><tr><th>操作</th><th>ゲームパッド</th><th>キーボード</th></tr></thead>
+          <tbody>
+            <tr><td>操舵 / 見回し</td><td>左スティック / 右スティック</td><td>A・D / マウスドラッグ</td></tr>
+            <tr><td>機関ノッチ（増 / 減）</td><td>Y / A</td><td>W / S</td></tr>
+            <tr><td>深度（潜/浮）・爆雷深度（浅/深）</td><td>LB / RB</td><td>Q / E</td></tr>
+            <tr><td>潜望鏡・雷撃ファン / 艦橋双眼鏡</td><td>LT（長押し）</td><td>右クリック / Shift</td></tr>
+            <tr><td>魚雷発射 / 爆雷投下（浮上目標に主砲）</td><td>RT</td><td>Space</td></tr>
+            <tr><td>音響デコイ / アクティブソナー（ピン）</td><td>B</td><td>F</td></tr>
+            <tr><td>雷撃扇幅（狭/中/広） / 煙幕</td><td>X</td><td>C</td></tr>
+            <tr><td>視点切替（発令所・潜望鏡・艦橋 / 戦術図）</td><td>BACK / R3</td><td>V</td></tr>
+          </tbody>
+        </table>
+        <div style="display:flex;justify-content:flex-end;">
+          <button type="button" class="btn btn-sm btn-accent" id="btn-help-close">閉じる</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="navy-result-overlay" class="hidden">
+      <div class="navy-card" style="text-align:center;">
+        <div id="navy-result-title" style="font-size:1.5rem;font-weight:900;color:#ffe082;">MATCH FINISHED</div>
+        <div id="navy-result-sub" class="muted"></div>
+        <div id="navy-result-stats" style="font-family:monospace;font-size:0.86rem;color:#c9e6f2;"></div>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:6px;">
+          <button type="button" class="btn btn-accent" id="btn-res-rematch">もう一戦</button>
+          <button type="button" class="btn btn-p1" id="btn-res-swap">陣営を入れ替えて再戦</button>
+          <a href="./index.html" class="btn" style="text-decoration:none;">ポータルへ戻る</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/navy/navyMain.js"></script>
+</body>
+</html>

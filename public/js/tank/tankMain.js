@@ -739,7 +739,11 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyH') edges.toggleHatch = true;
   if (e.code === 'KeyQ') edges.toggleAmmo = true;
   if (e.code === 'KeyC') edges.deploySmoke = true;
-  if (e.code === 'KeyZ') toggleScopeMag(1);
+  if (e.code === 'KeyZ' && !pauseOpen) {
+    const self = latestSnap?.tanks?.find((t) => t.id === primaryPane.tankId) || null;
+    if (!isAiWatch && self?.alive) triggerOpticsCycle(self, primaryPane);
+    else toggleScopeMag(1);
+  }
   if (e.code === 'KeyF') toggleFollowDrive();
   if (e.code === 'KeyR') edges.respawn = true;
   if (e.code === 'ArrowUp') {
@@ -772,13 +776,13 @@ window.addEventListener('mouseup', (e) => {
 glCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
 window.addEventListener('mousemove', (e) => {
   if (pauseOpen || isTouch) return;
-  if (document.pointerLockElement === glCanvas || isDragging || e.buttons & 2) {
+  if (document.pointerLockElement === glCanvas || isDragging || (e.buttons & 2) || padLtGunnerActive || padBinoToggle || keys.has('ShiftLeft') || keys.has('ShiftRight')) {
     mouseYawDelta += e.movementX;
     mousePitchDelta += e.movementY;
   }
 });
 window.addEventListener('wheel', (e) => {
-  if (viewMode === 'gunner' || mouseZoom) {
+  if (viewMode === 'gunner' || mouseZoom || padLtGunnerActive) {
     const self = latestSnap?.tanks?.find((t) => t.id === watchedTankId) || null;
     const mags = getTankMags(getTankSpec(self?.tankType));
     if (mags.length > 1) scopeMagIdx = e.deltaY < 0 ? mags.length - 1 : 0;
