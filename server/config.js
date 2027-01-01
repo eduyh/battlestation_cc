@@ -20,12 +20,15 @@ const VALID_PRESETS = new Set(['test', 'solo', 'solo2v2', '1v1', '2v2', '3v3']);
 const VALID_DOWNED_MODES = new Set(['parachute', 'rtb']);
 const VALID_DAMAGE_MODES = new Set(['part', 'uniform', 'smoke']);
 const VALID_SPECTATOR_MODES = new Set(['broadcast', 'single', 'split2', 'split4', 'none']);
-const VALID_ACTIVE_TITLES = new Set(['wing', 'tank', 'army']);
+const VALID_ACTIVE_TITLES = new Set(['wing', 'tank', 'army', 'poker']);
 const VALID_TANK_PRESETS = new Set(['1v1', '2v2', '3v3', '4v4', '5v5', '6v6', '8v8', '10v10']);
 const VALID_TANK_SPECTATOR_MODES = new Set(['single', 'split2', 'split4', 'none']);
 const VALID_ARMY_PRESETS = new Set(['6v6', '8v8', '12v12', '16v16']);
 const VALID_ARMY_AI_SKILLS = new Set(['rookie', 'normal', 'veteran']);
 const VALID_ARMY_SPECTATOR_MODES = new Set(['overview', 'tps', 'fps', 'none']);
+const VALID_POKER_AI_SKILLS = new Set(['weak', 'normal_passive', 'normal_aggro', 'strong']);
+const VALID_POKER_TEAMS = new Set(['random', 'blue', 'red']);
+const VALID_POKER_SPECTATOR_MODES = new Set(['broadcast', 'hidden', 'none']);
 const VALID_AIRCRAFT = new Set(Object.keys(AIRCRAFT_TYPES));
 
 function defaultServerName() {
@@ -83,6 +86,14 @@ export const DEFAULT_CONFIG = Object.freeze({
   armyExplosiveFriendlyFire: false,
   armyMatchTimeSec: 480,
   armySpectatorMode: 'overview',
+  pokerSeats: 6,
+  pokerStartingChips: 1000,
+  pokerSmallBlind: 10,
+  pokerBigBlind: 20,
+  pokerAiFill: true,
+  pokerAiSkill: 'normal_passive',
+  pokerTableTeam: 'random',
+  pokerSpectatorMode: 'broadcast',
 });
 
 export function sanitizeConfig(raw = {}, base = DEFAULT_CONFIG) {
@@ -165,6 +176,18 @@ export function sanitizeConfig(raw = {}, base = DEFAULT_CONFIG) {
   const parsedArmyTime = Number.parseInt(String(src.armyMatchTimeSec ?? b.armyMatchTimeSec), 10);
   const armyMatchTimeSec = Number.isInteger(parsedArmyTime) && parsedArmyTime >= 0 && parsedArmyTime <= 3600 ? parsedArmyTime : DEFAULT_CONFIG.armyMatchTimeSec;
   const armySpectatorMode = VALID_ARMY_SPECTATOR_MODES.has(src.armySpectatorMode) ? src.armySpectatorMode : (VALID_ARMY_SPECTATOR_MODES.has(b.armySpectatorMode) ? b.armySpectatorMode : DEFAULT_CONFIG.armySpectatorMode);
+  const parsedPokerSeats = Number.parseInt(String(src.pokerSeats ?? b.pokerSeats), 10);
+  const pokerSeats = Number.isInteger(parsedPokerSeats) && parsedPokerSeats >= 2 && parsedPokerSeats <= 10 ? parsedPokerSeats : DEFAULT_CONFIG.pokerSeats;
+  const parsedPokerChips = Number.parseInt(String(src.pokerStartingChips ?? b.pokerStartingChips), 10);
+  const pokerStartingChips = Number.isInteger(parsedPokerChips) && parsedPokerChips >= 100 && parsedPokerChips <= 100000 ? parsedPokerChips : DEFAULT_CONFIG.pokerStartingChips;
+  const parsedPokerSb = Number.parseInt(String(src.pokerSmallBlind ?? b.pokerSmallBlind), 10);
+  const pokerSmallBlind = Number.isInteger(parsedPokerSb) && parsedPokerSb >= 1 && parsedPokerSb <= 10000 ? parsedPokerSb : DEFAULT_CONFIG.pokerSmallBlind;
+  const parsedPokerBb = Number.parseInt(String(src.pokerBigBlind ?? b.pokerBigBlind), 10);
+  const pokerBigBlind = Number.isInteger(parsedPokerBb) && parsedPokerBb >= pokerSmallBlind && parsedPokerBb <= 20000 ? parsedPokerBb : Math.max(pokerSmallBlind * 2, DEFAULT_CONFIG.pokerBigBlind);
+  const pokerAiFill = typeof src.pokerAiFill === 'boolean' ? src.pokerAiFill : Boolean(b.pokerAiFill);
+  const pokerAiSkill = VALID_POKER_AI_SKILLS.has(src.pokerAiSkill) ? src.pokerAiSkill : (VALID_POKER_AI_SKILLS.has(b.pokerAiSkill) ? b.pokerAiSkill : DEFAULT_CONFIG.pokerAiSkill);
+  const pokerTableTeam = VALID_POKER_TEAMS.has(src.pokerTableTeam) ? src.pokerTableTeam : (VALID_POKER_TEAMS.has(b.pokerTableTeam) ? b.pokerTableTeam : DEFAULT_CONFIG.pokerTableTeam);
+  const pokerSpectatorMode = VALID_POKER_SPECTATOR_MODES.has(src.pokerSpectatorMode) ? src.pokerSpectatorMode : (VALID_POKER_SPECTATOR_MODES.has(b.pokerSpectatorMode) ? b.pokerSpectatorMode : DEFAULT_CONFIG.pokerSpectatorMode);
 
   return {
     serverName,
@@ -216,6 +239,14 @@ export function sanitizeConfig(raw = {}, base = DEFAULT_CONFIG) {
     armyExplosiveFriendlyFire,
     armyMatchTimeSec,
     armySpectatorMode,
+    pokerSeats,
+    pokerStartingChips,
+    pokerSmallBlind,
+    pokerBigBlind,
+    pokerAiFill,
+    pokerAiSkill,
+    pokerTableTeam,
+    pokerSpectatorMode,
   };
 }
 

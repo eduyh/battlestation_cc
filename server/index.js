@@ -26,6 +26,13 @@ import {
   defaultArmyAiName,
 } from '../games/army/ArmyWorld.js';
 import { normalizeArmyClass } from '../games/army/armyClasses.js';
+import {
+  POKER_AI_SKILLS,
+  POKER_MAX_SEATS,
+  PokerTable,
+  computePokerAiDecision,
+  normalizePokerAiSkill,
+} from '../games/poker/PokerEngine.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -78,6 +85,8 @@ function resolveStaticFile(urlPath) {
     relPath = 'tank.html';
   } else if (cleanPath === '/army' || cleanPath === '/army/') {
     relPath = 'army.html';
+  } else if (cleanPath === '/poker' || cleanPath === '/poker/') {
+    relPath = 'poker-lobby.html';
   } else if (cleanPath.startsWith('/games/')) {
     baseDir = GAMES_DIR;
     relPath = cleanPath.slice('/games/'.length);
@@ -288,6 +297,20 @@ export async function createGameServer({
   const armyRemoteInputs = new Map();
   let armyAccumulator = 0;
 
+  const pokerTable = new PokerTable({
+    stepRunout: true,
+    startingChips: config.pokerStartingChips,
+    smallBlind: config.pokerSmallBlind,
+    bigBlind: config.pokerBigBlind,
+    aiSkill: config.pokerAiSkill,
+    tableTeam: config.pokerTableTeam === 'random' ? undefined : config.pokerTableTeam,
+  });
+  if (config.pokerAiFill !== false) {
+    pokerTable.fillAi(config.pokerSeats || 6);
+  }
+  let pokerStepTimer = 0;
+  let pokerNextId = 1;
+
   const inputManager = new InputManager();
   if (enableSdl) {
     await inputManager.init();
@@ -316,7 +339,7 @@ export async function createGameServer({
       onlineClients: clients.size,
       scores,
       rules: { ...world.rules },
-      capabilities: { quickMatch: true, partDamage: true, lobbyReady: true, restart: Boolean(onRestart), mapVersion: MAP_VERSION, gameModes: true, kick: true, maxSlots: MAX_SLOTS, titleSwitch: true, tankMulti: true, armyMulti: true },
+      capabilities: { quickMatch: true, partDamage: true, lobbyReady: true, restart: Boolean(onRestart), mapVersion: MAP_VERSION, gameModes: true, kick: true, maxSlots: MAX_SLOTS, titleSwitch: true, tankMulti: true, armyMulti: true, pokerMulti: true, pokerMaxSeats: POKER_MAX_SEATS },
       config,
       discoveryAvailable: Boolean(discovery?.available),
     };
@@ -371,6 +394,22 @@ export async function createGameServer({
     }
     if (partial?.armyPreset && config.armyPreset !== prevArmyPreset && !skipReset) {
       applyArmyPresetPreservingHumans(config.armyPreset);
+    }
+    const pokerKeys = ['pokerSeats', 'pokerStartingChips', 'pokerSmallBlind', 'pokerBigBlind', 'pokerAiFill', 'pokerAiSkill', 'pokerTableTeam', 'pokerSpectatorMode'];
+    const pokerChanged = pokerKeys.some((k) => partial && Object.prototype.hasOwnProperty.call(partial, k));
+    if (pokerChanged) {
+      pokerTable.configure({
+        startingChips: config.pokerStartingChips,
+        smallBlind: config.pokerSmallBlind,
+        bigBlind: config.pokerBigBlind,
+        aiSkill: config.pokerAiSkill,
+        tableTeam: partial?.pokerTableTeam ? config.pokerTableTeam : undefined,
+        aiTargetCount: (config.pokerAiFill && (partial?.pokerSeats !== undefined || partial?.pokerAiFill !== undefined))
+          ? config.pokerSeats
+          : undefined,
+      });
+      broadcastPokerLobby();
+      broadcastPokerState();
     }
     broadcastJson({ type: 'configUpdated', config, rules: { ...world.rules }, serverName: config.serverName });
     return config;
@@ -471,6 +510,100 @@ export async function createGameServer({
     const str = JSON.stringify(payload);
     for (const c of clients) {
       if (c.ws.readyState === 1 && (c.role === 'lobby' || c.role === 'launcher')) {
+        c.ws.send(str);
+      }
+    }
+  }
+
+  function isPokerClientBusted(c) {
+    if (c.pokerSeat < 0) return false;
+    const s = pokerTable.seats[c.pokerSeat];
+    if (!s || !s.occupied) return false;
+    return s.chips <= 0 && (!s.inHand || pokerTable.phase === 'showdown' || pokerTable.phase === 'waiting');
+  }
+
+  function sendPokerTo(c) {
+    if (c.ws.readyState !== 1) return;
+    const busted = isPokerClientBusted(c);
+    const isSpectating = Boolean(c.pokerSpectator || c.pokerSeat < 0 || busted);
+    const revealAllHands = Boolean(isSpectating && (c.pokerRevealHands || (busted && !c.pokerRevealHandsSet)));
+    const includeUpcoming = Boolean(c.isLocal && isSpectating && c.pokerShowUpcoming);
+    c.ws.send(JSON.stringify({
+      type: 'pokerState',
+      state: pokerTable.getSnapshotForSeat(c.pokerSeat, { revealAllHands, includeUpcoming }),
+      yourSeat: c.pokerSeat,
+      isSpectator: isSpectating,
+      isBusted: busted,
+      isServerHost: Boolean(c.isLocal),
+      specRevealHands: revealAllHands,
+      specShowUpcoming: includeUpcoming,
+      lanUrls,
+      serverName: config.serverName,
+    }));
+  }
+
+  function broadcastPokerState() {
+    for (const c of clients) {
+      if (!c.pokerActive || c.ws.readyState !== 1) continue;
+      sendPokerTo(c);
+    }
+  }
+
+  function buildPokerLobbyPayload() {
+    let lobbyCount = 0;
+    let readyCount = 0;
+    let humanTotal = 0;
+    for (const c of clients) {
+      if (c.pokerLobby) lobbyCount++;
+    }
+    const seats = pokerTable.seats.map((s) => {
+      if (s.occupied && s.controller === 'human') {
+        humanTotal++;
+        if (s.ready) readyCount++;
+      }
+      return {
+        seat: s.seat,
+        occupied: s.occupied,
+        controller: s.controller,
+        name: s.name,
+        team: s.team,
+        classId: s.classId,
+        aiSkill: s.aiSkill,
+        chips: s.chips,
+        ready: Boolean(s.ready),
+        isMobile: Boolean(s.isMobile),
+        lobbyClientId: s.lobbyClientId ?? null,
+      };
+    });
+    return {
+      type: 'pokerLobbyState',
+      activeTitle: config.activeTitle || 'wing',
+      serverId,
+      serverName: config.serverName,
+      port: actualPort,
+      lanUrls,
+      phase: pokerTable.phase,
+      handId: pokerTable.handId,
+      tableTeam: pokerTable.tableTeam,
+      aiSkill: pokerTable.defaultAiSkill,
+      startingChips: pokerTable.startingChips,
+      smallBlind: pokerTable.smallBlind,
+      bigBlind: pokerTable.bigBlind,
+      config,
+      clients: {
+        total: clients.size,
+        lobbyCount,
+        humanTotal,
+        readyCount,
+      },
+      seats,
+    };
+  }
+
+  function broadcastPokerLobby() {
+    const str = JSON.stringify(buildPokerLobbyPayload());
+    for (const c of clients) {
+      if (c.ws.readyState === 1 && (c.pokerLobby || c.pokerActive)) {
         c.ws.send(str);
       }
     }
@@ -795,10 +928,11 @@ export async function createGameServer({
     };
   }
 
-  wss.on('connection', (ws) => {
+  wss.on('connection', (ws, req) => {
     const client = {
       id: nextClientId++,
       ws,
+      isLocal: isLocalRequest(req),
       role: 'lobby',
       slotId: null,
       lobbySlotId: null,
@@ -810,6 +944,16 @@ export async function createGameServer({
       armyRole: 'none',
       armySlotId: null,
       armyLobbySlotId: null,
+      pokerActive: false,
+      pokerLobby: false,
+      pokerSeat: -1,
+      pokerLobbySeat: -1,
+      pokerReady: false,
+      pokerName: '',
+      pokerSpectator: false,
+      pokerRevealHands: false,
+      pokerRevealHandsSet: false,
+      pokerShowUpcoming: false,
       isQuickHost: false,
       name: '',
     };
@@ -827,7 +971,7 @@ export async function createGameServer({
       lanUrls,
       startMode: world.startMode,
       rules: { ...world.rules },
-      capabilities: { quickMatch: true, partDamage: true, lobbyReady: true, restart: Boolean(onRestart), mapVersion: MAP_VERSION, gameModes: true, kick: true, maxSlots: MAX_SLOTS, titleSwitch: true, tankMulti: true, armyMulti: true },
+      capabilities: { quickMatch: true, partDamage: true, lobbyReady: true, restart: Boolean(onRestart), mapVersion: MAP_VERSION, gameModes: true, kick: true, maxSlots: MAX_SLOTS, titleSwitch: true, tankMulti: true, armyMulti: true, pokerMulti: true, pokerMaxSeats: POKER_MAX_SEATS },
       config,
       discoveryAvailable: Boolean(discovery?.available),
       lanServers: discovery ? discovery.getServers() : [],
@@ -1317,7 +1461,7 @@ export async function createGameServer({
           break;
         }
         case 'setActiveTitle': {
-          const nextTitle = msg.title === 'tank' ? 'tank' : (msg.title === 'army' ? 'army' : 'wing');
+          const nextTitle = ['tank', 'army', 'poker'].includes(msg.title) ? msg.title : 'wing';
           applyRuntimeConfig({ activeTitle: nextTitle }, { skipReset: true });
           broadcastJson({ type: 'activeTitleChanged', activeTitle: config.activeTitle, config });
           if (discovery?.available) discovery.probeNow();
@@ -1807,6 +1951,348 @@ export async function createGameServer({
           }
           break;
         }
+        case 'pokerLobbyHello': {
+          client.pokerLobby = true;
+          if (typeof msg.name === 'string' && msg.name.trim()) {
+            client.pokerName = msg.name.trim().slice(0, 16);
+          }
+          ws.send(JSON.stringify(buildPokerLobbyPayload()));
+          ws.send(JSON.stringify({
+            type: 'lanServers',
+            servers: discovery ? discovery.getServers() : [],
+            available: Boolean(discovery?.available),
+          }));
+          break;
+        }
+        case 'pokerLobbyJoin': {
+          client.pokerLobby = true;
+          let targetSeat = Number.isInteger(msg.seat) ? msg.seat : -1;
+          if (targetSeat < 0 || targetSeat >= POKER_MAX_SEATS) {
+            if (client.pokerLobbySeat >= 0) targetSeat = client.pokerLobbySeat;
+            else {
+              targetSeat = pokerTable.seats.findIndex((s) => !s.occupied);
+              if (targetSeat < 0) targetSeat = pokerTable.seats.findIndex((s) => s.controller === 'ai');
+            }
+          }
+          if (targetSeat < 0 || targetSeat >= POKER_MAX_SEATS) {
+            ws.send(JSON.stringify({ type: 'pokerError', message: '満席です（最大10名）' }));
+            break;
+          }
+          const occ = pokerTable.seats[targetSeat];
+          if (occ.occupied && occ.controller === 'human' && occ.lobbyClientId && occ.lobbyClientId !== client.id) {
+            ws.send(JSON.stringify({ type: 'pokerError', message: `席 ${targetSeat + 1} は使用中です` }));
+            break;
+          }
+          if (client.pokerLobbySeat >= 0 && client.pokerLobbySeat !== targetSeat) {
+            const prevSeat = client.pokerLobbySeat;
+            pokerTable.leave(prevSeat);
+            if (config.pokerAiFill) pokerTable.setSeatController(prevSeat, 'ai');
+          }
+          const name = String(msg.name || client.pokerName || `兵士${pokerNextId++}`).trim().slice(0, 16);
+          const classId = ['officer', 'rifleman', 'sniper', 'gunner'].includes(msg.classId) ? msg.classId : undefined;
+          const isMobile = Boolean(msg.isMobile);
+          pokerTable.sit(targetSeat, {
+            controller: 'human',
+            clientId: null,
+            lobbyClientId: client.id,
+            name,
+            classId,
+            ready: msg.ready !== false,
+            isMobile,
+          });
+          client.pokerLobbySeat = targetSeat;
+          client.pokerName = name;
+          client.pokerReady = msg.ready !== false;
+          ws.send(JSON.stringify({ type: 'pokerLobbyJoined', seat: targetSeat, name, ready: client.pokerReady }));
+          broadcastPokerLobby();
+          broadcastPokerState();
+          break;
+        }
+        case 'pokerLobbyLeave': {
+          if (client.pokerLobbySeat >= 0) {
+            const prevSeat = client.pokerLobbySeat;
+            client.pokerLobbySeat = -1;
+            client.pokerReady = false;
+            if (pokerTable.phase === 'waiting' || pokerTable.phase === 'showdown') {
+              pokerTable.leave(prevSeat);
+              if (config.pokerAiFill) pokerTable.setSeatController(prevSeat, 'ai');
+            }
+          }
+          ws.send(JSON.stringify({ type: 'pokerLobbyLeft' }));
+          broadcastPokerLobby();
+          broadcastPokerState();
+          break;
+        }
+        case 'pokerLobbySetReady': {
+          const seatIdx = client.pokerLobbySeat;
+          if (seatIdx >= 0 && pokerTable.seats[seatIdx]?.occupied) {
+            const s = pokerTable.seats[seatIdx];
+            if (typeof msg.ready === 'boolean') {
+              s.ready = msg.ready;
+              client.pokerReady = msg.ready;
+            }
+            if (typeof msg.isMobile === 'boolean') s.isMobile = msg.isMobile;
+            if (['officer', 'rifleman', 'sniper', 'gunner'].includes(msg.classId)) s.classId = msg.classId;
+            if (typeof msg.name === 'string' && msg.name.trim()) {
+              s.name = msg.name.trim().slice(0, 16);
+              client.pokerName = s.name;
+            }
+            broadcastPokerLobby();
+          }
+          break;
+        }
+        case 'pokerSetSeatAiSkill': {
+          const seatIdx = Number.isInteger(msg.seat) ? msg.seat : -1;
+          if (seatIdx >= 0 && POKER_AI_SKILLS.includes(msg.aiSkill)) {
+            if (pokerTable.setSeatAiSkill(seatIdx, msg.aiSkill)) {
+              broadcastPokerLobby();
+              broadcastPokerState();
+            }
+          }
+          break;
+        }
+        case 'pokerSetSeatController': {
+          const seatIdx = Number.isInteger(msg.seat) ? msg.seat : -1;
+          const ctrl = msg.controller === 'empty' ? 'empty' : (msg.controller === 'ai' ? 'ai' : null);
+          if (seatIdx >= 0 && seatIdx < POKER_MAX_SEATS && ctrl) {
+            // Notify any client holding that lobby seat
+            for (const c of clients) {
+              if (c.pokerLobbySeat === seatIdx || c.pokerSeat === seatIdx) {
+                c.pokerLobbySeat = -1;
+                c.pokerSeat = -1;
+                c.pokerReady = false;
+                if (c.ws.readyState === 1) {
+                  c.ws.send(JSON.stringify({ type: 'pokerLobbyLeft', kicked: true }));
+                }
+              }
+            }
+            pokerTable.setSeatController(seatIdx, ctrl);
+            broadcastPokerLobby();
+            broadcastPokerState();
+          }
+          break;
+        }
+        case 'pokerKickAll': {
+          for (const c of clients) {
+            if (c.pokerLobbySeat >= 0 || c.pokerSeat >= 0) {
+              c.pokerLobbySeat = -1;
+              c.pokerSeat = -1;
+              c.pokerReady = false;
+              if (c.ws.readyState === 1) {
+                c.ws.send(JSON.stringify({ type: 'pokerLobbyLeft', kicked: true }));
+              }
+            }
+          }
+          for (let i = 0; i < POKER_MAX_SEATS; i++) {
+            pokerTable.leave(i);
+          }
+          if (config.pokerAiFill) pokerTable.fillAi(config.pokerSeats || 6);
+          pokerStepTimer = 0;
+          broadcastPokerLobby();
+          broadcastPokerState();
+          break;
+        }
+        case 'pokerLaunchMatch': {
+          if (config.pokerAiFill) {
+            pokerTable.fillAi(config.pokerSeats || 6);
+          }
+          const occupied = pokerTable.seats.filter((s) => s.occupied);
+          const funded = occupied.filter((s) => s.chips > 0);
+          if (funded.length < 2) {
+            pokerTable.resetAllChips({ rerollTeam: false });
+          }
+          if (pokerTable.phase === 'waiting' || pokerTable.phase === 'showdown') {
+            pokerTable.startHand();
+            pokerStepTimer = 0;
+          }
+          const specMode = ['broadcast', 'hidden', 'none'].includes(msg.spectatorMode)
+            ? msg.spectatorMode
+            : config.pokerSpectatorMode;
+          const payloadStr = JSON.stringify({ type: 'pokerMatchStarted', spectatorMode: specMode });
+          for (const c of clients) {
+            if (c.ws.readyState === 1 && (c.pokerLobby || c.pokerActive)) {
+              c.ws.send(payloadStr);
+            }
+          }
+          broadcastPokerLobby();
+          broadcastPokerState();
+          break;
+        }
+        case 'pokerEndMatch': {
+          pokerTable.phase = 'waiting';
+          pokerTable.actingSeat = -1;
+          pokerStepTimer = 0;
+          broadcastPokerState();
+          broadcastPokerLobby();
+          break;
+        }
+        case 'pokerReturnToLobby': {
+          pokerTable.phase = 'waiting';
+          pokerTable.actingSeat = -1;
+          pokerStepTimer = 0;
+          const msgStr = JSON.stringify({ type: 'pokerReturnToLobby' });
+          for (const c of clients) {
+            if (c.ws.readyState === 1 && c.pokerActive) {
+              c.ws.send(msgStr);
+            }
+          }
+          broadcastPokerLobby();
+          broadcastPokerState();
+          break;
+        }
+        case 'pokerHello': {
+          client.pokerActive = true;
+          sendPokerTo(client);
+          break;
+        }
+        case 'pokerJoin': {
+          client.pokerActive = true;
+          const requestedName = String(msg.name || client.pokerName || '').trim().slice(0, 16);
+          let targetSeat = Number.isInteger(msg.seat) ? msg.seat : -1;
+          if (targetSeat < 0 || targetSeat >= POKER_MAX_SEATS) {
+            if (client.pokerSeat >= 0) targetSeat = client.pokerSeat;
+            else if (client.pokerLobbySeat >= 0) targetSeat = client.pokerLobbySeat;
+            else {
+              targetSeat = pokerTable.seats.findIndex((s) => !s.occupied);
+              if (targetSeat < 0) targetSeat = pokerTable.seats.findIndex((s) => s.controller === 'ai');
+            }
+          }
+          if (targetSeat < 0 || targetSeat >= POKER_MAX_SEATS) {
+            ws.send(JSON.stringify({ type: 'pokerError', message: '満席です（最大10名）' }));
+            break;
+          }
+          const occupant = pokerTable.seats[targetSeat];
+          const heldByOtherActive = [...clients].some(
+            (c) => c !== client && c.pokerActive && c.pokerSeat === targetSeat,
+          );
+          if (occupant.occupied && occupant.controller === 'human' && heldByOtherActive) {
+            ws.send(JSON.stringify({ type: 'pokerError', message: `席 ${targetSeat + 1} は使用中です` }));
+            break;
+          }
+          const canReattach = occupant.occupied
+            && occupant.controller === 'human'
+            && !heldByOtherActive
+            && (occupant.clientId === null || occupant.clientId === client.id || (requestedName && occupant.name === requestedName));
+
+          if (client.pokerSeat >= 0 && client.pokerSeat !== targetSeat) {
+            pokerTable.leave(client.pokerSeat);
+          }
+          const name = requestedName || occupant.name || `兵士${pokerNextId++}`;
+          const classId = ['officer', 'rifleman', 'sniper', 'gunner'].includes(msg.classId) ? msg.classId : undefined;
+          if (canReattach) {
+            occupant.clientId = client.id;
+            occupant.name = name;
+            if (classId) occupant.classId = classId;
+          } else {
+            pokerTable.sit(targetSeat, {
+              controller: 'human',
+              clientId: client.id,
+              name,
+              classId,
+            });
+          }
+          client.pokerSeat = targetSeat;
+          client.pokerName = name;
+          client.pokerSpectator = false;
+          client.pokerRevealHands = false;
+          client.pokerRevealHandsSet = false;
+          client.pokerShowUpcoming = false;
+          broadcastPokerState();
+          broadcastPokerLobby();
+          break;
+        }
+        case 'pokerSpectate': {
+          client.pokerActive = true;
+          if (client.pokerSeat >= 0) {
+            pokerTable.leave(client.pokerSeat);
+            client.pokerSeat = -1;
+          }
+          client.pokerSpectator = true;
+          client.pokerRevealHands = msg.revealHands !== false;
+          client.pokerRevealHandsSet = true;
+          if (client.isLocal && typeof msg.showUpcoming === 'boolean') {
+            client.pokerShowUpcoming = msg.showUpcoming;
+          }
+          broadcastPokerState();
+          break;
+        }
+        case 'pokerSetSpectatorOpts': {
+          const busted = isPokerClientBusted(client);
+          const isSpectating = Boolean(client.pokerSpectator || client.pokerSeat < 0 || busted);
+          if (!isSpectating) break;
+          if (typeof msg.revealHands === 'boolean') {
+            client.pokerRevealHands = msg.revealHands;
+            client.pokerRevealHandsSet = true;
+          }
+          if (client.isLocal && typeof msg.showUpcoming === 'boolean') {
+            client.pokerShowUpcoming = msg.showUpcoming;
+          }
+          sendPokerTo(client);
+          break;
+        }
+        case 'pokerLeave': {
+          if (client.pokerSeat >= 0) {
+            pokerTable.leave(client.pokerSeat);
+            client.pokerSeat = -1;
+          }
+          broadcastPokerState();
+          break;
+        }
+        case 'pokerConfigure': {
+          const tableTeam = (msg.tableTeam === 'blue' || msg.tableTeam === 'red' || msg.tableTeam === 'random')
+            ? msg.tableTeam
+            : undefined;
+          const aiSkill = POKER_AI_SKILLS.includes(msg.aiSkill) ? normalizePokerAiSkill(msg.aiSkill) : undefined;
+          pokerTable.configure({
+            startingChips: Number(msg.startingChips),
+            smallBlind: Number(msg.smallBlind),
+            bigBlind: Number(msg.bigBlind),
+            aiTargetCount: Number.isFinite(Number(msg.aiTargetCount)) ? Number(msg.aiTargetCount) : undefined,
+            tableTeam,
+            aiSkill,
+          });
+          broadcastPokerState();
+          broadcastPokerLobby();
+          break;
+        }
+        case 'pokerStart':
+        case 'pokerNextHand': {
+          if (pokerTable.phase === 'waiting' || pokerTable.phase === 'showdown') {
+            const started = pokerTable.startHand();
+            if (started) {
+              pokerStepTimer = 0;
+              broadcastPokerState();
+            } else {
+              ws.send(JSON.stringify({ type: 'pokerError', message: '開始にはチップを持ったプレイヤーが2名以上必要です' }));
+            }
+          }
+          break;
+        }
+        case 'pokerAction': {
+          if (client.pokerSeat >= 0 && pokerTable.actingSeat === client.pokerSeat) {
+            const res = pokerTable.applyAction(client.pokerSeat, msg.action, msg.amount);
+            if (res.ok) {
+              pokerStepTimer = 0;
+              broadcastPokerState();
+            }
+          }
+          break;
+        }
+        case 'pokerRebuy': {
+          const seatIdx = (Number.isInteger(msg.seat) && pokerTable.seats[msg.seat]?.controller === 'ai')
+            ? msg.seat
+            : client.pokerSeat;
+          if (seatIdx >= 0 && pokerTable.rebuy(seatIdx, msg.amount)) {
+            broadcastPokerState();
+          }
+          break;
+        }
+        case 'pokerReset': {
+          pokerTable.resetAllChips();
+          pokerStepTimer = 0;
+          broadcastPokerState();
+          break;
+        }
         case 'updateConfig': {
           applyRuntimeConfig(msg.config || msg);
           break;
@@ -1844,6 +2330,9 @@ export async function createGameServer({
       const heldArmy = new Set();
       if (client.armyLobbySlotId) heldArmy.add(client.armyLobbySlotId);
       if (client.armySlotId) heldArmy.add(client.armySlotId);
+      const heldPokerSeat = client.pokerSeat;
+      const wasPokerActive = Boolean(client.pokerActive);
+      const heldPokerLobbySeat = client.pokerLobbySeat;
       client.lobbySlotId = null;
       client.slotId = null;
       client.slotIds = [];
@@ -1851,6 +2340,10 @@ export async function createGameServer({
       client.tankSlotId = null;
       client.armyLobbySlotId = null;
       client.armySlotId = null;
+      client.pokerActive = false;
+      client.pokerLobby = false;
+      client.pokerSeat = -1;
+      client.pokerLobbySeat = -1;
       for (const sid of held) {
         releaseSlotIfUnoccupied(sid, client);
       }
@@ -1859,6 +2352,20 @@ export async function createGameServer({
       }
       for (const sid of heldArmy) {
         releaseArmySlotIfUnoccupied(sid, client);
+      }
+      if (wasPokerActive && heldPokerSeat >= 0) {
+        pokerTable.leave(heldPokerSeat);
+        broadcastPokerState();
+        broadcastPokerLobby();
+      } else if (!wasPokerActive && heldPokerLobbySeat >= 0) {
+        const s = pokerTable.seats[heldPokerLobbySeat];
+        if (s && s.lobbyClientId === client.id) {
+          s.lobbyClientId = null;
+          if (pokerTable.phase === 'waiting') {
+            s.ready = false;
+          }
+          broadcastPokerLobby();
+        }
       }
       clients.delete(client);
       if (heldTank.size > 0) broadcastTankLobby();
@@ -2003,6 +2510,7 @@ export async function createGameServer({
           const str = JSON.stringify(snapshot);
           for (const c of clients) {
             if (c.ws.readyState === 1) {
+              if (c.pokerActive) continue;
               if ((c.role === 'launcher' || c.role === 'lobby') && world.tick % 4 !== 0) continue;
               c.ws.send(str);
             }
@@ -2073,6 +2581,30 @@ export async function createGameServer({
         }
         if (armyStepped && armyWorld.tick % 2 === 0) {
           broadcastArmyGame(armyWorld.consumeSnapshot());
+        }
+      }
+
+      // POKER AI / runout cadence (only when at least one poker client is connected)
+      let hasActivePokerViewer = false;
+      for (const c of clients) {
+        if (c.pokerActive) { hasActivePokerViewer = true; break; }
+      }
+      if (hasActivePokerViewer && pokerTable.phase !== 'waiting' && pokerTable.phase !== 'showdown') {
+        pokerStepTimer += elapsed;
+        if (pokerTable.actingSeat === -1) {
+          if (pokerStepTimer >= 1.1) {
+            pokerStepTimer = 0;
+            pokerTable.stepRunout();
+            broadcastPokerState();
+          }
+        } else {
+          const actSeat = pokerTable.seats[pokerTable.actingSeat];
+          if (actSeat?.controller === 'ai' && pokerStepTimer >= 0.85) {
+            pokerStepTimer = 0;
+            const dec = computePokerAiDecision(pokerTable, pokerTable.actingSeat);
+            pokerTable.applyAction(pokerTable.actingSeat, dec.action, dec.amount);
+            broadcastPokerState();
+          }
         }
       }
     }, 8);

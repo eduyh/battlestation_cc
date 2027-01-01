@@ -1,0 +1,801 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>BATTLE STATION : POKER — 10-Player Texas Hold'em</title>
+  <link rel="stylesheet" href="./css/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/build/three.module.js"
+      }
+    }
+  </script>
+  <style>
+    .poker-nav {
+      position: absolute;
+      top: max(10px, env(safe-area-inset-top));
+      left: 10px;
+      right: 10px;
+      z-index: 30;
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: none;
+    }
+    .poker-nav-group { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; pointer-events: auto; }
+    .poker-nav a, .poker-nav button, .poker-pill {
+      background: rgba(14, 18, 16, 0.90);
+      border: 1.5px solid rgba(235, 204, 128, 0.42);
+      color: #f6f1e2;
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 0.78rem;
+      font-weight: 800;
+      text-decoration: none;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .poker-nav button:hover, .poker-nav a:hover { border-color: #ffe08a; }
+    .poker-nav button.active { background: rgba(214, 165, 62, 0.42); border-color: #ffe08a; color: #fff6d6; }
+    .poker-pill.lan { border-color: rgba(82, 255, 168, 0.72); color: #8dffbe; }
+    .poker-pill.offline { border-color: rgba(255, 209, 102, 0.65); color: #ffe399; }
+
+    /* Top-left chips & bets ledger */
+    #pk-ledger {
+      position: absolute;
+      top: 56px;
+      left: 10px;
+      z-index: 24;
+      width: min(370px, 48vw);
+      max-height: 52vh;
+      overflow-y: auto;
+      background: rgba(10, 15, 13, 0.88);
+      backdrop-filter: blur(5px);
+      -webkit-backdrop-filter: blur(5px);
+      border: 1.5px solid rgba(235, 204, 128, 0.42);
+      border-radius: 10px;
+      color: #f3efe2;
+      font-size: 0.88rem;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.48);
+    }
+    .pk-ledger-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 11px;
+      border-bottom: 1px solid rgba(235, 204, 128, 0.25);
+      font-size: 0.92rem;
+      font-weight: 900;
+      color: #ffe08a;
+      gap: 6px;
+    }
+    .pk-ledger-head button {
+      background: rgba(255, 255, 255, 0.10);
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      color: #f3efe2;
+      border-radius: 5px;
+      padding: 3px 8px;
+      font-size: 0.76rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    #pk-ledger.collapsed table, #pk-ledger.collapsed .pk-ledger-foot { display: none; }
+    #pk-ledger table { width: 100%; border-collapse: collapse; font-family: monospace; }
+    #pk-ledger th {
+      text-align: left;
+      font-size: 0.78rem;
+      color: #c8bfa4;
+      padding: 5px 8px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+      font-family: sans-serif;
+    }
+    #pk-ledger th.num, #pk-ledger td.num { text-align: right; }
+    #pk-ledger td { padding: 5px 8px; font-weight: 700; border-bottom: 1px solid rgba(255, 255, 255, 0.08); white-space: nowrap; }
+    #pk-ledger tr.acting { background: rgba(255, 209, 102, 0.18); color: #fff6d6; }
+    #pk-ledger tr.winner { background: rgba(82, 255, 168, 0.18); color: #e2fff0; }
+    #pk-ledger tr.mine { box-shadow: inset 3px 0 0 #5eb0ff; }
+    #pk-ledger tr.folded { opacity: 0.52; }
+    #pk-ledger tr.busted { opacity: 0.42; text-decoration: line-through; }
+    .pk-ledger-foot {
+      padding: 6px 11px;
+      font-family: monospace;
+      font-weight: 800;
+      font-size: 0.86rem;
+      color: #ffe08a;
+      display: flex;
+      justify-content: space-between;
+    }
+    .pk-mini-red { color: #ff8b80; font-weight: 900; }
+    .pk-mini-blk { color: #f4efe0; font-weight: 900; }
+
+    /* Top-right upcoming cards panel (Server host / offline spectator only) */
+    #pk-upcoming-panel {
+      position: absolute;
+      top: 56px;
+      right: 10px;
+      z-index: 24;
+      width: min(260px, 42vw);
+      max-height: 50vh;
+      overflow-y: auto;
+      background: rgba(12, 16, 22, 0.90);
+      backdrop-filter: blur(5px);
+      border: 1.5px solid rgba(124, 200, 255, 0.55);
+      border-radius: 10px;
+      padding: 8px 10px;
+      color: #eaf4ff;
+      font-size: 0.74rem;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+    }
+    .pk-up-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .pk-up-cards { display: flex; gap: 3px; flex-wrap: wrap; font-family: monospace; font-size: 0.78rem; }
+    .pk-up-chip {
+      background: #f5ecda;
+      color: #1f2226;
+      border-radius: 4px;
+      padding: 1px 5px;
+      font-weight: 900;
+      font-family: Georgia, serif;
+    }
+    .pk-up-chip.red { color: #c02822; }
+    .pk-up-chip.burn { background: rgba(255, 107, 92, 0.25); color: #ffb4ab; border: 1px solid rgba(255, 107, 92, 0.5); }
+
+    /* Center Table Banner, Status & Community Cards */
+    #poker-center {
+      position: absolute;
+      left: 50%;
+      top: 40%;
+      transform: translate(-50%, -50%);
+      z-index: 18;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 9px;
+      pointer-events: none;
+      width: min(96vw, 560px);
+    }
+    .poker-pot-badge {
+      background: rgba(10, 18, 14, 0.88);
+      border: 2px solid rgba(238, 205, 118, 0.68);
+      border-radius: 999px;
+      padding: 8px 22px;
+      font-size: 1.24rem;
+      font-weight: 900;
+      color: #ffe48f;
+      font-family: monospace;
+      display: flex;
+      gap: 16px;
+      align-items: center;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+    }
+    #pk-status-banner {
+      background: rgba(10, 16, 14, 0.86);
+      border: 1.5px solid rgba(255, 255, 255, 0.28);
+      border-radius: 999px;
+      padding: 5px 16px;
+      font-size: 0.90rem;
+      font-weight: 900;
+      color: #f4efe0;
+      text-align: center;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+    }
+    #pk-status-banner.my-turn {
+      background: rgba(155, 102, 22, 0.92);
+      border-color: #ffe08a;
+      color: #fff8df;
+      box-shadow: 0 0 18px rgba(255, 209, 102, 0.72);
+    }
+    #pk-status-banner.winner {
+      background: rgba(24, 108, 66, 0.94);
+      border-color: #6effb2;
+      color: #e8fff3;
+      box-shadow: 0 0 18px rgba(82, 255, 168, 0.72);
+    }
+    #pk-status-banner.gameover {
+      background: rgba(135, 32, 26, 0.94);
+      border-color: #ff9c91;
+      color: #fff0ee;
+      box-shadow: 0 0 18px rgba(255, 107, 92, 0.75);
+    }
+    .poker-board { display: flex; gap: 8px; }
+    .pk-card {
+      width: 66px;
+      height: 94px;
+      border-radius: 8px;
+      background: #f8f1e1;
+      border: 2px solid #b5a47d;
+      color: #1e2226;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-family: Georgia, serif;
+      font-weight: 900;
+      box-shadow: 0 6px 16px rgba(0, 0, 0, 0.52);
+      user-select: none;
+      transition: transform 0.14s ease, box-shadow 0.14s ease;
+    }
+    .pk-card.red { color: #c02822; }
+    .pk-card.win {
+      border-color: #ffd866;
+      box-shadow: 0 0 18px rgba(255, 214, 102, 0.92);
+      transform: translateY(-4px);
+    }
+    .pk-card.empty {
+      background: rgba(18, 42, 28, 0.52);
+      border: 2px dashed rgba(240, 222, 160, 0.36);
+      box-shadow: none;
+    }
+    .pk-card.back {
+      background: linear-gradient(135deg, #3b4b34 0%, #243020 100%);
+      border-color: #d6b46c;
+      color: #e6c67e;
+      font-size: 1.5rem;
+    }
+    .pk-card .rk { font-size: 1.55rem; line-height: 1; }
+    .pk-card .st { font-size: 1.65rem; line-height: 1; margin-top: 3px; }
+    .pk-card.lg { width: 76px; height: 106px; border-width: 2.5px; }
+    .pk-card.lg .rk { font-size: 1.85rem; }
+    .pk-card.lg .st { font-size: 1.85rem; }
+
+    /* Projected Seat Tags */
+    #poker-seat-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 15;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .pk-seat-tag {
+      position: absolute;
+      transform: translate(-50%, -100%);
+      background: rgba(12, 16, 14, 0.90);
+      border: 1.5px solid rgba(255, 255, 255, 0.28);
+      border-radius: 9px;
+      padding: 6px 11px;
+      min-width: 108px;
+      text-align: center;
+      color: #f3efe4;
+      font-size: 0.84rem;
+      line-height: 1.3;
+      white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+    }
+    .pk-seat-tag.blue { border-color: rgba(94, 176, 255, 0.78); }
+    .pk-seat-tag.red { border-color: rgba(255, 107, 92, 0.78); }
+    .pk-seat-tag.acting { border-color: #ffd166; border-width: 2px; box-shadow: 0 0 16px rgba(255, 209, 102, 0.80); }
+    .pk-seat-tag.winner { border-color: #52ffa8; border-width: 2px; box-shadow: 0 0 18px rgba(82, 255, 168, 0.85); }
+    .pk-seat-tag.folded { opacity: 0.46; }
+    .pk-seat-tag.busted { opacity: 0.36; }
+    .pk-seat-name { font-weight: 900; font-size: 0.84rem; }
+    .pk-seat-chips { font-family: monospace; color: #ffe28c; font-weight: 800; font-size: 0.92rem; }
+    .pk-seat-act { color: #b8e4ff; font-size: 0.72rem; font-weight: 700; margin-top: 1px; }
+    .pk-seat-hole { display: flex; gap: 3px; justify-content: center; margin-top: 2px; }
+    .pk-seat-badge { display: inline-block; padding: 0 4px; border-radius: 4px; font-size: 0.64rem; font-weight: 900; margin-left: 3px; background: #e8b948; color: #1a1408; vertical-align: middle; }
+    .pk-seat-speech {
+      position: absolute;
+      left: 50%;
+      bottom: calc(100% + 6px);
+      transform: translateX(-50%);
+      background: #fff7e0;
+      color: #1c160c;
+      border-radius: 10px;
+      padding: 3px 9px;
+      font-size: 0.76rem;
+      font-weight: 900;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.48);
+    }
+
+    /* Bottom Action Dock (Active Player) */
+    #poker-dock, #pk-spec-bar {
+      position: absolute;
+      left: 50%;
+      bottom: max(10px, env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      z-index: 26;
+      width: min(98vw, 1040px);
+      background: rgba(12, 16, 14, 0.92);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 2px solid rgba(235, 204, 128, 0.50);
+      border-radius: 14px;
+      padding: 14px 16px;
+      display: flex;
+      gap: 14px;
+      align-items: center;
+      justify-content: space-between;
+      color: #f4efe0;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+      flex-wrap: wrap;
+    }
+    #pk-spec-bar { border-color: rgba(124, 200, 255, 0.62); }
+    .pk-spec-title { font-weight: 900; font-size: 0.94rem; color: #ffe08a; }
+    .pk-spec-title.gameover { color: #ff9c91; }
+    .pk-spec-controls { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+
+    .pk-my-hand { display: flex; align-items: center; gap: 12px; }
+    .pk-my-cards-wrap { display: flex; gap: 7px; cursor: pointer; touch-action: manipulation; }
+    .pk-my-meta { display: flex; flex-direction: column; gap: 4px; }
+    #pk-my-name { font-weight: 900; font-size: 0.96rem; }
+    #pk-my-chips { font-family: monospace; color: #ffe28c; font-weight: 900; font-size: 1.08rem; }
+    .pk-my-rank { color: #ffd166; font-weight: 900; font-size: 0.94rem; }
+    #btn-pk-peek {
+      align-self: flex-start;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(235, 204, 128, 0.48);
+      color: #f7f1df;
+      border-radius: 7px;
+      padding: 4px 10px;
+      font-size: 0.76rem;
+      font-weight: 800;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    #btn-pk-peek.hidden-hand {
+      background: rgba(214, 165, 62, 0.34);
+      border-color: #ffe08a;
+      color: #fff8df;
+    }
+
+    .pk-actions { display: flex; flex-direction: column; gap: 10px; flex: 1; max-width: 640px; }
+    .pk-act-row { display: flex; gap: 8px; align-items: center; flex-wrap: nowrap; justify-content: flex-end; }
+    .pk-btn {
+      flex: 1;
+      border: 2px solid rgba(255, 255, 255, 0.32);
+      border-radius: 11px;
+      padding: 12px 18px;
+      font-size: 1.08rem;
+      font-weight: 900;
+      cursor: pointer;
+      color: #fff;
+      touch-action: manipulation;
+      min-height: 58px;
+      white-space: nowrap;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+    }
+    .pk-btn:disabled { opacity: 0.34; cursor: default; box-shadow: none; }
+    .pk-btn.fold { background: #7d312b; border-color: #e2867e; }
+    .pk-btn.check { background: #266082; border-color: #7cc8ff; }
+    .pk-btn.raise { background: #ad741b; border-color: #ffe07d; }
+    .pk-btn.raise.is-allin {
+      background: linear-gradient(180deg, #d94b2b 0%, #9e2715 100%);
+      border-color: #ffd88a;
+      box-shadow: 0 0 14px rgba(217, 75, 43, 0.65);
+    }
+    .pk-btn.next { background: #257a4c; border-color: #6effb2; width: 100%; }
+    .pk-raise-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      background: rgba(173, 116, 27, 0.16);
+      border: 2px solid rgba(255, 216, 117, 0.65);
+      border-radius: 12px;
+      padding: 11px 14px;
+    }
+    .pk-raise-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.92rem;
+      color: #f4df9d;
+      font-weight: 800;
+    }
+    .pk-raise-slider-row { display: flex; align-items: center; gap: 10px; }
+    .pk-step-btn {
+      min-width: 50px;
+      height: 48px;
+      border-radius: 10px;
+      border: 1.5px solid rgba(255, 216, 117, 0.55);
+      background: rgba(255, 255, 255, 0.12);
+      color: #fff6dc;
+      font-size: 1.5rem;
+      font-weight: 900;
+      line-height: 1;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .pk-raise-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+    .pk-btn-xs {
+      background: rgba(255, 255, 255, 0.12);
+      border: 1.5px solid rgba(255, 255, 255, 0.28);
+      color: #f4efe0;
+      border-radius: 7px;
+      padding: 6px 10px;
+      font-size: 0.80rem;
+      font-weight: 800;
+      cursor: pointer;
+      touch-action: manipulation;
+      white-space: nowrap;
+      text-align: center;
+    }
+    .pk-raise-presets .pk-btn-xs {
+      min-height: 44px;
+      padding: 9px 10px;
+      font-size: 0.96rem;
+      font-weight: 900;
+      border-radius: 9px;
+    }
+    .pk-btn-xs.active {
+      background: rgba(255, 208, 102, 0.34);
+      border-color: #ffe08a;
+      color: #fff8df;
+    }
+    #pk-bet-range {
+      flex: 1;
+      min-width: 100px;
+      accent-color: #e8b948;
+      height: 38px;
+      cursor: pointer;
+      background: transparent;
+      -webkit-appearance: none;
+      appearance: none;
+    }
+    #pk-bet-range::-webkit-slider-runnable-track {
+      height: 10px;
+      border-radius: 999px;
+      background: rgba(255, 224, 138, 0.32);
+      border: 1px solid rgba(255, 216, 117, 0.45);
+    }
+    #pk-bet-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: #ffd866;
+      border: 2.5px solid #2a1f0a;
+      margin-top: -10px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+    }
+    #pk-bet-range::-moz-range-track {
+      height: 10px;
+      border-radius: 999px;
+      background: rgba(255, 224, 138, 0.32);
+      border: 1px solid rgba(255, 216, 117, 0.45);
+    }
+    #pk-bet-range::-moz-range-thumb {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: #ffd866;
+      border: 2.5px solid #2a1f0a;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+    }
+    #pk-bet-val {
+      font-family: monospace;
+      font-weight: 900;
+      color: #ffe28c;
+      font-size: 1.32rem;
+      white-space: nowrap;
+      background: rgba(0, 0, 0, 0.35);
+      border: 1px solid rgba(255, 216, 117, 0.45);
+      border-radius: 8px;
+      padding: 2px 10px;
+    }
+
+    #poker-hash-bar {
+      font-family: monospace;
+      font-size: 0.72rem;
+      color: rgba(242, 226, 174, 0.92);
+      background: rgba(10, 16, 12, 0.82);
+      border: 1px solid rgba(235, 204, 128, 0.35);
+      padding: 3px 12px;
+      border-radius: 999px;
+      pointer-events: auto;
+      cursor: pointer;
+    }
+
+    /* Modals */
+    .pk-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 45;
+      background: rgba(6, 8, 7, 0.82);
+      backdrop-filter: blur(5px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+    }
+    .pk-modal {
+      width: min(96vw, 760px);
+      max-height: 90vh;
+      overflow-y: auto;
+      background: #141916;
+      border: 1.5px solid rgba(235, 204, 128, 0.50);
+      border-radius: 14px;
+      padding: 16px 18px;
+      color: #f4efe0;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .pk-seat-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+      gap: 8px;
+    }
+    .pk-seat-card {
+      background: rgba(255, 255, 255, 0.07);
+      border: 1.5px solid rgba(255, 255, 255, 0.22);
+      border-radius: 9px;
+      padding: 8px 10px;
+      font-size: 0.78rem;
+      cursor: pointer;
+      text-align: left;
+      color: #f4efe0;
+    }
+    .pk-seat-card.mine { border-color: #5eb0ff; background: rgba(94, 176, 255, 0.18); }
+    .pk-seat-card.human { border-color: #ffd166; }
+    .pk-deck-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+      gap: 5px;
+      font-family: monospace;
+      font-size: 0.70rem;
+    }
+    .pk-deck-item {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 5px;
+      padding: 3px 4px;
+      text-align: center;
+    }
+    .pk-deck-item.used { border-color: rgba(255, 209, 102, 0.65); background: rgba(255, 209, 102, 0.12); }
+    .pk-deck-item.burn { border-color: rgba(255, 110, 96, 0.55); background: rgba(255, 110, 96, 0.10); }
+    .pk-deck-item.board { border-color: rgba(82, 255, 168, 0.65); background: rgba(82, 255, 168, 0.12); }
+
+    @media (max-width: 680px) {
+      .poker-nav a, .poker-nav button, .poker-pill { padding: 5px 8px; font-size: 0.70rem; }
+      #pk-ledger { top: 82px; width: min(270px, 60vw); max-height: 32vh; font-size: 0.76rem; }
+      #pk-upcoming-panel { top: 82px; width: min(170px, 41vw); max-height: 30vh; font-size: 0.66rem; }
+      #poker-center { top: 38%; gap: 6px; }
+      .poker-pot-badge { font-size: 1.02rem; padding: 6px 14px; gap: 10px; }
+      #pk-status-banner { font-size: 0.78rem; padding: 4px 12px; }
+      .poker-board { gap: 5px; }
+      .pk-card { width: 48px; height: 70px; border-radius: 6px; }
+      .pk-card .rk { font-size: 1.2rem; }
+      .pk-card .st { font-size: 1.25rem; }
+      .pk-card.lg { width: 60px; height: 84px; }
+      .pk-card.lg .rk { font-size: 1.5rem; }
+      .pk-card.lg .st { font-size: 1.5rem; }
+      #poker-dock, #pk-spec-bar { flex-direction: column; align-items: stretch; gap: 8px; padding: 9px 10px; }
+      .pk-my-hand { justify-content: flex-start; gap: 10px; }
+      .pk-actions { max-width: none; gap: 6px; }
+      .pk-raise-panel { padding: 9px 10px; gap: 7px; }
+      .pk-raise-head { font-size: 0.80rem; }
+      #pk-bet-val { font-size: 1.12rem; padding: 2px 8px; }
+      .pk-step-btn { min-width: 44px; height: 44px; font-size: 1.35rem; }
+      .pk-btn { min-height: 52px; font-size: 0.98rem; padding: 10px 12px; }
+      .pk-btn-xs { padding: 5px 8px; font-size: 0.72rem; }
+      .pk-raise-presets .pk-btn-xs { min-height: 40px; padding: 7px 6px; font-size: 0.84rem; }
+    }
+    @media (max-height: 500px) {
+      #pk-ledger { top: 46px; max-height: 38vh; }
+      #pk-upcoming-panel { top: 46px; max-height: 38vh; }
+      #poker-center { top: 34%; gap: 5px; }
+      .pk-card { width: 46px; height: 64px; }
+      .pk-card.lg { width: 56px; height: 78px; }
+      #poker-dock, #pk-spec-bar { padding: 7px 10px; gap: 8px; }
+      .pk-raise-panel { padding: 7px 10px; gap: 5px; }
+      .pk-step-btn { min-width: 40px; height: 38px; font-size: 1.2rem; }
+      .pk-raise-presets .pk-btn-xs { min-height: 34px; padding: 5px 6px; font-size: 0.80rem; }
+      #pk-bet-val { font-size: 1.04rem; }
+      .pk-btn { min-height: 46px; padding: 6px 12px; font-size: 0.92rem; }
+    }
+  </style>
+</head>
+<body class="game-body">
+  <div id="game-container">
+    <canvas id="gl-canvas"></canvas>
+    <div id="poker-seat-layer"></div>
+
+    <div class="poker-nav">
+      <div class="poker-nav-group">
+        <a href="./poker-lobby.html">← ロビー</a>
+        <span id="pk-conn-pill" class="poker-pill offline">オフライン(対AI)</span>
+        <button type="button" id="btn-pk-mode">LAN/オフライン</button>
+      </div>
+      <div class="poker-nav-group">
+        <button type="button" id="btn-pk-spectate">観戦モード</button>
+        <button type="button" id="btn-pk-view">視点: 席</button>
+        <button type="button" id="btn-pk-seats">席選択・設定</button>
+        <button type="button" id="btn-pk-audit">公正証明</button>
+        <button type="button" id="btn-pk-hands">役一覧</button>
+        <a href="./poker-rules.html" target="_blank" rel="noopener" id="link-pk-rules">ルール</a>
+        <button type="button" id="btn-pk-audio">音: ON</button>
+      </div>
+    </div>
+
+    <!-- Top-Left Chips & Bets Ledger -->
+    <div id="pk-ledger">
+      <div class="pk-ledger-head">
+        <span>手持ち・掛け金一覧</span>
+        <button type="button" id="btn-pk-ledger-toggle">畳む</button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>席 / 兵士</th>
+            <th class="num">手持ち</th>
+            <th class="num">掛け金</th>
+            <th id="pk-ledger-th-hand" class="hidden">手札</th>
+            <th>状態</th>
+          </tr>
+        </thead>
+        <tbody id="pk-ledger-body"></tbody>
+      </table>
+      <div class="pk-ledger-foot">
+        <span id="pk-ledger-total">総チップ $0</span>
+        <span id="pk-ledger-pot">POT $0</span>
+      </div>
+    </div>
+
+    <!-- Top-Right Upcoming Cards Panel (Server Spectator / Offline Spectator only) -->
+    <div id="pk-upcoming-panel" class="hidden">
+      <strong style="color:#8ad8ff;">以降のカード一覧（確定配列）</strong>
+      <div id="pk-upcoming-body" style="display:flex;flex-direction:column;gap:5px;"></div>
+    </div>
+
+    <div id="poker-center">
+      <div class="poker-pot-badge">
+        <span id="pk-phase">待機中</span>
+        <span id="pk-pot">POT $0</span>
+        <span id="pk-blinds">10/20</span>
+      </div>
+      <div id="pk-status-banner">ハンド開始を押して配牌</div>
+      <div class="poker-board" id="pk-board"></div>
+      <div id="poker-hash-bar" title="クリックでデッキ配列・SHA-256検証を表示">SHA256: 開始前</div>
+    </div>
+
+    <!-- Active Player Dock -->
+    <div id="poker-dock">
+      <div class="pk-my-hand">
+        <div class="pk-my-cards-wrap" id="pk-my-cards" title="タップで手札を隠す / 見る"></div>
+        <div class="pk-my-meta">
+          <div id="pk-my-name">未着席</div>
+          <div id="pk-my-chips">$0</div>
+          <div id="pk-my-rank" class="pk-my-rank">—</div>
+          <button type="button" id="btn-pk-peek">手札を隠す</button>
+        </div>
+      </div>
+      <div class="pk-actions">
+        <div class="pk-raise-panel hidden" id="pk-raise-panel">
+          <div class="pk-raise-head">
+            <span id="pk-raise-title">レイズ額（下のボタンで確定）</span>
+            <span id="pk-bet-val">$40 (追加+$40)</span>
+          </div>
+          <div class="pk-raise-slider-row">
+            <button type="button" class="pk-step-btn" id="btn-bet-minus">−</button>
+            <input type="range" id="pk-bet-range" min="20" max="1000" step="10" value="40">
+            <button type="button" class="pk-step-btn" id="btn-bet-plus">＋</button>
+          </div>
+          <div class="pk-raise-presets">
+            <button type="button" class="pk-btn-xs" id="btn-bet-min">最小</button>
+            <button type="button" class="pk-btn-xs" id="btn-bet-half">1/2 POT</button>
+            <button type="button" class="pk-btn-xs" id="btn-bet-pot">POT</button>
+            <button type="button" class="pk-btn-xs" id="btn-bet-allin">全額</button>
+          </div>
+        </div>
+        <div class="pk-act-row" id="pk-btn-row">
+          <button type="button" class="pk-btn fold" id="btn-pk-fold">フォールド</button>
+          <button type="button" class="pk-btn check" id="btn-pk-call">チェック</button>
+          <button type="button" class="pk-btn raise" id="btn-pk-raise">レイズ $40 確定</button>
+          <button type="button" class="pk-btn next hidden" id="btn-pk-next">次のハンドへ</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Spectator / Game Over Bar -->
+    <div id="pk-spec-bar" class="hidden">
+      <div class="pk-spec-title" id="pk-spec-title">観戦モード</div>
+      <div class="pk-spec-controls">
+        <button type="button" class="pk-btn-xs active" id="btn-spec-hands">手札表示: ON</button>
+        <button type="button" class="pk-btn-xs" id="btn-spec-upcoming">以降のカード: OFF</button>
+        <button type="button" class="pk-btn-xs" id="btn-spec-next">次のハンドへ</button>
+        <button type="button" class="pk-btn-xs" id="btn-spec-reset">新規ゲーム</button>
+        <button type="button" class="pk-btn-xs" id="btn-spec-join">席に着く</button>
+      </div>
+    </div>
+
+    <!-- Seat Picker / Table Config Modal -->
+    <div id="pk-seat-modal" class="pk-overlay hidden">
+      <div class="pk-modal">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong style="color:#ffe082;font-size:1.05rem;">着席・テーブル設定（最大10名）</strong>
+          <button type="button" class="pk-btn-xs" id="btn-pk-seat-close">閉じる</button>
+        </div>
+        <div id="pk-lan-url" style="font-family:monospace;font-size:0.78rem;color:#8dffbe;"></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:0.80rem;">
+          <label>名前 <input type="text" id="pk-name-in" maxlength="16" placeholder="兵士名" style="width:120px;padding:4px 8px;border-radius:5px;border:1px solid #666;background:#222;color:#fff;"></label>
+          <label>卓の陣営
+            <select id="pk-team-in" style="padding:4px;border-radius:5px;background:#222;color:#fff;">
+              <option value="random" selected>ランダム (米/独)</option>
+              <option value="blue">米軍で統一</option>
+              <option value="red">独軍で統一</option>
+            </select>
+          </label>
+          <label>AIの強さ
+            <select id="pk-ai-skill-in" style="padding:4px;border-radius:5px;background:#222;color:#fff;">
+              <option value="weak">弱い</option>
+              <option value="normal_passive" selected>普通（弱気）</option>
+              <option value="normal_aggro">普通（強気）</option>
+              <option value="strong">強い</option>
+            </select>
+          </label>
+          <label>兵科
+            <select id="pk-class-in" style="padding:4px;border-radius:5px;background:#222;color:#fff;">
+              <option value="officer">オフィサー</option>
+              <option value="rifleman">ライフルマン</option>
+              <option value="sniper">スナイパー</option>
+              <option value="gunner">ガンナー</option>
+            </select>
+          </label>
+          <label>人数(AI込)
+            <select id="pk-count-in" style="padding:4px;border-radius:5px;background:#222;color:#fff;">
+              <option value="2">2名</option>
+              <option value="4">4名</option>
+              <option value="6" selected>6名</option>
+              <option value="8">8名</option>
+              <option value="10">10名</option>
+            </select>
+          </label>
+          <button type="button" class="pk-btn-xs" id="btn-pk-apply-cfg">人数適用</button>
+          <button type="button" class="pk-btn-xs" id="btn-pk-reset">全員チップリセット</button>
+        </div>
+        <div class="pk-seat-grid" id="pk-seat-grid"></div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;">
+          <button type="button" class="pk-btn next" id="btn-pk-start-hand" style="max-width:220px;">ハンド開始</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Provably Fair Deck Audit Modal -->
+    <div id="pk-audit-modal" class="pk-overlay hidden">
+      <div class="pk-modal">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong style="color:#ffe082;font-size:1.02rem;">公正証明 — 52枚一列配列・SHA-256 検証</strong>
+          <button type="button" class="pk-btn-xs" id="btn-pk-audit-close">閉じる</button>
+        </div>
+        <p style="margin:0;font-size:0.80rem;color:#c9d4cc;">
+          毎ハンド開始時に 52枚の1次元配列を一度だけシャッフルして固定し、<b>配る前に SHA-256 ハッシュ値を公開</b>します。ハンド中は乱数を一切使わず先頭から順に配るため、後付けや不正介入は不可能です。
+        </p>
+        <div id="pk-audit-body" style="font-size:0.78rem;display:flex;flex-direction:column;gap:8px;"></div>
+      </div>
+    </div>
+
+    <!-- Hand Rankings Modal -->
+    <div id="pk-hands-modal" class="pk-overlay hidden">
+      <div class="pk-modal">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong style="color:#ffe082;font-size:1.02rem;">テキサスホールデム 役一覧（強い順）</strong>
+          <button type="button" class="pk-btn-xs" id="btn-pk-hands-close">閉じる</button>
+        </div>
+        <table style="width:100%;border-collapse:collapse;font-size:0.84rem;">
+          <tbody>
+            <tr><td style="padding:5px 0;">1. ロイヤルフラッシュ</td><td>同スート 10-J-Q-K-A</td></tr>
+            <tr><td style="padding:5px 0;">2. ストレートフラッシュ</td><td>同スート 5連続</td></tr>
+            <tr><td style="padding:5px 0;">3. フォーカード</td><td>同じ数字 4枚</td></tr>
+            <tr><td style="padding:5px 0;">4. フルハウス</td><td>同じ数字 3枚 + 2枚</td></tr>
+            <tr><td style="padding:5px 0;">5. フラッシュ</td><td>同スート 5枚</td></tr>
+            <tr><td style="padding:5px 0;">6. ストレート</td><td>5連続（A-2-3-4-5 可）</td></tr>
+            <tr><td style="padding:5px 0;">7. スリーカード</td><td>同じ数字 3枚</td></tr>
+            <tr><td style="padding:5px 0;">8. ツーペア</td><td>ペア 2組</td></tr>
+            <tr><td style="padding:5px 0;">9. ワンペア</td><td>同じ数字 2枚</td></tr>
+            <tr><td style="padding:5px 0;">10. ハイカード</td><td>一番強いカード</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/poker/pokerMain.js"></script>
+</body>
+</html>

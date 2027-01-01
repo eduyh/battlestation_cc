@@ -1,0 +1,866 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BATTLE STATION : POKER - Lobby</title>
+  <link rel="stylesheet" href="./css/style.css">
+  <style>
+    .pk-seat-lobby-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+      gap: 8px;
+    }
+    .pk-slot-card {
+      background: rgba(12, 18, 24, 0.85);
+      border: 1.5px solid #263848;
+      border-radius: 9px;
+      padding: 9px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 0.82rem;
+    }
+    .pk-slot-card.human { border-color: #5eb0ff; background: rgba(24, 52, 76, 0.45); }
+    .pk-slot-card.mine { border-color: #6effb2; box-shadow: 0 0 10px rgba(82, 255, 168, 0.28); }
+    .pk-slot-card.ai { border-color: #6c5a32; background: rgba(42, 34, 18, 0.38); }
+    .pk-slot-card.empty { opacity: 0.6; border-style: dashed; }
+    .pk-slot-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      font-weight: 800;
+    }
+    .pk-slot-actions {
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .pk-slot-actions select {
+      background: #0a0f14;
+      color: var(--text);
+      border: 1px solid var(--panel-border);
+      border-radius: 5px;
+      padding: 3px 6px;
+      font-size: 0.76rem;
+    }
+    .pk-tier-badge {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 0.70rem;
+      font-weight: 800;
+      border: 1px solid rgba(255, 214, 102, 0.45);
+      color: #ffe08a;
+      background: rgba(173, 116, 27, 0.25);
+    }
+    .pk-tier-badge.weak { border-color: rgba(140, 220, 140, 0.5); color: #b5ffb5; background: rgba(40, 90, 40, 0.3); }
+    .pk-tier-badge.normal_passive { border-color: rgba(124, 200, 255, 0.5); color: #a8dcff; background: rgba(30, 68, 96, 0.35); }
+    .pk-tier-badge.normal_aggro { border-color: rgba(255, 190, 102, 0.6); color: #ffd48a; background: rgba(130, 74, 18, 0.35); }
+    .pk-tier-badge.strong { border-color: rgba(255, 110, 96, 0.7); color: #ffb4ab; background: rgba(120, 32, 26, 0.4); }
+  </style>
+</head>
+<body class="launcher-body">
+  <div class="launcher-wrap">
+    <header class="launcher-header">
+      <div>
+        <h1>BATTLE STATION : POKER - <span id="header-server-name">Lobby</span></h1>
+        <p class="subtitle">WW2 兵士たちのテキサスホールデム（最大10名・52枚配列シャッフル・SHA-256公正証明つき）</p>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <a href="./index.html" class="btn btn-sm" style="text-decoration:none;">← ポータルへ</a>
+        <a href="./poker-rules.html" target="_blank" rel="noopener" class="btn btn-sm" style="text-decoration:none;">ルールガイド</a>
+        <span id="header-port-pill" class="status-pill">PORT --</span>
+        <div id="ws-status" class="status-pill">サーバー接続中...</div>
+      </div>
+    </header>
+
+    <nav class="mode-tabs" id="mode-tabs" aria-label="表示モード切替">
+      <button type="button" class="mode-tab active" id="tab-client">クライアントモード</button>
+      <button type="button" class="mode-tab" id="tab-server">サーバモード</button>
+    </nav>
+
+    <!-- ===================================================== -->
+    <!-- CLIENT MODE                                           -->
+    <!-- ===================================================== -->
+    <main id="view-client" class="view-stack">
+      <!-- 1. Quick Battle (open by default) -->
+      <section class="card">
+        <details class="quick-accordion" id="poker-quick-accordion" open>
+          <summary class="quick-accordion-summary">
+            <span class="quick-accordion-title">
+              <span class="quick-accordion-chevron" aria-hidden="true">▶</span>
+              <h2 style="margin:0;">クイックバトル</h2>
+              <span class="muted" style="font-size:0.78rem;font-weight:400;">ソロ対AI / 観戦</span>
+            </span>
+            <span class="quick-accordion-hint"></span>
+          </summary>
+          <div class="quick-accordion-body">
+            <div class="quick-rules-panel">
+              <div class="config-grid">
+                <label class="config-field">
+                  <span>人数（あなた＋AI）</span>
+                  <select id="q-pk-seats">
+                    <option value="2">2名（ヘッズアップ）</option>
+                    <option value="4">4名</option>
+                    <option value="6" selected>6名</option>
+                    <option value="8">8名</option>
+                    <option value="10">10名</option>
+                  </select>
+                </label>
+                <label class="config-field">
+                  <span>AIの強さ</span>
+                  <select id="q-pk-ai-skill">
+                    <option value="weak">弱い</option>
+                    <option value="normal_passive" selected>普通（弱気）</option>
+                    <option value="normal_aggro">普通（強気）</option>
+                    <option value="strong">強い</option>
+                  </select>
+                </label>
+                <label class="config-field">
+                  <span>陣営統一</span>
+                  <select id="q-pk-team">
+                    <option value="random" selected>ランダム (米軍/独軍)</option>
+                    <option value="blue">米軍で統一</option>
+                    <option value="red">独軍で統一</option>
+                  </select>
+                </label>
+              </div>
+              <div class="config-grid" style="margin-top:10px;">
+                <label class="config-field">
+                  <span>初期チップ</span>
+                  <select id="q-pk-chips">
+                    <option value="500">$500</option>
+                    <option value="1000" selected>$1,000</option>
+                    <option value="2000">$2,000</option>
+                    <option value="5000">$5,000</option>
+                  </select>
+                </label>
+                <label class="config-field">
+                  <span>ブラインド (SB/BB)</span>
+                  <select id="q-pk-blinds">
+                    <option value="5/10">5 / 10</option>
+                    <option value="10/20" selected>10 / 20</option>
+                    <option value="25/50">25 / 50</option>
+                    <option value="50/100">50 / 100</option>
+                  </select>
+                </label>
+                <label class="config-field">
+                  <span>あなたの名前</span>
+                  <input id="q-pk-name" type="text" maxlength="16" placeholder="あなた">
+                </label>
+                <label class="config-field">
+                  <span>兵科（見た目）</span>
+                  <select id="q-pk-class">
+                    <option value="officer" selected>オフィサー</option>
+                    <option value="rifleman">ライフルマン</option>
+                    <option value="sniper">スナイパー</option>
+                    <option value="gunner">ガンナー</option>
+                  </select>
+                </label>
+              </div>
+            </div>
+            <div class="quick-launch-bar">
+              <button type="button" class="btn btn-accent" id="q-btn-launch">クイックバトル開始</button>
+              <button type="button" class="btn btn-p1" id="q-btn-spectate">AI観戦モード</button>
+              <a href="./poker-rules.html" target="_blank" rel="noopener" class="btn btn-sm" style="margin-left:auto;text-decoration:none;">ルールガイド</a>
+            </div>
+          </div>
+        </details>
+      </section>
+
+      <!-- 2. LAN Discovery & Join -->
+      <section class="card lan-only-section" id="section-lan-client">
+        <h2>LAN内サーバ探索 &amp; 接続</h2>
+        <div class="lan-form-row">
+          <label class="lan-field">
+            <span>兵士名（未入力ならランダム）</span>
+            <input id="lan-pilot-name" type="text" maxlength="16" placeholder="兵士名">
+          </label>
+          <label class="lan-field lan-field-grow">
+            <span>兵科（見た目）</span>
+            <select id="lan-class-select">
+              <option value="officer" selected>オフィサー</option>
+              <option value="rifleman">ライフルマン</option>
+              <option value="sniper">スナイパー</option>
+              <option value="gunner">ガンナー</option>
+            </select>
+          </label>
+        </div>
+        <div class="lan-form-row">
+          <label class="lan-field lan-field-grow">
+            <span>サーバ選択（ホスト中タイトル表示）</span>
+            <select id="lan-server-select"></select>
+          </label>
+          <button type="button" class="btn btn-sm btn-p1" id="btn-scan-lan">LANをスキャン</button>
+          <button type="button" class="btn btn-sm btn-accent" id="btn-join-selected-server" disabled>選択サーバへ接続</button>
+        </div>
+        <div class="mode-row" style="margin-top:4px;">
+          <span class="muted" id="lan-scan-status">UDP自動探索待機中...</span>
+          <div style="display:flex;gap:6px;margin-left:auto;align-items:center;flex-wrap:wrap;">
+            <input id="manual-url" type="text" placeholder="手動接続 (例: 192.168.10.5:3000)"
+              style="background:#0a0f14;color:var(--text);border:1px solid var(--panel-border);border-radius:6px;padding:5px 8px;width:220px;font-size:0.8rem;">
+            <button type="button" class="btn btn-sm" id="btn-manual-connect">手動接続</button>
+          </div>
+        </div>
+        <div class="lan-server-list" id="lan-server-list"></div>
+      </section>
+
+      <!-- 3. Matching Status -->
+      <section class="card lan-only-section hidden-view" id="section-matching">
+        <div class="lan-box" style="margin-bottom:10px;padding:7px 10px;">
+          <span class="badge online">POKER</span>
+          <span class="muted">接続中のサーバ:</span>
+          <strong id="match-connected-server-name">-</strong>
+          <span class="muted" id="match-connected-server-url" style="font-size:0.76rem;"></span>
+          <button type="button" class="btn btn-sm" id="btn-disconnect-server" style="margin-left:auto;">切断する</button>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+          <h2 style="margin:0;">マッチング状況（最大10席）</h2>
+          <span class="muted" id="match-ready-summary">準備完了: 0 / 0 人</span>
+        </div>
+
+        <div id="match-started-banner" class="match-banner hidden-view">
+          <span>ハンドが開始されています！テーブルへ入室してください。</span>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-p1" id="btn-banner-enter">テーブルへ入室</button>
+            <button type="button" class="btn btn-sm" id="btn-banner-spectate">観戦モードで入室</button>
+          </div>
+        </div>
+
+        <div class="rule-badges" id="match-rules-summary" style="margin-bottom:12px;"></div>
+
+        <div class="pk-seat-lobby-grid" id="match-seat-grid"></div>
+
+        <div class="quick-launch-bar" style="margin-top:14px;">
+          <button type="button" class="btn btn-accent" id="btn-toggle-ready">参加して準備完了にする</button>
+          <button type="button" class="btn btn-p1" id="btn-enter-table">テーブルへ入室</button>
+          <button type="button" class="btn btn-sm" id="btn-enter-spectate">観戦モードで入室</button>
+          <button type="button" class="btn btn-sm" id="btn-leave-lobby" style="display:none;">待機席を離脱</button>
+          <span class="muted" id="my-slot-status">未着席</span>
+        </div>
+      </section>
+    </main>
+
+    <!-- ===================================================== -->
+    <!-- SERVER MODE                                           -->
+    <!-- ===================================================== -->
+    <main id="view-server" class="view-stack hidden-view">
+      <!-- 0. Host Title Switcher -->
+      <section class="card">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+          <div>
+            <h2 style="margin:0;">ホストするタイトル</h2>
+            <span class="muted" style="font-size:0.8rem;">LANサーバでホストするゲームを WING / TANK / ARMY / POKER で切り替えます</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-p1" id="btn-host-wing">← WING へ切替</button>
+            <button type="button" class="btn btn-sm" id="btn-host-tank" style="background:rgba(212,163,76,0.22);border-color:rgba(240,191,98,0.65);color:#ffe099;">← TANK へ切替</button>
+            <button type="button" class="btn btn-sm" id="btn-host-army" style="background:rgba(82,168,112,0.22);border-color:rgba(110,220,148,0.65);color:#b0ffd0;">← ARMY へ切替</button>
+            <button type="button" class="btn btn-sm btn-accent" id="btn-host-poker" disabled>POKER（現在ホスト中）</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 1. Server Config -->
+      <section class="card">
+        <h2>サーバコンフィグ（<code>config.json</code> に自動保存）</h2>
+        <div class="lan-box" style="margin-bottom:14px;">
+          <span class="muted">このサーバの共有URL:</span>
+          <span class="lan-url" id="lan-url">取得中...</span>
+          <button type="button" class="btn btn-sm" id="btn-copy-url">URLコピー</button>
+          <span id="lan-advertise-badge" class="badge online">LAN公開中</span>
+          <span class="muted" id="client-summary" style="margin-left:auto;">接続: 0</span>
+        </div>
+
+        <div class="config-group">
+          <div class="config-group-head">
+            <span class="config-group-title">サーバに関する設定</span>
+          </div>
+          <div class="config-grid">
+            <label class="config-field">
+              <span>サーバ名（LAN一覧に表示）</span>
+              <input id="cfg-server-name" type="text" maxlength="40" placeholder="My Poker Table">
+            </label>
+            <label class="config-field">
+              <span>待機ポート（次回起動時に反映）</span>
+              <input id="cfg-port" type="number" min="1024" max="65535" step="1">
+            </label>
+            <label class="config-field config-field-check">
+              <input id="cfg-lan-advertise" type="checkbox" checked>
+              <span>LAN内にこのサーバを公開する</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="config-group">
+          <div class="config-group-head">
+            <span class="config-group-title">ゲームに関する設定</span>
+          </div>
+          <div class="config-grid">
+            <label class="config-field">
+              <span>デフォルト人数（AI補充目標）</span>
+              <select id="cfg-pk-seats">
+                <option value="2">2名</option>
+                <option value="4">4名</option>
+                <option value="6" selected>6名</option>
+                <option value="8">8名</option>
+                <option value="10">10名</option>
+              </select>
+            </label>
+            <label class="config-field">
+              <span>AIの強さ（全体デフォルト）</span>
+              <select id="cfg-pk-ai-skill">
+                <option value="weak">弱い</option>
+                <option value="normal_passive" selected>普通（弱気）</option>
+                <option value="normal_aggro">普通（強気）</option>
+                <option value="strong">強い</option>
+              </select>
+            </label>
+            <label class="config-field">
+              <span>卓の陣営統一</span>
+              <select id="cfg-pk-team">
+                <option value="random" selected>ランダム (米軍/独軍)</option>
+                <option value="blue">米軍で統一</option>
+                <option value="red">独軍で統一</option>
+              </select>
+            </label>
+            <label class="config-field">
+              <span>初期チップ</span>
+              <select id="cfg-pk-chips">
+                <option value="500">$500</option>
+                <option value="1000" selected>$1,000</option>
+                <option value="2000">$2,000</option>
+                <option value="5000">$5,000</option>
+              </select>
+            </label>
+            <label class="config-field">
+              <span>ブラインド (SB/BB)</span>
+              <select id="cfg-pk-blinds">
+                <option value="5/10">5 / 10</option>
+                <option value="10/20" selected>10 / 20</option>
+                <option value="25/50">25 / 50</option>
+                <option value="50/100">50 / 100</option>
+              </select>
+            </label>
+            <label class="config-field config-field-check" style="padding-top:4px;">
+              <input id="cfg-pk-ai-fill" type="checkbox" checked>
+              <span>空き席をAI兵士で埋める</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="config-actions">
+          <button type="button" class="btn btn-accent btn-sm" id="btn-save-config">設定を保存して反映</button>
+          <button type="button" class="btn btn-sm" id="btn-restart-server">サーバ再起動</button>
+          <span class="save-toast" id="config-save-status"></span>
+        </div>
+      </section>
+
+      <!-- 2. 10-Seat Management -->
+      <section class="card">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+          <h2 style="margin:0;">座席管理（最大10席・個別AI強さ設定）</h2>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <span class="muted" id="server-seat-summary">人間 0 / 10</span>
+            <button type="button" class="btn btn-sm" id="btn-kick-all" style="color:#ffbe8a;border-color:#8a5a32;">全員退席</button>
+            <button type="button" class="btn btn-sm" data-preset-seats="2">2名</button>
+            <button type="button" class="btn btn-sm" data-preset-seats="4">4名</button>
+            <button type="button" class="btn btn-sm" data-preset-seats="6">6名</button>
+            <button type="button" class="btn btn-sm" data-preset-seats="8">8名</option>
+            <button type="button" class="btn btn-sm" data-preset-seats="10">10名</button>
+          </div>
+        </div>
+        <div class="pk-seat-lobby-grid" id="server-seat-list"></div>
+      </section>
+
+      <!-- 3. Game Start & Spectator -->
+      <section class="card">
+        <h2>ゲームスタート &amp; 観戦設定</h2>
+        <div class="server-start-bar">
+          <label class="lan-field" style="min-width:240px;">
+            <span>ホスト観戦モード</span>
+            <select id="cfg-spectator-mode">
+              <option value="broadcast" selected>手札表示ONで観戦（配信・実況）</option>
+              <option value="hidden">手札非表示で観戦</option>
+              <option value="none">観戦しない</option>
+            </select>
+          </label>
+          <button type="button" class="btn btn-accent" id="btn-server-start" style="padding:12px 24px;font-size:1rem;">ゲームスタート</button>
+          <button type="button" class="btn" id="btn-server-end" style="padding:12px 18px;font-size:0.95rem;color:#ffb4a8;border-color:#a8463a;background:rgba(168,54,44,0.22);">ゲームを終了する</button>
+          <button type="button" class="btn" id="btn-server-return-lobby" style="padding:12px 16px;font-size:0.92rem;color:#ffd580;border-color:#9a7232;background:rgba(154,114,50,0.18);">全員ロビーへ戻す</button>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-left:auto;">
+            <button type="button" class="btn btn-sm" id="btn-reset-chips">全員チップリセット</button>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module">
+    const AI_SKILL_LABELS = {
+      weak: '弱い',
+      normal_passive: '普通（弱気）',
+      normal_aggro: '普通（強気）',
+      strong: '強い',
+    };
+    const CLASS_LABELS = { officer: 'オフィサー', rifleman: 'ライフルマン', sniper: 'スナイパー', gunner: 'ガンナー' };
+    const isStaticMode = location.hostname.endsWith('.github.io') || location.protocol === 'file:';
+
+    const urlParams = new URLSearchParams(location.search);
+    if (urlParams.get('reset') === '1') {
+      urlParams.delete('reset');
+      const qs = urlParams.toString();
+      history.replaceState(null, '', location.pathname + (qs ? `?${qs}` : ''));
+    }
+
+    const wsStatus = document.getElementById('ws-status');
+    const headerPortPill = document.getElementById('header-port-pill');
+    const headerServerName = document.getElementById('header-server-name');
+    const modeTabs = document.getElementById('mode-tabs');
+    const tabClient = document.getElementById('tab-client');
+    const tabServer = document.getElementById('tab-server');
+    const viewClient = document.getElementById('view-client');
+    const viewServer = document.getElementById('view-server');
+
+    function setActiveTab(tab) {
+      const isClient = tab !== 'server';
+      tabClient.classList.toggle('active', isClient);
+      tabServer.classList.toggle('active', !isClient);
+      viewClient.classList.toggle('hidden-view', !isClient);
+      viewServer.classList.toggle('hidden-view', isClient);
+    }
+    tabClient.addEventListener('click', () => setActiveTab('client'));
+    tabServer.addEventListener('click', () => setActiveTab('server'));
+
+    if (isStaticMode) {
+      tabServer.classList.add('hidden-view');
+      modeTabs.classList.add('hidden-view');
+      for (const el of document.querySelectorAll('.lan-only-section')) el.classList.add('hidden-view');
+      if (wsStatus) wsStatus.textContent = 'オフライン (GitHub Pages)';
+    }
+
+    // Quick Battle Launchers
+    function buildQuickUrl(spectate = false) {
+      const seats = document.getElementById('q-pk-seats').value;
+      const aiSkill = document.getElementById('q-pk-ai-skill').value;
+      const team = document.getElementById('q-pk-team').value;
+      const chips = document.getElementById('q-pk-chips').value;
+      const [sb, bb] = document.getElementById('q-pk-blinds').value.split('/');
+      const name = (document.getElementById('q-pk-name').value || '').trim();
+      const cls = document.getElementById('q-pk-class').value;
+      const p = new URLSearchParams({
+        mode: 'quick',
+        seats,
+        aiSkill,
+        team,
+        chips,
+        sb,
+        bb,
+        class: cls,
+      });
+      if (name) p.set('name', name);
+      if (spectate) p.set('spectate', '1');
+      return `./poker.html?${p.toString()}`;
+    }
+    document.getElementById('q-btn-launch')?.addEventListener('click', () => {
+      location.href = buildQuickUrl(false);
+    });
+    document.getElementById('q-btn-spectate')?.addEventListener('click', () => {
+      location.href = buildQuickUrl(true);
+    });
+
+    // LAN / Server WebSocket state
+    let ws = null;
+    let connectedHost = location.host;
+    let currentLobby = null;
+    let mySeat = -1;
+    let myReady = false;
+    let lanServers = [];
+    let configInitialized = false;
+
+    function normalizeHost(raw) {
+      let s = String(raw || '').trim();
+      if (!s) return location.host;
+      s = s.replace(/^https?:\/\//i, '').replace(/\/.*$/, '');
+      if (!s.includes(':')) s += ':3000';
+      return s;
+    }
+
+    function send(msg) {
+      if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
+    }
+
+    function buildLanTableUrl(spectate = false, specMode = 'broadcast') {
+      const p = new URLSearchParams({ mode: 'lan' });
+      if (connectedHost && connectedHost !== location.host) p.set('server', connectedHost);
+      const name = (document.getElementById('lan-pilot-name')?.value || '').trim();
+      const cls = document.getElementById('lan-class-select')?.value || 'officer';
+      if (name) p.set('name', name);
+      if (cls) p.set('class', cls);
+      if (mySeat >= 0 && !spectate) p.set('seat', String(mySeat));
+      if (spectate) {
+        p.set('spectate', '1');
+        p.set('revealHands', specMode === 'hidden' ? '0' : '1');
+      }
+      return `./poker.html?${p.toString()}`;
+    }
+
+    function renderLanServers() {
+      const sel = document.getElementById('lan-server-select');
+      const list = document.getElementById('lan-server-list');
+      const joinBtn = document.getElementById('btn-join-selected-server');
+      const status = document.getElementById('lan-scan-status');
+      if (!sel || !list) return;
+      sel.innerHTML = '';
+      list.innerHTML = '';
+      const selfOpt = document.createElement('option');
+      selfOpt.value = location.host;
+      selfOpt.textContent = `[現在のサーバ] ${currentLobby?.serverName || location.host} (${location.host})`;
+      sel.appendChild(selfOpt);
+      for (const srv of lanServers) {
+        const host = normalizeHost(srv.lanUrls?.[0] || `:${srv.port || 3000}`);
+        const tag = String(srv.activeTitle || 'wing').toUpperCase();
+        const opt = document.createElement('option');
+        opt.value = host;
+        opt.textContent = `[${tag}] ${srv.serverName || host} (${host})`;
+        sel.appendChild(opt);
+        const row = document.createElement('div');
+        row.className = 'lan-server-item';
+        row.innerHTML = `<strong>[${tag}] ${srv.serverName || host}</strong> <span class="muted">${host}</span>`;
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'btn btn-sm btn-accent';
+        b.textContent = '接続';
+        b.style.marginLeft = 'auto';
+        b.addEventListener('click', () => connectWs(host, true));
+        row.appendChild(b);
+        list.appendChild(row);
+      }
+      if (joinBtn) joinBtn.disabled = false;
+      if (status) status.textContent = lanServers.length ? `検出サーバ: ${lanServers.length}件` : '現在のサーバに接続中（他サーバ未検出）';
+    }
+
+    function populateServerConfig(cfg) {
+      if (!cfg) return;
+      document.getElementById('cfg-server-name').value = cfg.serverName || '';
+      document.getElementById('cfg-port').value = cfg.port || 3000;
+      document.getElementById('cfg-lan-advertise').checked = cfg.lanAdvertise !== false;
+      document.getElementById('cfg-pk-seats').value = String(cfg.pokerSeats || 6);
+      document.getElementById('cfg-pk-ai-skill').value = cfg.pokerAiSkill || 'normal_passive';
+      document.getElementById('cfg-pk-team').value = cfg.pokerTableTeam || 'random';
+      document.getElementById('cfg-pk-chips').value = String(cfg.pokerStartingChips || 1000);
+      document.getElementById('cfg-pk-blinds').value = `${cfg.pokerSmallBlind || 10}/${cfg.pokerBigBlind || 20}`;
+      document.getElementById('cfg-pk-ai-fill').checked = cfg.pokerAiFill !== false;
+      document.getElementById('cfg-spectator-mode').value = cfg.pokerSpectatorMode || 'broadcast';
+    }
+
+    function renderLobby(data) {
+      currentLobby = data;
+      if (headerServerName) headerServerName.textContent = data.serverName || 'Lobby';
+      if (headerPortPill) headerPortPill.textContent = `PORT ${data.port || '--'}`;
+      const lanUrlEl = document.getElementById('lan-url');
+      if (lanUrlEl) {
+        const u = data.lanUrls?.[0] ? `${data.lanUrls[0]}poker-lobby.html` : `${location.origin}/poker-lobby.html`;
+        lanUrlEl.textContent = u;
+      }
+      const advBadge = document.getElementById('lan-advertise-badge');
+      if (advBadge) {
+        const on = data.config?.lanAdvertise !== false;
+        advBadge.textContent = on ? 'LAN公開中' : '非公開';
+        advBadge.className = `badge ${on ? 'online' : 'offline'}`;
+      }
+      const cliSum = document.getElementById('client-summary');
+      if (cliSum) cliSum.textContent = `接続: ${data.clients?.total || 0}`;
+
+      if (!configInitialized && data.config) {
+        populateServerConfig(data.config);
+        configInitialized = true;
+      }
+
+      // Matching section
+      document.getElementById('match-connected-server-name').textContent = data.serverName || '-';
+      document.getElementById('match-connected-server-url').textContent = connectedHost;
+      document.getElementById('match-ready-summary').textContent = `準備完了: ${data.clients?.readyCount || 0} / ${data.clients?.humanTotal || 0} 人`;
+      document.getElementById('server-seat-summary').textContent = `人間 ${data.clients?.humanTotal || 0} / 10`;
+
+      const inProgress = data.phase && data.phase !== 'waiting' && data.phase !== 'showdown';
+      document.getElementById('match-started-banner')?.classList.toggle('hidden-view', !inProgress);
+
+      const rulesSum = document.getElementById('match-rules-summary');
+      if (rulesSum) {
+        const teamLbl = data.tableTeam === 'red' ? '独軍' : '米軍';
+        rulesSum.innerHTML = [
+          `<span class="rule-badge">初期チップ $${data.startingChips}</span>`,
+          `<span class="rule-badge">ブラインド ${data.smallBlind}/${data.bigBlind}</span>`,
+          `<span class="rule-badge">AI基準: ${AI_SKILL_LABELS[data.aiSkill] || data.aiSkill}</span>`,
+          `<span class="rule-badge">陣営: ${teamLbl}統一</span>`,
+          `<span class="rule-badge">状態: ${inProgress ? '対戦中' : '待機中'}</span>`,
+        ].join('');
+      }
+
+      // Client matching 10-seat grid
+      const matchGrid = document.getElementById('match-seat-grid');
+      if (matchGrid) {
+        matchGrid.innerHTML = '';
+        for (const s of data.seats || []) {
+          const isMine = s.seat === mySeat;
+          const card = document.createElement('div');
+          card.className = `pk-slot-card ${isMine ? 'mine' : (s.occupied ? s.controller : 'empty')}`;
+          const ctrlBadge = s.occupied ? (s.controller === 'human' ? (s.ready ? '準備完了' : '人間') : 'AI') : '空席';
+          const skillBadge = (s.occupied && s.controller === 'ai')
+            ? `<span class="pk-tier-badge ${s.aiSkill}">${AI_SKILL_LABELS[s.aiSkill] || s.aiSkill}</span>`
+            : '';
+          card.innerHTML = `
+            <div class="pk-slot-head">
+              <span>席${s.seat + 1} ${s.occupied ? s.name : '—'}</span>
+              <span class="muted">${ctrlBadge}</span>
+            </div>
+            <div class="pk-slot-actions">
+              ${skillBadge}
+              <span class="muted">${s.occupied ? `${CLASS_LABELS[s.classId] || s.classId} / $${s.chips}` : 'クリックで着席'}</span>
+            </div>
+          `;
+          if (!s.occupied || s.controller === 'ai') {
+            card.style.cursor = 'pointer';
+            card.addEventListener('click', () => {
+              const name = (document.getElementById('lan-pilot-name')?.value || '').trim();
+              const classId = document.getElementById('lan-class-select')?.value || 'officer';
+              send({ type: 'pokerLobbyJoin', seat: s.seat, name, classId, ready: true });
+            });
+          }
+          matchGrid.appendChild(card);
+        }
+      }
+
+      const toggleBtn = document.getElementById('btn-toggle-ready');
+      const leaveBtn = document.getElementById('btn-leave-lobby');
+      const myStat = document.getElementById('my-slot-status');
+      if (mySeat >= 0) {
+        if (toggleBtn) toggleBtn.textContent = myReady ? '準備解除' : '準備完了にする';
+        if (leaveBtn) leaveBtn.style.display = '';
+        if (myStat) myStat.textContent = `席${mySeat + 1} に着席中（${myReady ? '準備完了' : '待機中'}）`;
+      } else {
+        if (toggleBtn) toggleBtn.textContent = '参加して準備完了にする';
+        if (leaveBtn) leaveBtn.style.display = 'none';
+        if (myStat) myStat.textContent = '未着席';
+      }
+
+      // Server mode 10-seat management list
+      const srvList = document.getElementById('server-seat-list');
+      if (srvList) {
+        srvList.innerHTML = '';
+        for (const s of data.seats || []) {
+          const card = document.createElement('div');
+          card.className = `pk-slot-card ${s.occupied ? s.controller : 'empty'}`;
+          const head = document.createElement('div');
+          head.className = 'pk-slot-head';
+          head.innerHTML = `<span>席${s.seat + 1} ${s.occupied ? s.name : '空席'}</span><span class="muted">${s.occupied ? (s.controller === 'human' ? (s.ready ? '[人・準備OK]' : '[人]') : '[AI]') : '[空]'}</span>`;
+          card.appendChild(head);
+
+          const actions = document.createElement('div');
+          actions.className = 'pk-slot-actions';
+
+          if (s.occupied && s.controller === 'ai') {
+            const sel = document.createElement('select');
+            for (const [k, label] of Object.entries(AI_SKILL_LABELS)) {
+              const opt = document.createElement('option');
+              opt.value = k;
+              opt.textContent = label;
+              if (s.aiSkill === k) opt.selected = true;
+              sel.appendChild(opt);
+            }
+            sel.addEventListener('change', () => {
+              send({ type: 'pokerSetSeatAiSkill', seat: s.seat, aiSkill: sel.value });
+            });
+            actions.appendChild(sel);
+
+            const rm = document.createElement('button');
+            rm.type = 'button';
+            rm.className = 'btn btn-sm';
+            rm.textContent = '空席';
+            rm.addEventListener('click', () => send({ type: 'pokerSetSeatController', seat: s.seat, controller: 'empty' }));
+            actions.appendChild(rm);
+          } else if (s.occupied && s.controller === 'human') {
+            const info = document.createElement('span');
+            info.className = 'muted';
+            info.textContent = `$${s.chips}`;
+            actions.appendChild(info);
+
+            const kick = document.createElement('button');
+            kick.type = 'button';
+            kick.className = 'btn btn-sm';
+            kick.textContent = '退席';
+            kick.style.color = '#ffbe8a';
+            kick.addEventListener('click', () => send({ type: 'pokerSetSeatController', seat: s.seat, controller: 'ai' }));
+            actions.appendChild(kick);
+          } else {
+            const addAi = document.createElement('button');
+            addAi.type = 'button';
+            addAi.className = 'btn btn-sm btn-p1';
+            addAi.textContent = 'AI配置';
+            addAi.addEventListener('click', () => send({ type: 'pokerSetSeatController', seat: s.seat, controller: 'ai' }));
+            actions.appendChild(addAi);
+          }
+          card.appendChild(actions);
+          srvList.appendChild(card);
+        }
+      }
+    }
+
+    function connectWs(host = location.host, showMatching = false) {
+      if (isStaticMode) return;
+      if (ws) { try { ws.close(); } catch {} ws = null; }
+      connectedHost = normalizeHost(host);
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      ws = new WebSocket(`${proto}//${connectedHost}`);
+      if (wsStatus) wsStatus.textContent = `接続中: ${connectedHost}`;
+
+      ws.addEventListener('open', () => {
+        if (wsStatus) wsStatus.textContent = `接続済: ${connectedHost}`;
+        send({ type: 'pokerLobbyHello', name: (document.getElementById('lan-pilot-name')?.value || '').trim() });
+        if (showMatching) {
+          document.getElementById('section-matching')?.classList.remove('hidden-view');
+        }
+      });
+      ws.addEventListener('message', (ev) => {
+        let msg;
+        try { msg = JSON.parse(ev.data); } catch { return; }
+        if (msg.type === 'pokerLobbyState') {
+          renderLobby(msg);
+          renderLanServers();
+        } else if (msg.type === 'lanServers') {
+          lanServers = msg.servers || [];
+          renderLanServers();
+        } else if (msg.type === 'pokerLobbyJoined') {
+          mySeat = msg.seat;
+          myReady = Boolean(msg.ready);
+          document.getElementById('section-matching')?.classList.remove('hidden-view');
+        } else if (msg.type === 'pokerLobbyLeft') {
+          mySeat = -1;
+          myReady = false;
+        } else if (msg.type === 'pokerMatchStarted') {
+          if (mySeat >= 0 && viewClient && !viewClient.classList.contains('hidden-view')) {
+            location.href = buildLanTableUrl(false);
+          } else if (viewServer && !viewServer.classList.contains('hidden-view')) {
+            if (msg.spectatorMode !== 'none') {
+              location.href = buildLanTableUrl(true, msg.spectatorMode);
+            }
+          }
+        }
+      });
+      ws.addEventListener('close', () => {
+        if (wsStatus) wsStatus.textContent = '切断';
+      });
+    }
+
+    if (!isStaticMode) {
+      connectWs(location.host, false);
+    }
+
+    // Client LAN buttons
+    document.getElementById('btn-scan-lan')?.addEventListener('click', () => send({ type: 'scanLan' }));
+    document.getElementById('btn-join-selected-server')?.addEventListener('click', () => {
+      const host = document.getElementById('lan-server-select')?.value || location.host;
+      connectWs(host, true);
+    });
+    document.getElementById('btn-manual-connect')?.addEventListener('click', () => {
+      const val = document.getElementById('manual-url')?.value || '';
+      if (val.trim()) connectWs(val.trim(), true);
+    });
+    document.getElementById('btn-disconnect-server')?.addEventListener('click', () => {
+      send({ type: 'pokerLobbyLeave' });
+      document.getElementById('section-matching')?.classList.add('hidden-view');
+    });
+    document.getElementById('btn-toggle-ready')?.addEventListener('click', () => {
+      const name = (document.getElementById('lan-pilot-name')?.value || '').trim();
+      const classId = document.getElementById('lan-class-select')?.value || 'officer';
+      if (mySeat < 0) {
+        send({ type: 'pokerLobbyJoin', seat: -1, name, classId, ready: true });
+      } else {
+        myReady = !myReady;
+        send({ type: 'pokerLobbySetReady', ready: myReady, name, classId });
+      }
+    });
+    document.getElementById('btn-leave-lobby')?.addEventListener('click', () => send({ type: 'pokerLobbyLeave' }));
+    document.getElementById('btn-enter-table')?.addEventListener('click', () => { location.href = buildLanTableUrl(false); });
+    document.getElementById('btn-banner-enter')?.addEventListener('click', () => { location.href = buildLanTableUrl(false); });
+    document.getElementById('btn-enter-spectate')?.addEventListener('click', () => { location.href = buildLanTableUrl(true, 'hidden'); });
+    document.getElementById('btn-banner-spectate')?.addEventListener('click', () => { location.href = buildLanTableUrl(true, 'hidden'); });
+
+    // Server title switching
+    document.getElementById('btn-host-wing')?.addEventListener('click', () => {
+      send({ type: 'setActiveTitle', title: 'wing' });
+      location.href = './wing.html';
+    });
+    document.getElementById('btn-host-tank')?.addEventListener('click', () => {
+      send({ type: 'setActiveTitle', title: 'tank' });
+      location.href = './tank.html';
+    });
+    document.getElementById('btn-host-army')?.addEventListener('click', () => {
+      send({ type: 'setActiveTitle', title: 'army' });
+      location.href = './army.html';
+    });
+
+    // Server config save & restart
+    document.getElementById('btn-copy-url')?.addEventListener('click', async () => {
+      const u = document.getElementById('lan-url')?.textContent || '';
+      try { await navigator.clipboard.writeText(u); } catch {}
+    });
+    document.getElementById('btn-save-config')?.addEventListener('click', async () => {
+      const [sb, bb] = (document.getElementById('cfg-pk-blinds')?.value || '10/20').split('/').map(Number);
+      const payload = {
+        activeTitle: 'poker',
+        serverName: document.getElementById('cfg-server-name').value,
+        port: Number(document.getElementById('cfg-port').value),
+        lanAdvertise: document.getElementById('cfg-lan-advertise').checked,
+        pokerSeats: Number(document.getElementById('cfg-pk-seats').value),
+        pokerAiSkill: document.getElementById('cfg-pk-ai-skill').value,
+        pokerTableTeam: document.getElementById('cfg-pk-team').value,
+        pokerStartingChips: Number(document.getElementById('cfg-pk-chips').value),
+        pokerSmallBlind: sb || 10,
+        pokerBigBlind: bb || 20,
+        pokerAiFill: document.getElementById('cfg-pk-ai-fill').checked,
+        pokerSpectatorMode: document.getElementById('cfg-spectator-mode').value,
+      };
+      const status = document.getElementById('config-save-status');
+      try {
+        const res = await fetch('./api/config', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (res.ok && status) status.textContent = '保存・反映しました';
+        setTimeout(() => { if (status) status.textContent = ''; }, 2500);
+      } catch {
+        if (status) status.textContent = '保存失敗';
+      }
+    });
+    document.getElementById('btn-restart-server')?.addEventListener('click', async () => {
+      try { await fetch('./api/restart', { method: 'POST' }); } catch {}
+      setTimeout(() => location.reload(), 1600);
+    });
+
+    // Server seat controls
+    document.getElementById('btn-kick-all')?.addEventListener('click', () => send({ type: 'pokerKickAll' }));
+    for (const btn of document.querySelectorAll('[data-preset-seats]')) {
+      btn.addEventListener('click', () => {
+        const n = Number(btn.getAttribute('data-preset-seats')) || 6;
+        const aiSkill = document.getElementById('cfg-pk-ai-skill')?.value || 'normal_passive';
+        send({ type: 'pokerConfigure', aiTargetCount: n, aiSkill });
+      });
+    }
+
+    // Server start / end / return to lobby / reset
+    document.getElementById('btn-server-start')?.addEventListener('click', () => {
+      const spectatorMode = document.getElementById('cfg-spectator-mode')?.value || 'broadcast';
+      send({ type: 'pokerLaunchMatch', spectatorMode });
+    });
+    document.getElementById('btn-server-end')?.addEventListener('click', () => send({ type: 'pokerEndMatch' }));
+    document.getElementById('btn-server-return-lobby')?.addEventListener('click', () => send({ type: 'pokerReturnToLobby' }));
+    document.getElementById('btn-reset-chips')?.addEventListener('click', () => send({ type: 'pokerReset' }));
+  </script>
+</body>
+</html>

@@ -74,6 +74,25 @@
           <a href="./army.html?reset=1" class="btn portal-launch-btn">ARMY を起動</a>
         </div>
       </article>
+
+      <!-- POKER -->
+      <article class="portal-card portal-poker">
+        <div class="portal-card-top">
+          <span class="portal-tag poker">PLAYABLE v1.0</span>
+        </div>
+        <h2>BATTLE STATION : POKR</h2>
+        <p class="portal-desc">
+          WW2兵士たちによる最大10名のテキサスホールデム・テーブルバトル
+        </p>
+        <ul class="portal-features">
+          <li>開始時52枚1次元配列シャッフル＋SHA-256公正証明（ハンド中乱数ゼロ・AI不正ゼロ）</li>
+          <li>クライアント/サーバモード・クイックバトル・4段階AI（弱い / 普通（弱気） / 普通（強気） / 強い）・観戦モード・初心者ルールガイド・スマホ対応</li>
+        </ul>
+        <div class="portal-actions">
+          <a href="./poker-lobby.html?reset=1" class="btn portal-launch-btn" style="flex:1;width:auto;">POKR を起動</a>
+          <a href="./poker-rules.html" class="btn portal-sub-btn">ルール</a>
+        </div>
+      </article>
     </section>
 
     <section class="portal-roadmap" aria-label="今後の拡張予定">
@@ -109,7 +128,9 @@
         const info = await res.json();
         const pill = document.getElementById('portal-server-pill');
         if (pill && info?.serverName) {
-          const titleTag = info.activeTitle === 'tank' ? 'TANK' : (info.activeTitle === 'army' ? 'ARMY' : 'WING');
+          const titleTag = info.activeTitle === 'tank'
+            ? 'TANK'
+            : (info.activeTitle === 'army' ? 'ARMY' : (info.activeTitle === 'poker' ? 'POKR' : 'WING'));
           pill.textContent = `LAN [${titleTag}]: ${info.serverName}`;
           pill.classList.remove('portal-hidden');
           pill.style.borderColor = 'rgba(77, 255, 145, 0.6)';

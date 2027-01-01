@@ -1,0 +1,776 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>BATTLE STATION : POKER — 初心者向けルールガイド</title>
+  <link rel="stylesheet" href="./css/style.css">
+  <style>
+    :root {
+      --ru-bg: #111613;
+      --ru-felt: #193626;
+      --ru-card-bg: #161d19;
+      --ru-border: rgba(235, 204, 128, 0.34);
+      --ru-gold: #ffe08a;
+      --ru-gold-soft: #e6c97a;
+      --ru-text: #f4efe0;
+      --ru-muted: #c2cbc4;
+      --ru-fold: #7d312b;
+      --ru-fold-bd: #e2867e;
+      --ru-call: #266082;
+      --ru-call-bd: #7cc8ff;
+      --ru-raise: #9f6a18;
+      --ru-raise-bd: #ffe07d;
+      --ru-allin: #b4361d;
+      --ru-allin-bd: #ffb07d;
+    }
+
+    html { scroll-behavior: smooth; }
+    body.ru-body {
+      margin: 0;
+      min-height: 100vh;
+      overflow-y: auto;
+      background:
+        radial-gradient(ellipse at 50% 0%, rgba(42, 108, 72, 0.28) 0%, rgba(17, 22, 19, 0) 60%),
+        linear-gradient(180deg, #151c18 0%, #0e1310 100%);
+      color: var(--ru-text);
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+      line-height: 1.65;
+    }
+
+    .ru-topbar {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(14, 19, 16, 0.92);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border-bottom: 1.5px solid var(--ru-border);
+      padding: max(10px, env(safe-area-inset-top)) 14px 10px;
+    }
+    .ru-topbar-inner {
+      max-width: 960px;
+      margin: 0 auto;
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    .ru-nav-links {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .ru-nav-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 7px 12px;
+      border-radius: 8px;
+      border: 1.5px solid rgba(235, 204, 128, 0.45);
+      background: rgba(25, 34, 28, 0.92);
+      color: var(--ru-text);
+      text-decoration: none;
+      font-size: 0.84rem;
+      font-weight: 800;
+      transition: border-color 0.15s ease, background 0.15s ease;
+    }
+    .ru-nav-btn:hover {
+      border-color: var(--ru-gold);
+      background: rgba(214, 165, 62, 0.22);
+    }
+    .ru-nav-btn.primary {
+      background: rgba(37, 122, 76, 0.45);
+      border-color: #6effb2;
+      color: #ecfff5;
+    }
+    .ru-topbar-brand {
+      font-size: 0.78rem;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      color: var(--ru-gold-soft);
+      font-family: monospace;
+    }
+
+    .ru-wrap {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 20px 16px 56px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .ru-hero {
+      background:
+        radial-gradient(ellipse at 50% 20%, rgba(42, 108, 72, 0.42), rgba(18, 44, 29, 0.78)),
+        var(--ru-felt);
+      border: 2px solid rgba(235, 204, 128, 0.48);
+      border-radius: 16px;
+      padding: 22px 22px 18px;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.42);
+    }
+    .ru-kicker {
+      font-family: monospace;
+      font-size: 0.76rem;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      color: var(--ru-gold);
+    }
+    .ru-hero h1 {
+      margin: 6px 0 8px;
+      font-size: clamp(1.45rem, 3.6vw, 2.05rem);
+      color: #fff6d9;
+      line-height: 1.25;
+    }
+    .ru-hero p {
+      margin: 0;
+      color: #e4eadc;
+      font-size: 0.96rem;
+    }
+
+    .ru-toc {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 14px;
+    }
+    .ru-toc a {
+      display: inline-block;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: rgba(12, 18, 14, 0.72);
+      border: 1px solid rgba(235, 204, 128, 0.42);
+      color: var(--ru-gold);
+      font-size: 0.80rem;
+      font-weight: 800;
+      text-decoration: none;
+    }
+    .ru-toc a:hover {
+      background: rgba(214, 165, 62, 0.25);
+      border-color: var(--ru-gold);
+    }
+
+    .ru-section {
+      background: var(--ru-card-bg);
+      border: 1.5px solid var(--ru-border);
+      border-radius: 14px;
+      padding: 18px 20px;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, 0.34);
+      scroll-margin-top: 72px;
+    }
+    .ru-section h2 {
+      margin: 0 0 12px;
+      font-size: 1.18rem;
+      color: var(--ru-gold);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      border-bottom: 1px solid rgba(235, 204, 128, 0.22);
+      padding-bottom: 8px;
+    }
+    .ru-num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: rgba(232, 185, 72, 0.22);
+      border: 1.5px solid var(--ru-gold);
+      color: var(--ru-gold);
+      font-family: monospace;
+      font-size: 0.88rem;
+      font-weight: 900;
+      flex-shrink: 0;
+    }
+    .ru-section p { margin: 0 0 10px; font-size: 0.94rem; color: var(--ru-text); }
+    .ru-section p:last-child { margin-bottom: 0; }
+    .ru-muted { color: var(--ru-muted); font-size: 0.86rem; }
+
+    /* Quick 3-line summary */
+    .ru-quick-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 10px;
+    }
+    .ru-quick-item {
+      background: rgba(25, 54, 38, 0.55);
+      border: 1.5px solid rgba(110, 255, 178, 0.28);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 0.92rem;
+    }
+    .ru-quick-item strong {
+      display: block;
+      color: #a9ffd0;
+      font-size: 0.96rem;
+      margin-bottom: 4px;
+    }
+
+    /* Mini playing cards */
+    .ru-cards {
+      display: inline-flex;
+      gap: 4px;
+      align-items: center;
+      flex-wrap: nowrap;
+      vertical-align: middle;
+    }
+    .ru-card {
+      width: 38px;
+      height: 54px;
+      border-radius: 5px;
+      background: #f8f1e1;
+      border: 1.5px solid #b5a47d;
+      color: #1e2226;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-family: Georgia, serif;
+      font-weight: 900;
+      line-height: 1;
+      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.42);
+      flex-shrink: 0;
+    }
+    .ru-card .rk { font-size: 0.94rem; }
+    .ru-card .st { font-size: 0.96rem; margin-top: 2px; }
+    .ru-card.red { color: #c02822; }
+    .ru-card.back {
+      background: linear-gradient(135deg, #3b4b34 0%, #243020 100%);
+      border-color: #d6b46c;
+      color: #e6c67e;
+      font-size: 1rem;
+    }
+    .ru-card.sm { width: 30px; height: 42px; }
+    .ru-card.sm .rk { font-size: 0.78rem; }
+    .ru-card.sm .st { font-size: 0.78rem; margin-top: 1px; }
+
+    /* Step flow */
+    .ru-steps {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .ru-step {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      gap: 14px;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+    }
+    .ru-step-body { flex: 1; min-width: 220px; }
+    .ru-step-title {
+      font-weight: 900;
+      color: #fff4d2;
+      font-size: 0.98rem;
+      margin-bottom: 3px;
+    }
+    .ru-badge {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-family: monospace;
+      font-size: 0.76rem;
+      font-weight: 900;
+      background: #e8b948;
+      color: #1a1408;
+      margin-right: 4px;
+    }
+
+    /* Action cards matching poker.html button colors */
+    .ru-action-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 10px;
+    }
+    .ru-act-card {
+      border-radius: 11px;
+      padding: 12px 14px;
+      border: 2px solid;
+      font-size: 0.89rem;
+    }
+    .ru-act-card h3 {
+      margin: 0 0 6px;
+      font-size: 1rem;
+      color: #fff;
+    }
+    .ru-act-card.fold { background: rgba(125, 49, 43, 0.55); border-color: var(--ru-fold-bd); }
+    .ru-act-card.call { background: rgba(38, 96, 130, 0.55); border-color: var(--ru-call-bd); }
+    .ru-act-card.raise { background: rgba(159, 106, 24, 0.52); border-color: var(--ru-raise-bd); }
+    .ru-act-card.allin { background: rgba(180, 54, 29, 0.52); border-color: var(--ru-allin-bd); }
+
+    /* Hand rankings */
+    .ru-rank-bar {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(235, 204, 128, 0.25);
+      border-radius: 8px;
+      padding: 8px 12px;
+      margin-bottom: 12px;
+      font-size: 0.88rem;
+      font-family: monospace;
+      color: #fff4d2;
+      overflow-x: auto;
+      white-space: nowrap;
+    }
+    .ru-hand-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .ru-hand-row {
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid rgba(255, 255, 255, 0.13);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: grid;
+      grid-template-columns: 36px minmax(160px, 1fr) auto;
+      gap: 10px 14px;
+      align-items: center;
+    }
+    .ru-hand-no {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: rgba(232, 185, 72, 0.18);
+      border: 1px solid rgba(232, 185, 72, 0.6);
+      color: var(--ru-gold);
+      font-family: monospace;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.86rem;
+    }
+    .ru-hand-name {
+      font-weight: 900;
+      font-size: 0.98rem;
+      color: #fff5d6;
+    }
+    .ru-hand-desc {
+      font-size: 0.83rem;
+      color: var(--ru-muted);
+    }
+    .ru-note-box {
+      margin-top: 12px;
+      background: rgba(38, 96, 130, 0.24);
+      border: 1.5px solid rgba(124, 200, 255, 0.45);
+      border-radius: 10px;
+      padding: 11px 14px;
+      font-size: 0.88rem;
+    }
+
+    /* Tips & Game info lists */
+    .ru-list {
+      margin: 0;
+      padding-left: 1.25em;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 0.92rem;
+    }
+    .ru-list strong { color: #ffe8a3; }
+
+    .ru-info-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 10px;
+    }
+    .ru-info-card {
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(235, 204, 128, 0.26);
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 0.89rem;
+    }
+    .ru-info-card h3 {
+      margin: 0 0 6px;
+      font-size: 0.96rem;
+      color: var(--ru-gold);
+    }
+
+    .ru-footer-cta {
+      display: flex;
+      gap: 10px;
+      justify-content: center;
+      flex-wrap: wrap;
+      margin-top: 6px;
+    }
+    .ru-footer-cta .ru-nav-btn {
+      padding: 11px 22px;
+      font-size: 0.96rem;
+    }
+
+    @media (max-width: 640px) {
+      .ru-wrap { padding: 14px 10px 44px; gap: 14px; }
+      .ru-hero { padding: 16px 14px; }
+      .ru-section { padding: 14px 13px; }
+      .ru-hand-row {
+        grid-template-columns: 32px 1fr;
+      }
+      .ru-hand-row .ru-cards {
+        grid-column: 1 / -1;
+        justify-content: flex-start;
+      }
+    }
+  </style>
+</head>
+<body class="ru-body">
+  <header class="ru-topbar">
+    <div class="ru-topbar-inner">
+      <div class="ru-nav-links">
+        <a href="./poker.html" class="ru-nav-btn primary">← POKER に戻る</a>
+        <a href="./index.html" class="ru-nav-btn">ポータル</a>
+      </div>
+      <span class="ru-topbar-brand">BATTLE STATION : POKER GUIDE</span>
+    </div>
+  </header>
+
+  <main class="ru-wrap">
+    <section class="ru-hero">
+      <div class="ru-kicker">BEGINNER'S GUIDE — TEXAS HOLD'EM</div>
+      <h1>テキサスホールデム 初心者ルールガイド</h1>
+      <p>
+        ポーカーが初めてでも大丈夫！このページを見れば、カードの配られ方・ボタンの意味・役の強さ・公正証明の仕組みまでひと目でわかります。
+      </p>
+      <nav class="ru-toc" aria-label="目次">
+        <a href="#sec-quick">1. 3行まとめ</a>
+        <a href="#sec-flow">2. 1ハンドの流れ</a>
+        <a href="#sec-actions">3. アクション</a>
+        <a href="#sec-hands">4. 役一覧（図解）</a>
+        <a href="#sec-tips">5. 初心者アドバイス</a>
+        <a href="#sec-fair">6. 遊び方・公正証明</a>
+      </nav>
+    </section>
+
+    <!-- 1. 3行まとめ -->
+    <section class="ru-section" id="sec-quick">
+      <h2><span class="ru-num">1</span>まずはこれだけ（3行ルールまとめ）</h2>
+      <div class="ru-quick-grid">
+        <div class="ru-quick-item">
+          <strong>① 合計7枚から最強の5枚を作る</strong>
+          自分の「手札 2枚」＋ テーブル中央の「共有カード 最大5枚」を組み合わせて、いちばん強い役（5枚）を作った人が勝ちです。
+        </div>
+        <div class="ru-quick-item">
+          <strong>② 勝った人が中央の POT を総取り</strong>
+          途中で全員が降りた場合も、最後に残った1人がその時点の中央チップ（POT）を獲得します。
+        </div>
+        <div class="ru-quick-item">
+          <strong>③ チップ $0 で破産 → 観戦モード</strong>
+          手持ちのチップがなくなるとゲームオーバーとなり、観戦モードで残りの対戦や各プレイヤーの手札を見て楽しめます。
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. 1ハンドの流れ -->
+    <section class="ru-section" id="sec-flow">
+      <h2><span class="ru-num">2</span>1ハンドの進み方（Step 0 〜 Step 5）</h2>
+      <p class="ru-muted">
+        テーブル上のバッジ <span class="ru-badge">D</span> はディーラーボタン（親の印）。時計回りに毎ハンド移動し、左隣の2人が強制参加費（ブラインド）を出してゲームが始まります。
+      </p>
+      <div class="ru-steps">
+        <div class="ru-step">
+          <div class="ru-step-body">
+            <div class="ru-step-title">Step 0：ブラインド（強制ベット）</div>
+            <span class="ru-badge">SB</span> スモールブラインド（$10）と <span class="ru-badge">BB</span> ビッグブラインド（$20）の2人が先に賭け金を出します。これが最初の POT のタネになります。
+            <div class="ru-muted">※ 2人対戦（ヘッズアップ）のときは D が SB を兼ねます。</div>
+          </div>
+        </div>
+
+        <div class="ru-step">
+          <div class="ru-step-body">
+            <div class="ru-step-title">Step 1：プリフロップ（手札2枚を配る）</div>
+            各自に「自分だけが見える裏向きのカード 2枚」が配られます。テーブル上のカードは他のプレイヤーには見えません。手札を見て賭けるか降りるかを選びます。
+          </div>
+          <div class="ru-cards" aria-label="手札2枚のイメージ">
+            <span class="ru-card back">★</span>
+            <span class="ru-card back">★</span>
+          </div>
+        </div>
+
+        <div class="ru-step">
+          <div class="ru-step-body">
+            <div class="ru-step-title">Step 2：フロップ（共有カード 3枚オープン）</div>
+            テーブル中央に全員で共有できるカードが3枚めくられます。ここで「手札2枚＋中央3枚」の5枚が揃うので、役の強さが見えてきます。再び賭けタイムです。
+          </div>
+          <div class="ru-cards" aria-label="フロップ3枚のイメージ">
+            <span class="ru-card sm red"><span class="rk">A</span><span class="st">♥</span></span>
+            <span class="ru-card sm"><span class="rk">K</span><span class="st">♠</span></span>
+            <span class="ru-card sm red"><span class="rk">10</span><span class="st">♦</span></span>
+          </div>
+        </div>
+
+        <div class="ru-step">
+          <div class="ru-step-body">
+            <div class="ru-step-title">Step 3：ターン（共有カード 4枚目オープン）</div>
+            中央に4枚目のカードが追加されます。もう1枚だけ残っているので、逆転狙いや強気の上乗せ（レイズ）が起きやすい場面です。
+          </div>
+          <div class="ru-cards" aria-label="ターン4枚のイメージ">
+            <span class="ru-card sm red"><span class="rk">A</span><span class="st">♥</span></span>
+            <span class="ru-card sm"><span class="rk">K</span><span class="st">♠</span></span>
+            <span class="ru-card sm red"><span class="rk">10</span><span class="st">♦</span></span>
+            <span class="ru-card sm"><span class="rk">J</span><span class="st">♣</span></span>
+          </div>
+        </div>
+
+        <div class="ru-step">
+          <div class="ru-step-body">
+            <div class="ru-step-title">Step 4：リバー（共有カード 5枚目オープン）</div>
+            最後の5枚目がめくられます。これで全7枚（手札2枚＋中央5枚）が揃い、最後の賭けタイムに入ります。
+          </div>
+          <div class="ru-cards" aria-label="リバー5枚のイメージ">
+            <span class="ru-card sm red"><span class="rk">A</span><span class="st">♥</span></span>
+            <span class="ru-card sm"><span class="rk">K</span><span class="st">♠</span></span>
+            <span class="ru-card sm red"><span class="rk">10</span><span class="st">♦</span></span>
+            <span class="ru-card sm"><span class="rk">J</span><span class="st">♣</span></span>
+            <span class="ru-card sm"><span class="rk">Q</span><span class="st">♠</span></span>
+          </div>
+        </div>
+
+        <div class="ru-step">
+          <div class="ru-step-body">
+            <div class="ru-step-title">Step 5：ショーダウン（勝敗決定）</div>
+            降りずに残ったプレイヤー同士が手札を公開し、7枚から作った最強の5枚の役を比べます。いちばん強い役を持つ人が中央の POT を獲得！全員降りた場合は手札を見せずに勝ちとなります。
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. アクションの選び方 -->
+    <section class="ru-section" id="sec-actions">
+      <h2><span class="ru-num">3</span>アクションの選び方（ボタンの色と同じ）</h2>
+      <p class="ru-muted">
+        自分のターンになると、画面下のボタンが操作できるようになります。ボタンの色で役割を覚えておくと迷いません。
+      </p>
+      <div class="ru-action-grid">
+        <div class="ru-act-card fold">
+          <h3>フォールド（降りる）</h3>
+          このハンドから撤退します。すでに場へ出した賭け金は戻りませんが、それ以上チップを減らさずに済みます。「弱いな」と思ったらすぐ降りてOKです。
+        </div>
+        <div class="ru-act-card call">
+          <h3>チェック / コール</h3>
+          <strong>チェック：</strong>誰もまだ賭けていないとき、追加 $0 でパスして次へ進みます。<br>
+          <strong>コール：</strong>前の人と同じ金額までチップを出して勝負に残ります。
+        </div>
+        <div class="ru-act-card raise">
+          <h3>ベット / レイズ（賭ける・上げる）</h3>
+          自分が強気なときに賭け金を出したり、さらに上乗せしたりします。スライダー・<code>−</code>／<code>＋</code>・プリセット（最小 / 1/2 POT / POT / 全額）で金額を選び、下の<strong>「確定」ボタン</strong>で送信します。
+        </div>
+        <div class="ru-act-card allin">
+          <h3>オールイン（全額勝負）</h3>
+          手持ちのチップをすべて賭けます。相手より手持ちが少ない場合でも自動的に<strong>サイドポット</strong>が作られるため、自分が出した分に見合う POT までは公正に争えます。
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. 役一覧（強い順 1〜10） -->
+    <section class="ru-section" id="sec-hands">
+      <h2><span class="ru-num">4</span>役一覧（強い順 1〜10・カード図解つき）</h2>
+      <div class="ru-rank-bar">
+        数字の強さ（弱 → 強）： 2 &lt; 3 &lt; 4 &lt; 5 &lt; 6 &lt; 7 &lt; 8 &lt; 9 &lt; 10 &lt; J &lt; Q &lt; K &lt; A
+      </div>
+      <div class="ru-hand-list">
+        <div class="ru-hand-row">
+          <div class="ru-hand-no">1</div>
+          <div>
+            <div class="ru-hand-name">ロイヤルフラッシュ</div>
+            <div class="ru-hand-desc">同じマークで 10・J・Q・K・A。最強の役！</div>
+          </div>
+          <div class="ru-cards">
+            <span class="ru-card"><span class="rk">10</span><span class="st">♠</span></span>
+            <span class="ru-card"><span class="rk">J</span><span class="st">♠</span></span>
+            <span class="ru-card"><span class="rk">Q</span><span class="st">♠</span></span>
+            <span class="ru-card"><span class="rk">K</span><span class="st">♠</span></span>
+            <span class="ru-card"><span class="rk">A</span><span class="st">♠</span></span>
+          </div>
+        </div>
+
+        <div class="ru-hand-row">
+          <div class="ru-hand-no">2</div>
+          <div>
+            <div class="ru-hand-name">ストレートフラッシュ</div>
+            <div class="ru-hand-desc">同じマークで数字が5連続。</div>
+          </div>
+          <div class="ru-cards">
+            <span class="ru-card red"><span class="rk">5</span><span class="st">♥</span></span>
+            <span class="ru-card red"><span class="rk">6</span><span class="st">♥</span></span>
+            <span class="ru-card red"><span class="rk">7</span><span class="st">♥</span></span>
+            <span class="ru-card red"><span class="rk">8</span><span class="st">♥</span></span>
+            <span class="ru-card red"><span class="rk">9</span><span class="st">♥</span></span>
+          </div>
+        </div>
+
+        <div class="ru-hand-row">
+          <div class="ru-hand-no">3</div>
+          <div>
+            <div class="ru-hand-name">フォーカード</div>
+            <div class="ru-hand-desc">同じ数字が4枚。めったに出ない超大役。</div>
+          </div>
+          <div class="ru-cards">
+            <span class="ru-card"><span class="rk">K</span><span class="st">♠</span></span>
+            <span class="ru-card red"><span class="rk">K</span><span class="st">♥</span></span>
+            <span class="ru-card red"><span class="rk">K</span><span class="st">♦</span></span>
+            <span class="ru-card"><span class="rk">K</span><span class="st">♣</span></span>
+            <span class="ru-card"><span class="rk">7</span><span class="st">♠</span></span>
+          </div>
+        </div>
+
+        <div class="ru-hand-row">
+          <div class="ru-hand-no">4</div>
+          <div>
+            <div class="ru-hand-name">フルハウス</div>
+            <div class="ru-hand-desc">同じ数字が3枚＋別の同じ数字が2枚。</div>
+          </div>
+          <div class="ru-cards">
+            <span class="ru-card"><span class="rk">Q</span><span class="st">♠</span></span>
+            <span class="ru-card red"><span class="rk">Q</span><span class="st">♥</span></span>
+            <span class="ru-card"><span class="rk">Q</span><span class="st">♣</span></span>
+            <span class="ru-card red"><span class="rk">4</span><span class="st">♦</span></span>
+            <span class="ru-card"><span class="rk">4</span><span class="st">♠</span></span>
+          </div>
+        </div>
+
+        <div class="ru-hand-row">
+          <div class="ru-hand-no">5</div>
+          <div>
+            <div class="ru-hand-name">フラッシュ</div>
+            <div class="ru-hand-desc">同じマークが5枚（数字はバラバラでもOK）。</div>
+          </div>
+          <div class="ru-cards">
+            <span class="ru-card red"><span class="rk">2</span><span class="st">♦</span></span>
+            <span class="ru-card red"><span class="rk">5</span><span class="st">♦</span></span>
+            <span class="ru-card red"><span class="rk">8</span><span class="st">♦</span></span>
+            <span class="ru-card red"><span class="rk">J</span><span class="st">♦</span></span>
+            <span class="ru-card red"><span class="rk">A</span><span class="st">♦</span></span>
+          </div>
+        </div>
+
+        <div class="ru-hand-row">
+          <div class="ru-hand-no">6</div>
+          <div>
+            <div class="ru-hand-name">ストレート</div>
+            <div class="ru-hand-desc">数字が5連続（マークはバラバラでOK。A-2-3-4-5 も成立）。</div>
+          </div>
+          <div class="ru-cards">
+            <span class="ru-card"><span class="rk">6</span><span class="st">♠</span></span>
+            <span class="ru-card red"><span class="rk">7</span><span class="st">♥</span></span>
+            <span class="ru-card"><span class="rk">8</span><span class="st">♣</span></span>
+            <span class="ru-card red"><span class="rk">9</span><span class="st">♦</span></span>
+            <span class="ru-card"><span class="rk">10</span><span class="st">♠</span></span>
+          </div>
+        </div>
+
+        <div class="ru-hand-row">
+          <div class="ru-hand-no">7</div>
+          <div>
+            <div class="ru-hand-name">スリーカード</div>
+            <div class="ru-hand-desc">同じ数字が3枚。</div>
+          </div>
+          <div class="ru-cards">
+            <span class="ru-card"><span class="rk">8</span><span class="st">♠</span></span>
+            <span class="ru-card red"><span class="rk">8</span><span class="st">♥</span></span>
+            <span class="ru-card"><span class="rk">8</span><span class="st">♣</span></span>
+            <span class="ru-card red"><span class="rk">A</span><span class="st">♦</span></span>
+            <span class="ru-card"><span class="rk">3</span><span class="st">♠</span></span>
+          </div>
+        </div>
+
+        <div class="ru-hand-row">
+          <div class="ru-hand-no">8</div>
+          <div>
+            <div class="ru-hand-name">ツーペア</div>
+            <div class="ru-hand-desc">同じ数字のペアが2組。</div>
+          </div>
+          <div class="ru-cards">
+            <span class="ru-card"><span class="rk">J</span><span class="st">♠</span></span>
+            <span class="ru-card red"><span class="rk">J</span><span class="st">♦</span></span>
+            <span class="ru-card red"><span class="rk">5</span><span class="st">♥</span></span>
+            <span class="ru-card"><span class="rk">5</span><span class="st">♣</span></span>
+            <span class="ru-card"><span class="rk">9</span><span class="st">♠</span></span>
+          </div>
+        </div>
+
+        <div class="ru-hand-row">
+          <div class="ru-hand-no">9</div>
+          <div>
+            <div class="ru-hand-name">ワンペア</div>
+            <div class="ru-hand-desc">同じ数字のペアが1組。</div>
+          </div>
+          <div class="ru-cards">
+            <span class="ru-card red"><span class="rk">A</span><span class="st">♥</span></span>
+            <span class="ru-card"><span class="rk">A</span><span class="st">♣</span></span>
+            <span class="ru-card"><span class="rk">10</span><span class="st">♠</span></span>
+            <span class="ru-card red"><span class="rk">6</span><span class="st">♦</span></span>
+            <span class="ru-card"><span class="rk">2</span><span class="st">♠</span></span>
+          </div>
+        </div>
+
+        <div class="ru-hand-row">
+          <div class="ru-hand-no">10</div>
+          <div>
+            <div class="ru-hand-name">ハイカード</div>
+            <div class="ru-hand-desc">役なし。いちばん強い数字のカードで勝負します。</div>
+          </div>
+          <div class="ru-cards">
+            <span class="ru-card"><span class="rk">A</span><span class="st">♠</span></span>
+            <span class="ru-card red"><span class="rk">Q</span><span class="st">♦</span></span>
+            <span class="ru-card"><span class="rk">9</span><span class="st">♣</span></span>
+            <span class="ru-card red"><span class="rk">5</span><span class="st">♥</span></span>
+            <span class="ru-card"><span class="rk">2</span><span class="st">♠</span></span>
+          </div>
+        </div>
+      </div>
+
+      <div class="ru-note-box">
+        <strong>同じ役同士になったら？</strong><br>
+        まず役の数字（例：Kのワンペア ＞ 9のワンペア）を比べ、それも同じなら残りの強いカード（<strong>キッカー</strong>）で決めます。5枚すべて同じ強さだった場合は引き分け（<strong>スプリットポット</strong>）となり、POT を均等に分けます。マークによる優劣はありません。
+      </div>
+    </section>
+
+    <!-- 5. 初心者向けワンポイント・アドバイス -->
+    <section class="ru-section" id="sec-tips">
+      <h2><span class="ru-num">5</span>初心者向けワンポイント・アドバイス</h2>
+      <ul class="ru-list">
+        <li><strong>今の役名は自動で表示されます</strong> — 画面左下の自分のカード横に「ワンペア」「フラッシュ」など現在の役が自動表示されるため、役を丸暗記していなくても安心して遊べます。</li>
+        <li><strong>迷ったらフォールドでOK！</strong> — 毎回すべてに参加する必要はありません。弱い手札のときにすぐ降りてチップを守り、強い手札のときだけしっかり勝負するのが勝つコツです。</li>
+        <li><strong>同じ画面・近くの人からの覗き見対策</strong> — 自分の手札、または「手札を隠す」ボタンをタップすると、手元のカード表示をいつでも裏返しにできます。</li>
+        <li><strong>まずはチェックを上手に使う</strong> — 誰も賭けていないときは、無料で次のカードを見られる「チェック」が安全で便利です。</li>
+      </ul>
+    </section>
+
+    <!-- 6. このゲームの遊び方・公正証明 -->
+    <section class="ru-section" id="sec-fair">
+      <h2><span class="ru-num">6</span>このゲームの遊び方と公正証明</h2>
+      <div class="ru-info-grid">
+        <div class="ru-info-card">
+          <h3>破産＝ゲームオーバー＆観戦</h3>
+          チップが <code>$0</code> になると破産（ゲームオーバー）となり、自動で観戦モードに切り替わります。観戦中は各プレイヤーの手札を見ながら決着を見届けられます。
+        </div>
+        <div class="ru-info-card">
+          <h3>サーバ観戦モード</h3>
+          サーバ側（localhost）から観戦に入ると、<strong>「手札表示: ON/OFF」</strong>と<strong>「以降のカード: ON/OFF」</strong>の切り替えボタンが使え、実況・配信用の画面として表示できます。
+        </div>
+        <div class="ru-info-card">
+          <h3>LAN対戦（最大10名）＆オフライン</h3>
+          同じ Wi-Fi に繋いだ PC・スマホから最大10名で対戦できます。<code>席選択・設定</code> に表示される URL をスマホで開けば参加可能です。オフラインでは AI 兵士とすぐ遊べます。
+        </div>
+        <div class="ru-info-card">
+          <h3>SHA-256 公正証明（不正ゼロ）</h3>
+          毎ハンド開始時に <strong>52枚の1次元配列を1度だけシャッフルして固定</strong>し、配る前に <strong>SHA-256 ハッシュ値</strong> を画面に公開します。ハンド中は乱数を使わず配列の先頭から順に配るため、後付け操作は不可能です。終了後は中央ハッシュバー（または「公正証明」）から全52枚とソルトを検証できます。
+        </div>
+      </div>
+    </section>
+
+    <div class="ru-footer-cta">
+      <a href="./poker.html" class="ru-nav-btn primary">POKER をプレイする</a>
+      <a href="./index.html" class="ru-nav-btn">ポータルに戻る</a>
+    </div>
+  </main>
+</body>
+</html>
