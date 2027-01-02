@@ -581,3 +581,18 @@ test('POKER 4-tier AI behaves distinctly, stays isolated from hidden cards, and 
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('POKR renderer visual overhaul enables ACES tone mapping, PCF shadows, PMREM IBL, high-res textures, and bunker props', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const rendererJs = fs.readFileSync(path.join(rootDir, 'public', 'js', 'poker', 'pokerRenderer.js'), 'utf8');
+
+  assert.ok(rendererJs.includes('ACESFilmicToneMapping'), 'pokerRenderer must enable ACESFilmicToneMapping');
+  assert.ok(rendererJs.includes('PCFSoftShadowMap') && rendererJs.includes('lampSpot.castShadow = true'), 'pokerRenderer must cast soft shadows from overhead lamp');
+  assert.ok(rendererJs.includes('PMREMGenerator') && rendererJs.includes('_buildBunkerEnvMap'), 'pokerRenderer must bake warm indoor bunker IBL');
+  assert.ok(rendererJs.includes('makeBumpFromCanvas'), 'pokerRenderer must generate bumpMaps for PBR surfaces');
+  assert.ok(rendererJs.includes('const w = 1024;') && rendererJs.includes('const h = 640;'), 'pokerRenderer must use 1024x640 felt texture');
+  assert.ok(rendererJs.includes('const w = 256;') && rendererJs.includes('const h = 352;'), 'pokerRenderer must use 256x352 playing card textures');
+  assert.ok(rendererJs.includes('makeChipTextures') && rendererJs.includes('makeDealerButtonTexture'), 'pokerRenderer must texture chips and engraved brass dealer button');
+  assert.ok(rendererJs.includes('_smokeMotes') && rendererJs.includes('makeLightConeTexture'), 'pokerRenderer must include volumetric lamp cone and smoke motes');
+  assert.ok(rendererJs.includes('this._ownTex(') && rendererJs.includes('this._ownGeo(') && rendererJs.includes('this._ownMat('), 'pokerRenderer must track owned GPU resources for clean dispose');
+});

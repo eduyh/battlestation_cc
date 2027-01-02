@@ -180,6 +180,9 @@ function getPaletteMaterials(finish, team) {
         boot: makeMat(0x416837, 0.38, 0.04, true),
         gaiter: makeMat(0x517d45, 0.40, 0.04, true),
         gunWood: makeMat(0x436b38, 0.38, 0.04, true),
+        gunWoodLight: makeMat(0x4a753e, 0.38, 0.04, true),
+        bakelite: makeMat(0x3f6535, 0.36, 0.05, true),
+        brass: makeMat(0x5d8d50, 0.35, 0.08, true),
         gunMetal: makeMat(0x3a5f31, 0.34, 0.06, true),
         metalAccent: makeMat(0x5c8b4f, 0.36, 0.08, true),
         base: makeMat(0x446d3a, 0.41, 0.03, true),
@@ -197,6 +200,9 @@ function getPaletteMaterials(finish, team) {
         boot: makeMat(0x9e7f4a, 0.40, 0.04, true),
         gaiter: makeMat(0xaa8b54, 0.42, 0.04, true),
         gunWood: makeMat(0xa4854f, 0.40, 0.04, true),
+        gunWoodLight: makeMat(0xb2935a, 0.40, 0.04, true),
+        bakelite: makeMat(0x9a7b47, 0.38, 0.05, true),
+        brass: makeMat(0xc8aa70, 0.36, 0.08, true),
         gunMetal: makeMat(0x8e7242, 0.36, 0.06, true),
         metalAccent: makeMat(0xc6a76e, 0.38, 0.08, true),
         base: makeMat(0xa68750, 0.42, 0.03, true),
@@ -215,6 +221,9 @@ function getPaletteMaterials(finish, team) {
         boot: makeMat(0x416837, 0.38, 0.04, true),
         gaiter: makeMat(0x517d45, 0.40, 0.04, true),
         gunWood: makeMat(0x436b38, 0.38, 0.04, true),
+        gunWoodLight: makeMat(0x4a753e, 0.38, 0.04, true),
+        bakelite: makeMat(0x3f6535, 0.36, 0.05, true),
+        brass: makeMat(0x5d8d50, 0.35, 0.08, true),
         gunMetal: makeMat(0x3a5f31, 0.34, 0.06, true),
         metalAccent: makeMat(0x5c8b4f, 0.36, 0.08, true),
         base: makeMat(0x446d3a, 0.41, 0.03, true),
@@ -232,6 +241,9 @@ function getPaletteMaterials(finish, team) {
         boot: makeMat(0x49535b, 0.38, 0.05, true),
         gaiter: makeMat(0x525d66, 0.40, 0.05, true),
         gunWood: makeMat(0x4d565e, 0.38, 0.05, true),
+        gunWoodLight: makeMat(0x57616b, 0.38, 0.05, true),
+        bakelite: makeMat(0x454e56, 0.36, 0.06, true),
+        brass: makeMat(0x76838d, 0.35, 0.10, true),
         gunMetal: makeMat(0x3e474f, 0.34, 0.08, true),
         metalAccent: makeMat(0x75828c, 0.36, 0.10, true),
         base: makeMat(0x505a62, 0.41, 0.04, true),
@@ -252,6 +264,9 @@ function getPaletteMaterials(finish, team) {
         boot: makeMat(0x3e2d1f, 0.54, 0.08),
         gaiter: makeMat(0x9a895a, 0.60, 0.04, false, clothTex),
         gunWood: makeMat(0x6b4524, 0.48, 0.05),
+        gunWoodLight: makeMat(0x9a7548, 0.48, 0.05),
+        bakelite: makeMat(0x5a2b20, 0.38, 0.08),
+        brass: makeMat(0xc8a24a, 0.30, 0.72),
         gunMetal: makeMat(0x262b30, 0.36, 0.62),
         metalAccent: makeMat(0x8d8f86, 0.42, 0.45),
         base: makeMat(0x3f5e36, 0.46, 0.04, true),
@@ -269,6 +284,9 @@ function getPaletteMaterials(finish, team) {
         boot: makeMat(0x1f2123, 0.40, 0.16),
         gaiter: makeMat(0x25282a, 0.44, 0.14, false, clothTex),
         gunWood: makeMat(0x5a3b22, 0.48, 0.05),
+        gunWoodLight: makeMat(0x9e7a4e, 0.48, 0.05),
+        bakelite: makeMat(0x5a2b20, 0.38, 0.08),
+        brass: makeMat(0xc8a24a, 0.30, 0.72),
         gunMetal: makeMat(0x22262b, 0.36, 0.65),
         metalAccent: makeMat(0x868c8f, 0.40, 0.48),
         base: makeMat(0x444e4d, 0.46, 0.05, true),
@@ -289,6 +307,9 @@ function getPaletteMaterials(finish, team) {
         boot: makeMat(0x4a3423, 0.76, 0.08),
         gaiter: makeMat(0xa5976d, 0.88, 0.03, false, clothTex),
         gunWood: makeMat(0x664123, 0.70, 0.05),
+        gunWoodLight: makeMat(0xa37c4d, 0.68, 0.05),
+        bakelite: makeMat(0x5e2c20, 0.44, 0.08),
+        brass: makeMat(0xc9a34c, 0.32, 0.70),
         gunMetal: makeMat(0x2a2f34, 0.40, 0.70),
         metalAccent: makeMat(0x7c8077, 0.45, 0.55),
         base: makeMat(0x565445, 0.85, 0.02),
@@ -305,6 +326,9 @@ function getPaletteMaterials(finish, team) {
         boot: makeMat(0x1f2122, 0.56, 0.18),
         gaiter: makeMat(0x242628, 0.60, 0.14, false, clothTex),
         gunWood: makeMat(0x583a22, 0.70, 0.05),
+        gunWoodLight: makeMat(0xa27e50, 0.68, 0.05),
+        bakelite: makeMat(0x5e2c20, 0.44, 0.08),
+        brass: makeMat(0xc9a34c, 0.32, 0.70),
         gunMetal: makeMat(0x262a2e, 0.40, 0.72),
         metalAccent: makeMat(0x757c80, 0.44, 0.58),
         base: makeMat(0x464844, 0.85, 0.02),
@@ -332,185 +356,281 @@ function buildWeaponMesh(team, classId, mats) {
   const wp = getArmyWeaponSpec(team, classId);
   const g = new THREE.Group();
   const bLen = (wp.barrelLen || 0.88) * 0.92;
+  const woodLight = mats.gunWoodLight || mats.gunWood;
+  const bakelite = mats.bakelite || mats.gear;
+  const brass = mats.brass || mats.metalAccent;
 
-  if (classId === 'gunner' && team === 'blue') {
-    // M1918A2 BAR (heavy walnut buttstock & wide forend, 20-rd straight box mag, folded bipod legs along Z)
-    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.050, 0.094, 0.31), mats.gunWood);
+  if (wp.id === 'bar') {
+    // M1918A2 BAR: massive wide receiver, angled carry handle, wide walnut forend, gas tube, flash hider, 20-rd mag, folded bipod
+    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.096, 0.32), mats.gunWood);
     stock.position.set(0, -0.032, 0.17);
     stock.rotation.x = -0.10;
-    const rec = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.074, 0.36), mats.gunMetal);
+    const rec = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.078, 0.38), mats.gunMetal);
     rec.position.set(0, 0.016, -0.10);
-    const forend = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.056, 0.30), mats.gunWood);
-    forend.position.set(0, -0.012, -0.32);
-    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.56, 8), mats.gunMetal);
+    const chStem = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.064, 6), mats.metalAccent);
+    chStem.position.set(-0.048, 0.058, -0.22);
+    chStem.rotation.z = 0.52;
+    const chGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.084, 8), mats.gunWood);
+    chGrip.rotation.x = Math.PI / 2;
+    chGrip.position.set(-0.064, 0.082, -0.19);
+    const forend = new THREE.Mesh(new THREE.BoxGeometry(0.064, 0.058, 0.30), mats.gunWood);
+    forend.position.set(0, -0.014, -0.33);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.017, 0.56, 8), mats.gunMetal);
     barrel.rotation.x = Math.PI / 2;
     barrel.position.set(0, 0.024, -0.52);
-    const gasTube = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.012, 0.42, 6), mats.gunMetal);
+    const gasTube = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.013, 0.42, 6), mats.gunMetal);
     gasTube.rotation.x = Math.PI / 2;
-    gasTube.position.set(0, -0.004, -0.44);
-    const hider = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.014, 0.075, 8), mats.gunMetal);
+    gasTube.position.set(0, -0.004, -0.45);
+    const hider = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.014, 0.080, 8), mats.metalAccent);
     hider.rotation.x = Math.PI / 2;
     hider.position.set(0, 0.024, -0.82);
-    const mag = new THREE.Mesh(new THREE.BoxGeometry(0.030, 0.17, 0.056), mats.gunMetal);
-    mag.position.set(0, -0.096, -0.18);
-    // Folded bipod legs neatly hugging barrel along Z (zero sideways protrusion)
+    const mag = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.18, 0.060), mats.gunMetal);
+    mag.position.set(0, -0.102, -0.18);
     for (const sx of [-1, 1]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.32, 6), mats.metalAccent);
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.33, 6), mats.metalAccent);
       leg.rotation.x = Math.PI / 2;
-      leg.position.set(sx * 0.022, -0.016, -0.56);
+      leg.position.set(sx * 0.025, -0.016, -0.56);
       g.add(leg);
     }
-    const sight = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.032, 0.016), mats.gunMetal);
+    const sight = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.032, 0.016), mats.gunMetal);
     sight.position.set(0, 0.048, -0.76);
-    g.add(stock, rec, forend, barrel, gasTube, hider, mag, sight);
+    g.add(stock, rec, chStem, chGrip, forend, barrel, gasTube, hider, mag, sight);
     return g;
   }
 
-  if (classId === 'gunner' && team === 'red') {
-    // MG 34 (wooden buttstock, long perforated cooling jacket, left 50-rd Gurttrommel drum, folded bipod)
+  if (wp.id === 'mg34') {
+    // MG 34: wood buttstock, Bakelite pistol grip, ribbed cooling jacket, flared recoil booster, top feed tray, Gurttrommel drum + brass belt, AA sight
     const stock = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.088, 0.28), mats.gunWood);
     stock.position.set(0, -0.028, 0.19);
     stock.rotation.x = -0.12;
-    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.10, 0.044), mats.gear);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.10, 0.044), bakelite);
     grip.position.set(0, -0.068, 0.03);
     grip.rotation.x = 0.24;
-    const rec = new THREE.Mesh(new THREE.BoxGeometry(0.050, 0.066, 0.34), mats.gunMetal);
+    const rec = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.066, 0.34), mats.gunMetal);
     rec.position.set(0, 0.016, -0.11);
-    const shroud = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.023, 0.44, 10), mats.gunMetal);
+    const feedTray = new THREE.Mesh(new THREE.BoxGeometry(0.050, 0.014, 0.16), mats.metalAccent);
+    feedTray.position.set(0, 0.050, -0.11);
+    const shroud = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.024, 0.45, 10), mats.gunMetal);
     shroud.rotation.x = Math.PI / 2;
     shroud.position.set(0, 0.018, -0.49);
-    const barrelTip = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.14, 8), mats.gunMetal);
+    for (const rz of [-0.34, -0.49, -0.64]) {
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.027, 0.018, 10), mats.metalAccent);
+      band.rotation.x = Math.PI / 2;
+      band.position.set(0, 0.018, rz);
+      g.add(band);
+    }
+    const barrelTip = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.13, 8), mats.gunMetal);
     barrelTip.rotation.x = Math.PI / 2;
     barrelTip.position.set(0, 0.018, -0.76);
-    const booster = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.014, 0.068, 8), mats.metalAccent);
+    const booster = new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.015, 0.076, 10), mats.metalAccent);
     booster.rotation.x = Math.PI / 2;
     booster.position.set(0, 0.018, -0.84);
-    // Left-mounted 50-round Gurttrommel saddle drum
-    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.044, 0.042, 12), mats.gunMetal);
+    const drum = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.044, 12), mats.gunMetal);
     drum.rotation.x = Math.PI / 2;
-    drum.position.set(-0.045, 0.010, -0.12);
+    drum.position.set(-0.050, 0.012, -0.12);
+    const belt = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.012, 0.052), brass);
+    belt.position.set(-0.032, 0.036, -0.12);
+    const aaRing = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0028, 6, 12), mats.gunMetal);
+    aaRing.position.set(0, 0.054, -0.60);
     for (const sx of [-1, 1]) {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.34, 6), mats.metalAccent);
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.35, 6), mats.metalAccent);
       leg.rotation.x = Math.PI / 2;
-      leg.position.set(sx * 0.022, -0.018, -0.52);
+      leg.position.set(sx * 0.024, -0.018, -0.52);
       g.add(leg);
     }
-    const sight = new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.032, 0.014), mats.gunMetal);
-    sight.position.set(0, 0.048, -0.68);
-    g.add(stock, grip, rec, shroud, barrelTip, booster, drum, sight);
+    g.add(stock, grip, rec, feedTray, shroud, barrelTip, booster, drum, belt, aaRing);
     return g;
   }
 
-  if (classId === 'officer' && team === 'red') {
-    // MP 40 (German stamped-steel SMG with vertical stick mag & Bakelite lower)
-    const receiver = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.34, 8), mats.gunMetal);
+  if (wp.id === 'mp40') {
+    // MP 40: tubular stamped-steel receiver, left cocking knob, Bakelite lower & grip, resting bar, hooded front sight, 32-rd stick mag, underfolding struts
+    const receiver = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.023, 0.34, 10), mats.gunMetal);
     receiver.rotation.x = Math.PI / 2;
-    receiver.position.set(0, 0.015, -0.14);
-    const lower = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.048, 0.24), mats.gear);
+    receiver.position.set(0, 0.015, -0.13);
+    const cockKnob = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.026, 6), mats.metalAccent);
+    cockKnob.rotation.z = Math.PI / 2;
+    cockKnob.position.set(-0.030, 0.018, -0.06);
+    const lower = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.042, 0.25), bakelite);
     lower.position.set(0, -0.018, -0.06);
-    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.10, 0.042), mats.gear);
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.10, 0.042), bakelite);
     grip.position.set(0, -0.068, 0.02);
     grip.rotation.x = 0.24;
     const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.013, bLen * 0.58, 8), mats.gunMetal);
     barrel.rotation.x = Math.PI / 2;
     barrel.position.set(0, 0.018, -0.38);
-    const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.035, 8), mats.gunMetal);
+    const restBar = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.018, 0.18), bakelite);
+    restBar.position.set(0, 0.000, -0.38);
+    const muzzle = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.028, 8), mats.metalAccent);
     muzzle.rotation.x = Math.PI / 2;
     muzzle.position.set(0, 0.018, -0.38 - bLen * 0.29);
+    const fHood = new THREE.Mesh(new THREE.TorusGeometry(0.015, 0.0028, 6, 12), mats.gunMetal);
+    fHood.position.set(0, 0.042, -0.36 - bLen * 0.27);
     const mag = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.24, 0.036), mats.gunMetal);
-    mag.position.set(0, -0.115, -0.25);
-    const magWell = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.055, 0.048), mats.gunMetal);
-    magWell.position.set(0, -0.018, -0.25);
-    const foldStock = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.018, 0.24), mats.gunMetal);
-    foldStock.position.set(0, -0.045, 0.11);
-    const buttPlate = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.095, 0.018), mats.gunMetal);
-    buttPlate.position.set(0, -0.02, 0.23);
-    g.add(receiver, lower, grip, barrel, muzzle, mag, magWell, foldStock, buttPlate);
+    mag.position.set(0, -0.12, -0.25);
+    mag.rotation.x = 0.06;
+    const magWell = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.058, 0.050), mats.gunMetal);
+    magWell.position.set(0, -0.018, -0.245);
+    for (const sx of [-1, 1]) {
+      const strut = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.010, 0.24), mats.metalAccent);
+      strut.position.set(sx * 0.016, -0.042, 0.10);
+      g.add(strut);
+    }
+    const buttPlate = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.092, 0.016), mats.metalAccent);
+    buttPlate.position.set(0, -0.02, 0.22);
+    g.add(receiver, cockKnob, lower, grip, barrel, restBar, muzzle, fHood, mag, magWell, buttPlate);
     return g;
   }
 
-  if (classId === 'officer' && team === 'blue') {
-    // M1A1 Thompson (heavy wood stock, chunky receiver, horizontal forend, stick mag)
-    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.088, 0.28), mats.gunWood);
-    stock.position.set(0, -0.038, 0.17);
-    stock.rotation.x = -0.14;
-    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.095, 0.046), mats.gunWood);
-    grip.position.set(0, -0.072, 0.03);
-    grip.rotation.x = 0.25;
-    const rec = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.072, 0.30), mats.gunMetal);
+  if (wp.id === 'thompson') {
+    // M1A1 Thompson: chunky squared receiver, finned barrel + Cutts compensator, horizontal walnut forend, stepped buttstock, Lyman sight, 30-rd vertical mag
+    const stock = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.084, 0.27), mats.gunWood);
+    stock.position.set(0, -0.046, 0.17);
+    stock.rotation.x = -0.20;
+    const grip = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.095, 0.044), mats.gunWood);
+    grip.position.set(0, -0.076, 0.03);
+    grip.rotation.x = 0.26;
+    const rec = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.072, 0.29), mats.gunMetal);
     rec.position.set(0, 0.012, -0.07);
-    const forend = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.052, 0.20), mats.gunWood);
-    forend.position.set(0, -0.025, -0.28);
+    const lyman = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.022, 0.028), mats.gunMetal);
+    lyman.position.set(0, 0.048, 0.02);
+    const forend = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.044, 0.20), mats.gunWood);
+    forend.position.set(0, -0.026, -0.29);
     const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.016, 0.28, 8), mats.gunMetal);
     barrel.rotation.x = Math.PI / 2;
-    barrel.position.set(0, 0.016, -0.35);
-    const mag = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.20, 0.038), mats.gunMetal);
-    mag.position.set(0, -0.11, -0.19);
-    const frontSight = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.028, 0.016), mats.gunMetal);
-    frontSight.position.set(0, 0.038, -0.47);
-    g.add(stock, grip, rec, forend, barrel, mag, frontSight);
+    barrel.position.set(0, 0.018, -0.35);
+    for (let i = 0; i < 3; i++) {
+      const fin = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.010, 8), mats.metalAccent);
+      fin.rotation.x = Math.PI / 2;
+      fin.position.set(0, 0.018, -0.25 - i * 0.032);
+      g.add(fin);
+    }
+    const comp = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.017, 0.058, 8), mats.gunMetal);
+    comp.rotation.x = Math.PI / 2;
+    comp.position.set(0, 0.018, -0.49);
+    const mag = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.21, 0.042), mats.gunMetal);
+    mag.position.set(0, -0.115, -0.19);
+    const frontSight = new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.028, 0.014), mats.gunMetal);
+    frontSight.position.set(0, 0.040, -0.49);
+    g.add(stock, grip, rec, lyman, forend, barrel, comp, mag, frontSight);
     return g;
   }
 
-  // Rifleman (M1 Garand / G43) & Scout (M1903A4 / Kar98k ZF39)
-  const stockRear = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.088, 0.30), mats.gunWood);
-  stockRear.position.set(0, -0.034, 0.16);
-  stockRear.rotation.x = -0.12;
-
-  const stockMid = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.058, 0.44), mats.gunWood);
-  stockMid.position.set(0, -0.008, -0.16);
-
-  const foreWood = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.044, bLen * 0.42), mats.gunWood);
-  foreWood.position.set(0, 0.0, -0.44);
-
-  const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.048, 0.22), mats.gunMetal);
-  receiver.position.set(0, 0.024, -0.06);
-
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.014, bLen * 0.85, 8), mats.gunMetal);
-  barrel.rotation.x = Math.PI / 2;
-  barrel.position.set(0, 0.026, -0.34 - bLen * 0.20);
-
-  const bandFront = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.056, 0.028), mats.gunMetal);
-  bandFront.position.set(0, 0.008, -0.52);
-  const sight = new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.030, 0.014), mats.gunMetal);
-  sight.position.set(0, 0.046, -0.34 - bLen * 0.57);
-
-  g.add(stockRear, stockMid, foreWood, receiver, barrel, bandFront, sight);
-
-  if (team === 'blue' && classId === 'rifleman') {
-    // M1 Garand lower gas cylinder tube
-    const gasTube = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.010, 0.28, 6), mats.gunMetal);
+  if (wp.id === 'm1_garand') {
+    // M1 Garand: full walnut stock, upper handguard, open-top receiver w/ brass clip, right op-rod handle, under-barrel gas cylinder
+    const stockRear = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.086, 0.31), mats.gunWood);
+    stockRear.position.set(0, -0.036, 0.16);
+    stockRear.rotation.x = -0.14;
+    const stockMid = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.052, 0.44), mats.gunWood);
+    stockMid.position.set(0, -0.012, -0.18);
+    const upperWood = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.024, 0.33, 8), mats.gunWood);
+    upperWood.rotation.x = Math.PI / 2;
+    upperWood.position.set(0, 0.016, -0.31);
+    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.042, 0.22), mats.gunMetal);
+    receiver.position.set(0, 0.018, -0.06);
+    const clipBrass = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.012, 0.064), brass);
+    clipBrass.position.set(0, 0.040, -0.08);
+    const opRod = new THREE.Mesh(new THREE.BoxGeometry(0.020, 0.014, 0.018), mats.metalAccent);
+    opRod.position.set(0.032, 0.018, -0.10);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.014, bLen * 0.80, 8), mats.gunMetal);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.024, -0.46);
+    const gasTube = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.011, 0.28, 6), mats.gunMetal);
     gasTube.rotation.x = Math.PI / 2;
-    gasTube.position.set(0, 0.004, -0.56);
-    g.add(gasTube);
+    gasTube.position.set(0, 0.002, -0.58);
+    const bandFront = new THREE.Mesh(new THREE.BoxGeometry(0.050, 0.054, 0.024), mats.metalAccent);
+    bandFront.position.set(0, 0.006, -0.48);
+    const sight = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.028, 0.016), mats.gunMetal);
+    sight.position.set(0, 0.044, -0.71);
+    g.add(stockRear, stockMid, upperWood, receiver, clipBrass, opRod, barrel, gasTube, bandFront, sight);
+    return g;
   }
-  if (team === 'red' && classId === 'rifleman') {
-    // Gewehr 43 detachable box magazine
-    const g43Mag = new THREE.Mesh(new THREE.BoxGeometry(0.030, 0.095, 0.068), mats.gunMetal);
-    g43Mag.position.set(0, -0.058, -0.10);
-    g.add(g43Mag);
+
+  if (wp.id === 'g43') {
+    // Gewehr 43: lighter laminated beech stock, stamped receiver cover, left charging handle, stepped tangent sight, 10-rd mag, hooded front sight
+    const stockRear = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.086, 0.31), woodLight);
+    stockRear.position.set(0, -0.036, 0.16);
+    stockRear.rotation.x = -0.14;
+    const stockMid = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.050, 0.40), woodLight);
+    stockMid.position.set(0, -0.012, -0.18);
+    const upperWood = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.022, 0.24, 8), woodLight);
+    upperWood.rotation.x = Math.PI / 2;
+    upperWood.position.set(0, 0.016, -0.26);
+    const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.050, 0.24), mats.gunMetal);
+    receiver.position.set(0, 0.018, -0.06);
+    const chargeHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.032, 6), mats.metalAccent);
+    chargeHandle.rotation.z = Math.PI / 2;
+    chargeHandle.position.set(-0.034, 0.022, -0.10);
+    const tangent = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.018, 0.072), mats.gunMetal);
+    tangent.position.set(0, 0.040, -0.21);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.014, bLen * 0.80, 8), mats.gunMetal);
+    barrel.rotation.x = Math.PI / 2;
+    barrel.position.set(0, 0.024, -0.46);
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.050, 0.052, 0.024), mats.gunMetal);
+    band.position.set(0, 0.004, -0.40);
+    const g43Mag = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.098, 0.070), mats.gunMetal);
+    g43Mag.position.set(0, -0.060, -0.10);
+    const fHood = new THREE.Mesh(new THREE.TorusGeometry(0.015, 0.0028, 6, 12), mats.gunMetal);
+    fHood.position.set(0, 0.042, -0.71);
+    g.add(stockRear, stockMid, upperWood, receiver, chargeHandle, tangent, barrel, band, g43Mag, fHood);
+    return g;
   }
-  if (wp.scope) {
-    // Optical sniper scope (M84/M73B1 or ZF39)
-    const scopeTube = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.018, 0.30, 10), mats.gunMetal);
+
+  // Sniper rifles: M1903A4 (walnut + long thin low Weaver scope) vs Kar98k ZF39 (laminated beech + cleaning rod + higher chunky ZF39 + hooded sight)
+  const isKar = wp.id === 'kar98k';
+  const sniperWood = isKar ? woodLight : mats.gunWood;
+  const stockRear = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.084, 0.32), sniperWood);
+  stockRear.position.set(0, -0.036, 0.16);
+  stockRear.rotation.x = -0.14;
+  const foreWood = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.044, 0.42), sniperWood);
+  foreWood.position.set(0, -0.010, -0.22);
+  const upperGuard = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.020, 0.32, 8), sniperWood);
+  upperGuard.rotation.x = Math.PI / 2;
+  upperGuard.position.set(0, 0.016, -0.28);
+  const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.046, 0.22), mats.gunMetal);
+  receiver.position.set(0, 0.022, -0.06);
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.014, bLen * 0.88, 8), mats.gunMetal);
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(0, 0.024, -0.48);
+  const band = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.050, 0.024), mats.metalAccent);
+  band.position.set(0, 0.006, -0.45);
+  const boltHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.054, 6), mats.metalAccent);
+  boltHandle.rotation.z = Math.PI / 2.6;
+  boltHandle.position.set(0.034, 0.016, 0.02);
+  const boltKnob = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), mats.metalAccent);
+  boltKnob.position.set(0.056, -0.002, 0.02);
+  g.add(stockRear, foreWood, upperGuard, receiver, barrel, band, boltHandle, boltKnob);
+
+  if (isKar) {
+    const cleanRod = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.28, 6), mats.metalAccent);
+    cleanRod.rotation.x = Math.PI / 2;
+    cleanRod.position.set(0, -0.006, -0.58);
+    const fHood = new THREE.Mesh(new THREE.TorusGeometry(0.015, 0.0028, 6, 12), mats.gunMetal);
+    fHood.position.set(0, 0.042, -0.78);
+    const scopeTube = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.27, 10), mats.gunMetal);
     scopeTube.rotation.x = Math.PI / 2;
-    scopeTube.position.set(0, 0.072, -0.10);
-    const scopeBell = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.020, 0.06, 10), mats.gunMetal);
+    scopeTube.position.set(0, 0.078, -0.10);
+    const scopeBell = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.019, 0.062, 10), mats.gunMetal);
     scopeBell.rotation.x = Math.PI / 2;
-    scopeBell.position.set(0, 0.072, -0.25);
-    const mountF = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.038, 0.022), mats.gunMetal);
-    mountF.position.set(0, 0.048, -0.16);
-    const mountR = mountF.clone();
-    mountR.position.z = -0.03;
-    g.add(scopeTube, scopeBell, mountF, mountR);
-  }
-  if (wp.boltAction) {
-    const boltHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.055, 6), mats.metalAccent);
-    boltHandle.rotation.z = Math.PI / 2.6;
-    boltHandle.position.set(0.036, 0.018, 0.02);
-    const boltKnob = new THREE.Mesh(new THREE.SphereGeometry(0.013, 8, 6), mats.metalAccent);
-    boltKnob.position.set(0.060, 0.004, 0.02);
-    g.add(boltHandle, boltKnob);
+    scopeBell.position.set(0, 0.078, -0.245);
+    for (const rz of [-0.02, -0.16]) {
+      const mount = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.044, 0.020), mats.metalAccent);
+      mount.position.set(0, 0.050, rz);
+      g.add(mount);
+    }
+    g.add(cleanRod, fHood, scopeTube, scopeBell);
+  } else {
+    const scopeTube = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.34, 10), mats.gunMetal);
+    scopeTube.rotation.x = Math.PI / 2;
+    scopeTube.position.set(0, 0.062, -0.12);
+    const objRing = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.014, 0.040, 10), mats.gunMetal);
+    objRing.rotation.x = Math.PI / 2;
+    objRing.position.set(0, 0.062, -0.295);
+    for (const rz of [-0.02, -0.20]) {
+      const mount = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.030, 0.016), mats.metalAccent);
+      mount.position.set(0, 0.044, rz);
+      g.add(mount);
+    }
+    g.add(scopeTube, objRing);
   }
 
   return g;

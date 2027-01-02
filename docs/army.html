@@ -121,6 +121,10 @@
                   <span>爆発物のフレンドリーファイア（OFFで無ダメ）</span>
                 </label>
                 <label class="config-field config-field-check" style="padding-top:2px;">
+                  <input type="checkbox" id="q-army-airsoft">
+                  <span>サバゲモード（BB弾・1HIT退場・ガジェットOFF）</span>
+                </label>
+                <label class="config-field config-field-check" style="padding-top:2px;">
                   <input type="checkbox" id="q-army-debug">
                   <span>デバッグバー表示</span>
                 </label>
@@ -404,6 +408,10 @@
               <input id="cfg-explosive-ff" type="checkbox">
               <span>爆発物のフレンドリーファイア（OFFで無ダメ）</span>
             </label>
+            <label class="config-field config-field-check" style="padding-top:4px;">
+              <input id="cfg-airsoft-mode" type="checkbox">
+              <span>サバゲモード（BB弾・1HIT退場・ガジェットOFF）</span>
+            </label>
           </div>
         </div>
 
@@ -550,6 +558,7 @@
     const qMarkers = document.getElementById('q-army-markers');
     const qAllowTps = document.getElementById('q-army-allow-tps');
     const qExplosiveFf = document.getElementById('q-army-explosive-ff');
+    const qAirsoft = document.getElementById('q-army-airsoft');
     const qDebug = document.getElementById('q-army-debug');
     const qPresetBtns = {
       mobile: document.getElementById('q-preset-mobile'),
@@ -597,6 +606,7 @@
       sp.set('markers', qMarkers?.checked === false ? '0' : '1');
       sp.set('tps', qAllowTps?.checked === false ? '0' : '1');
       sp.set('eff', qExplosiveFf?.checked ? '1' : '0');
+      if (qAirsoft?.checked) sp.set('airsoft', '1');
       sp.set('debug', qDebug?.checked ? '1' : '0');
       if (opts.touch) sp.set('touch', '1');
       if (opts.spectate) sp.set('spectate', '1');
@@ -644,6 +654,7 @@
     const cfgShowMarkers = document.getElementById('cfg-show-markers');
     const cfgAllowTps = document.getElementById('cfg-allow-tps');
     const cfgExplosiveFf = document.getElementById('cfg-explosive-ff');
+    const cfgAirsoft = document.getElementById('cfg-airsoft-mode');
     const cfgSpecMode = document.getElementById('cfg-spectator-mode');
     const configSaveStatus = document.getElementById('config-save-status');
     const serverSlotCount = document.getElementById('server-slot-count');
@@ -778,6 +789,7 @@
       add(rules.showMarkers !== false ? '敵マーカー: ON' : '敵マーカー: OFF');
       add(rules.allowTps !== false ? 'TPS: 許可' : 'FPSのみ');
       add(rules.explosiveFriendlyFire ? '爆発物FF: ON' : '爆発物FF: OFF');
+      if (rules.airsoftMode) add('サバゲ: BB弾1HIT', 'online');
       const pt = rules.perTeam || 12;
       const cap = pt >= 16 ? 3 : (pt >= 8 ? 2 : 1);
       add(`特別兵科上限: 各${cap}`);
@@ -820,6 +832,7 @@
         if (cfgShowMarkers) cfgShowMarkers.checked = cfg.armyShowMarkers !== false;
         cfgAllowTps.checked = cfg.armyAllowTps !== false;
         if (cfgExplosiveFf) cfgExplosiveFf.checked = Boolean(cfg.armyExplosiveFriendlyFire);
+        if (cfgAirsoft) cfgAirsoft.checked = Boolean(cfg.armyAirsoftMode);
         cfgSpecMode.value = ['overview', 'tps', 'fps', 'none'].includes(cfg.armySpectatorMode) ? cfg.armySpectatorMode : 'overview';
         syncServerPresetHighlight();
       }
@@ -839,6 +852,7 @@
         armyShowMarkers: cfgShowMarkers ? cfgShowMarkers.checked : true,
         armyAllowTps: cfgAllowTps.checked,
         armyExplosiveFriendlyFire: cfgExplosiveFf ? cfgExplosiveFf.checked : false,
+        armyAirsoftMode: Boolean(cfgAirsoft?.checked),
         armySpectatorMode: cfgSpecMode.value,
       };
       send({ type: 'updateConfig', config: payload });

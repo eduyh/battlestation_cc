@@ -3383,3 +3383,33 @@ test('Ace AI resolves pure turn-fight with accurate ballistic lead and High Yo-Y
   assert.ok(a.shotsHit + b.shotsHit >= 4, `expected meaningful hits in turn-fight, got ${a.shotsHit + b.shotsHit}`);
   assert.ok(a.kills + b.kills >= 1, `expected at least 1 kill in 60s pure turn-fight, got ${a.kills + b.kills}`);
 });
+
+test('WING visual detail-up configures 512px textures, cirrus sky, shadows, panel bumpMap, sun glint PMREM, ocean drift, gun light, and wingtip vapor', () => {
+  const texSrc = fs.readFileSync(new URL('../public/js/wingTextures.js', import.meta.url), 'utf8');
+  const terrainSrc = fs.readFileSync(new URL('../public/js/terrain.js', import.meta.url), 'utf8');
+  const meshSrc = fs.readFileSync(new URL('../public/js/aircraftMesh.js', import.meta.url), 'utf8');
+  const rendererSrc = fs.readFileSync(new URL('../public/js/renderer.js', import.meta.url), 'utf8');
+
+  assert.match(texSrc, /function buildIslandDetailPair\(\)[\s\S]*const size = 512;/);
+  assert.match(texSrc, /anisotropy = 8/);
+
+  assert.match(terrainSrc, /const SUN_DIR =/);
+  assert.match(terrainSrc, /cirrusFbm/);
+  assert.match(terrainSrc, /inst\.setColorAt\(i, puffColors\[i\]\)/);
+  assert.match(terrainSrc, /sun\.shadow\.mapSize\.set\(2048, 2048\)/);
+  assert.match(terrainSrc, /mesh\.receiveShadow = true/);
+  assert.match(terrainSrc, /strip\.receiveShadow = true/);
+  assert.match(terrainSrc, /sea\.receiveShadow = true/);
+  assert.match(terrainSrc, /return \{ sky, sea, clouds, sun, sunTarget, sunDir:/);
+
+  assert.match(meshSrc, /function getSkinBumpTexture\(\)/);
+  assert.match(meshSrc, /bumpMap:\s*skinBumpTex/);
+  assert.match(meshSrc, /obj\.castShadow = true/);
+  assert.match(meshSrc, /wingTips,/);
+
+  assert.match(rendererSrc, /THREE\.PCFSoftShadowMap/);
+  assert.match(rendererSrc, /pow\(sunDot, 96\.0\)/);
+  assert.match(rendererSrc, /this\._oceanTime \+= dt/);
+  assert.match(rendererSrc, /this\.gunLight = new THREE\.PointLight/);
+  assert.match(rendererSrc, /_spawnWingtipVapor\(/);
+});

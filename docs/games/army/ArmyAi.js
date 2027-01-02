@@ -23,7 +23,7 @@ import {
   validateArmySandbagSite,
   validateArmyTrenchSite,
 } from './armyTerrain.js';
-import { getEyeHeight, getSoldierAdsOrigin, wrapAngle } from './ArmyWorld.js';
+import { getArmyBbSpec, getEyeHeight, getSoldierAdsOrigin, wrapAngle } from './ArmyWorld.js';
 
 export const OFFICER_CROWD_RADIUS = 18;
 export const OFFICER_CROWD_LIMIT = 4;
@@ -537,7 +537,10 @@ export function computeArmyAiInput(soldier, world, dt = 1 / 60) {
   const jitterScale = skill === 'veteran' ? 0.65 : (skill === 'rookie' ? 1.65 : 1.0);
   const fireAngleTol = skill === 'veteran' ? 0.045 : (skill === 'rookie' ? 0.095 : 0.055);
   const burstPauseMult = skill === 'veteran' ? 0.12 : (skill === 'rookie' ? 0.28 : 0.15);
-  const fireRange = soldier.classId === 'sniper' ? 128 : (soldier.classId === 'gunner' ? 96 : (soldier.classId === 'officer' ? 56 : 86));
+  const isAirsoft = Boolean(world.rules?.airsoftMode);
+  const bbSpec = isAirsoft ? getArmyBbSpec(soldier.classId) : null;
+  const baseFireRange = soldier.classId === 'sniper' ? 128 : (soldier.classId === 'gunner' ? 96 : (soldier.classId === 'officer' ? 56 : 86));
+  const fireRange = isAirsoft ? Math.min(baseFireRange, bbSpec.maxRange * 0.94) : baseFireRange;
 
   // 1. Staggered 10Hz LOS scan using standing ADS eye (so AI behind 1.12m cover can spot threats and decide stance)
   const standEye = { x: soldier.pos.x, y: soldier.pos.y + getEyeHeight(false), z: soldier.pos.z };
@@ -545,7 +548,8 @@ export function computeArmyAiInput(soldier, world, dt = 1 / 60) {
 
   // 0. AI Officer tactical mortar call when >= 2 enemies cluster cleanly away from teammates
   if (
-    soldier.classId === 'officer'
+    !isAirsoft
+    && soldier.classId === 'officer'
     && (soldier.mortarCooldown || 0) <= 0
     && ((world.tick + soldier.id) % 30 === 0)
     && Array.isArray(world.mortarShells)
@@ -678,7 +682,8 @@ export function computeArmyAiInput(soldier, world, dt = 1 / 60) {
     };
   }
   if (
-    soldier.classId === 'rifleman'
+    !isAirsoft
+    && soldier.classId === 'rifleman'
     && soldier.controller === 'ai'
     && (soldier.sandbagCooldown || 0) <= 0
     && (soldier.buildTimer || 0) <= 0
@@ -734,7 +739,8 @@ export function computeArmyAiInput(soldier, world, dt = 1 / 60) {
 
   // 1c. AI Sniper foxhole / field trench digging on grass flanks
   if (
-    soldier.classId === 'sniper'
+    !isAirsoft
+    && soldier.classId === 'sniper'
     && soldier.controller === 'ai'
     && (soldier.trenchCooldown || 0) <= 0
     && (soldier.digTimer || 0) <= 0
@@ -773,7 +779,8 @@ export function computeArmyAiInput(soldier, world, dt = 1 / 60) {
 
   // 1d. AI Gunner tactical smoke screen throw to cover bridge crossings & retreats
   if (
-    soldier.classId === 'gunner'
+    !isAirsoft
+    && soldier.classId === 'gunner'
     && soldier.controller === 'ai'
     && (soldier.smokeCooldown || 0) <= 0
     && soldier.reloadTimer <= 0
@@ -916,8 +923,9 @@ export function computeArmyAiInput(soldier, world, dt = 1 / 60) {
       st.acquireTimer = Math.max(0, st.acquireTimer - dt);
     }
 
-    const ex = enemy.pos.x - soldier.pos.x;
-    const ez = enemy.pos.z - soldier.pos.z;
+    const tLead = isAirsoft && bbSpec ? Math.min(0.6, bestDist / bbSpec.speed) : 0;
+    const ex = (enemy.pos.x + (enemy.vel?.x || 0) * tLead) - soldier.pos.x;
+    const ez = (enemy.pos.z + (enemy.vel?.z || 0) * tLead) - soldier.pos.z;
     // Aim squarely at center-of-mass chest (1.12m standing / 0.72m crouching) so headshots stay rare
     const targetY = enemy.pos.y + (enemy.crouching ? 0.72 : 1.12);
     const aimTargetPos = { x: enemy.pos.x, y: targetY, z: enemy.pos.z };
@@ -972,7 +980,10 @@ export function computeArmyAiInput(soldier, world, dt = 1 / 60) {
       && soldier.hp >= 35
       && !(soldier.classId === 'sniper' && bestDist > 35),
     );
-    if (pushingNearbyFlag && !crouch) {
+    if (isAirsoft && bestDist > fireRange * 0.85) {
+      moveFwd = 0.85;
+      moveRight = st.strafeDir * 0.35;
+    } else if (pushingNearbyFlag && !crouch) {
       const rel = wrapAngle(moveYaw - aimYaw);
       moveFwd = Math.cos(rel) * 0.65;
       moveRight = -Math.sin(rel) * 0.65 + st.strafeDir * 0.25;
@@ -1004,7 +1015,8 @@ export function computeArmyAiInput(soldier, world, dt = 1 / 60) {
     } else if (st.burstPause > 0) {
       st.burstPause = Math.max(0, st.burstPause - dt);
     } else if (Math.abs(turnDiff) < fireAngleTol && soldier.reloadTimer <= 0 && bestDist <= fireRange) {
-      if (wp.semiAuto) {
+      const isSemiAuto = isAirsoft && bbSpec && typeof bbSpec.semiAuto === 'boolean' ? bbSpec.semiAuto : Boolean(wp.semiAuto);
+      if (isSemiAuto) {
         // Alternate trigger edges for semi-auto rifles & bolt actions
         fire = !soldier.prevFireHeld && soldier.fireCooldown <= 0;
         if (fire && wp.boltAction) st.burstPause = 0.25 * jitterScale;

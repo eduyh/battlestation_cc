@@ -76,6 +76,7 @@ export class ArmyHud {
     sunGlare = null,
     atmoQuality = 'high',
     inSmokeDensity = 0,
+    scopeKickY = 0,
   }) {
     const ctx = this.ctx;
     const w = this.width;
@@ -126,7 +127,7 @@ export class ArmyHud {
     if (!isOverview && self.alive && binocularsActive) {
       this._drawBinoculars(ctx, w, h, binoTarget, self.mortarCooldown || 0);
     } else if (!isOverview && useScope && self.alive) {
-      this._drawSniperScope(ctx, w, h);
+      this._drawSniperScope(ctx, w, h, scopeKickY);
     }
 
     // 2. Low-HP vignette (player only)
@@ -237,11 +238,12 @@ export class ArmyHud {
     this._drawKillFeed(ctx, w, killFeed, compact, isTouch);
 
     // 8. Bottom combat HUD (hidden in tactical overview so spectator bar sits cleanly)
+    const isAirsoft = Boolean(snapshot.rules?.airsoftMode);
     if (!isOverview && self.alive) {
       if (isTouch && !spectateMode) {
-        this._drawMobileStatus(ctx, w, h, self, wp, autoAimOn);
+        this._drawMobileStatus(ctx, w, h, self, wp, autoAimOn, isAirsoft);
       } else {
-        this._drawDesktopStatus(ctx, w, h, self, wp, compact);
+        this._drawDesktopStatus(ctx, w, h, self, wp, compact, isAirsoft);
       }
     }
   }
@@ -279,9 +281,9 @@ export class ArmyHud {
     ctx.restore();
   }
 
-  _drawSniperScope(ctx, w, h) {
+  _drawSniperScope(ctx, w, h, scopeKickY = 0) {
     const cx = w * 0.5;
-    const cy = h * 0.5;
+    const cy = h * 0.5 - scopeKickY;
     const r = Math.min(w, h) * 0.45;
     ctx.save();
 
@@ -459,7 +461,9 @@ export class ArmyHud {
   _drawCrosshair(ctx, cx, cy, self, wp) {
     if (self.sprinting) return;
     const spd = Math.hypot(self.vel[0], self.vel[2]);
-    const gap = (self.ads ? 3 : 8) + spd * (self.ads ? 0.4 : 1.5) + (self.crouching ? -1.5 : 0);
+    const stanceMult = self.crouching ? (wp.bipodCrouchMult ?? 0.72) : 1.0;
+    const bloomPx = Math.min(34, (self.bloom || 0) * stanceMult * (self.ads ? 310 : 420));
+    const gap = Math.max(2, (self.ads ? 3 : 8) + spd * (self.ads ? 0.4 : 1.5) + (self.crouching ? -1.5 : 0) + bloomPx);
     const len = self.ads ? 5 : 9;
     ctx.save();
     ctx.strokeStyle = self.ads ? 'rgba(255, 244, 210, 0.85)' : 'rgba(240, 248, 255, 0.88)';
@@ -491,7 +495,7 @@ export class ArmyHud {
   }
 
   _drawHitMarker(ctx, cx, cy, hm) {
-    const alpha = Math.max(0, Math.min(1, hm.timer / 0.22));
+    const alpha = Math.max(0, Math.min(1, hm.timer / (hm.airsoft ? 0.35 : 0.22)));
     const col = hm.killed ? `rgba(255, 86, 68, ${alpha})` : hm.headshot ? `rgba(255, 214, 82, ${alpha})` : `rgba(255, 255, 255, ${alpha})`;
     ctx.save();
     ctx.strokeStyle = col;
@@ -504,6 +508,13 @@ export class ArmyHud {
     ctx.moveTo(cx - g - l, cy + g + l); ctx.lineTo(cx - g, cy + g);
     ctx.moveTo(cx + g, cy + g); ctx.lineTo(cx + g + l, cy + g + l);
     ctx.stroke();
+    if (hm.airsoft) {
+      ctx.font = '900 13px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillStyle = `rgba(255, 232, 92, ${alpha})`;
+      ctx.fillText('HIT!', cx, cy - g - l - 8);
+    }
     ctx.restore();
   }
 
@@ -606,6 +617,23 @@ export class ArmyHud {
       ctx.textAlign = 'center';
       ctx.fillText(f.id, fx, fy + 0.5);
     });
+
+    if (snapshot.rules?.airsoftMode) {
+      const pillW = compact ? 118 : 136;
+      const pillH = compact ? 16 : 18;
+      const px = Math.floor((w - pillW) * 0.5);
+      const py = y + bh + 4;
+      ctx.fillStyle = 'rgba(22, 32, 16, 0.84)';
+      ctx.fillRect(px, py, pillW, pillH);
+      ctx.strokeStyle = 'rgba(248, 224, 112, 0.65)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(px, py, pillW, pillH);
+      ctx.fillStyle = '#ffe97a';
+      ctx.font = `900 ${compact ? 9.5 : 10.5}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('サバゲ: BB弾 1HIT', w * 0.5, py + pillH * 0.5 + 0.5);
+    }
     ctx.restore();
   }
 
@@ -855,7 +883,7 @@ export class ArmyHud {
     ctx.restore();
   }
 
-  _drawDesktopStatus(ctx, w, h, self, wp, compact) {
+  _drawDesktopStatus(ctx, w, h, self, wp, compact, isAirsoft = false) {
     const cls = getArmyClassSpec(self.classId);
     const pw = compact ? 210 : 250;
     const ph = compact ? 64 : 74;
@@ -888,7 +916,12 @@ export class ArmyHud {
     ctx.fillStyle = '#9cc0df';
     const nextNote = self.nextClassId !== self.classId ? ` → 次:${ARMY_CLASSES[self.nextClassId].name}` : '';
     ctx.fillText(`${cls.name}（1〜4で切替）${nextNote}`, 24, y + ph - 12);
-    if (self.classId === 'officer') {
+    if (isAirsoft) {
+      ctx.textAlign = 'right';
+      ctx.font = '800 10px sans-serif';
+      ctx.fillStyle = '#ffe97a';
+      ctx.fillText('ガジェットOFF・BB 1HIT', 14 + pw - 10, y + ph - 12);
+    } else if (self.classId === 'officer') {
       const cd = Math.ceil(self.mortarCooldown || 0);
       ctx.textAlign = 'right';
       ctx.font = '800 10.5px monospace';
@@ -951,7 +984,7 @@ export class ArmyHud {
     ctx.restore();
   }
 
-  _drawMobileStatus(ctx, w, h, self, wp, autoAimOn = false) {
+  _drawMobileStatus(ctx, w, h, self, wp, autoAimOn = false, isAirsoft = false) {
     const bw = Math.min(244, Math.max(176, w - 344));
     const bh = 40;
     const x = Math.floor((w - bw) * 0.5);
@@ -984,7 +1017,11 @@ export class ArmyHud {
     ctx.fillText(`HP ${self.hp}`, x + 9, y + (bh - 5) * 0.5);
 
     ctx.textAlign = 'center';
-    if (self.classId === 'officer') {
+    if (isAirsoft) {
+      ctx.fillStyle = '#ffe97a';
+      ctx.font = '800 10px monospace';
+      ctx.fillText('BB 1HIT', x + bw * 0.5, y + (bh - 5) * 0.5);
+    } else if (self.classId === 'officer') {
       const cd = Math.ceil(self.mortarCooldown || 0);
       ctx.fillStyle = cd <= 0 ? '#7dffaa' : '#ffd27a';
       ctx.font = '800 10px monospace';

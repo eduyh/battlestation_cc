@@ -227,6 +227,23 @@ export class ArmyAudio {
     osc.stop(t0 + dur + 0.02);
   }
 
+  playAirsoftShot(weaponId, distM = 0) {
+    if (!this.unlocked || distM > 68) return;
+    if (this._activeShotVoices >= this._maxShotVoices && distM >= 10) return;
+    const atten = Math.max(0.06, 1 / (1 + distM * 0.065));
+    const isSpring = weaponId === 'm1903' || weaponId === 'kar98k';
+    if (isSpring) {
+      this._tone(440, 145, 0.055, 0.20 * atten, 'triangle');
+      this._noiseBurst(0.045, 2200, 1.3, 0.14 * atten, 'bandpass');
+    } else if (weaponId === 'thompson' || weaponId === 'mp40') {
+      this._tone(390, 140, 0.028, 0.14 * atten, 'triangle');
+      this._noiseBurst(0.022, 2900, 1.6, 0.10 * atten, 'bandpass');
+    } else {
+      this._tone(weaponId === 'bar' || weaponId === 'mg34' ? 300 : 340, 115, 0.042, 0.17 * atten, 'triangle');
+      this._noiseBurst(0.032, 2600, 1.5, 0.12 * atten, 'bandpass');
+    }
+  }
+
   playShot(weaponId, distM = 0) {
     if (!this.unlocked || distM > 115) return;
     if (this._activeShotVoices >= this._maxShotVoices && distM >= 12) return;

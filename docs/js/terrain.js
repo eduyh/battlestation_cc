@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { ISLANDS, SEAPLANE_ZONES, WORLD_RADIUS, getTerrainMeshHeight } from '../shared/terrainMath.js';
 import { createWingEnvironmentTextures } from './wingTextures.js';
 
+const SUN_DIR = new THREE.Vector3(0.55, 0.42, -0.72).normalize();
+
 function createSkyDome() {
   const skyGeo = new THREE.SphereGeometry(14000, 32, 20);
   const skyMat = new THREE.ShaderMaterial({
@@ -12,7 +14,7 @@ function createSkyDome() {
       topColor: { value: new THREE.Color(0x1f5ca8) },
       midColor: { value: new THREE.Color(0x6da6db) },
       horizonColor: { value: new THREE.Color(0xdbe9f4) },
-      sunDir: { value: new THREE.Vector3(0.55, 0.42, -0.72).normalize() },
+      sunDir: { value: SUN_DIR.clone() },
     },
     vertexShader: `
       varying vec3 vDir;
@@ -27,14 +29,59 @@ function createSkyDome() {
       uniform vec3 horizonColor;
       uniform vec3 sunDir;
       varying vec3 vDir;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float noise2(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+      }
+
+      float cirrusFbm(vec2 p) {
+        float sum = 0.0;
+        float amp = 0.52;
+        mat2 rot = mat2(0.84, 0.54, -0.54, 0.84);
+        for (int i = 0; i < 3; i++) {
+          sum += amp * noise2(p);
+          p = rot * p * 2.18 + vec2(7.3, 13.1);
+          amp *= 0.48;
+        }
+        return sum;
+      }
+
       void main() {
         vec3 dir = normalize(vDir);
         float h = clamp(dir.y, 0.0, 1.0);
         vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.25, h));
         col = mix(col, topColor, smoothstep(0.2, 0.85, h));
+
         float sunAmt = max(dot(dir, sunDir), 0.0);
-        col += vec3(1.0, 0.92, 0.72) * pow(sunAmt, 240.0) * 1.4;
-        col += vec3(1.0, 0.88, 0.7) * pow(sunAmt, 16.0) * 0.22;
+        float horizAzimuth = max(dot(normalize(vec3(dir.x, 0.0, dir.z) + vec3(1e-5, 0.0, 0.0)), normalize(vec3(sunDir.x, 0.0, sunDir.z))), 0.0);
+        float horizBand = exp(-h * 9.0);
+        col += vec3(0.24, 0.16, 0.08) * horizBand * pow(horizAzimuth, 2.2) * 0.55;
+
+        if (dir.y > 0.04) {
+          vec2 cuv = dir.xz / (dir.y + 0.16);
+          vec2 stretch = vec2(cuv.x * 1.45 + cuv.y * 0.45, cuv.y * 3.1 - cuv.x * 0.55);
+          float wisp = cirrusFbm(stretch * 0.95 + vec2(2.1, -1.4));
+          float wispsMask = smoothstep(0.54, 0.84, wisp);
+          float elevFade = smoothstep(0.04, 0.24, dir.y) * (1.0 - smoothstep(0.76, 0.98, dir.y) * 0.45);
+          vec3 cirrusCol = mix(vec3(0.89, 0.94, 0.99), vec3(1.0, 0.96, 0.88), pow(sunAmt, 3.0) * 0.85 + 0.15);
+          col = mix(col, cirrusCol, wispsMask * elevFade * 0.42);
+        }
+
+        col += vec3(1.0, 0.92, 0.72) * pow(sunAmt, 240.0) * 1.45;
+        col += vec3(1.0, 0.88, 0.7) * pow(sunAmt, 16.0) * 0.24;
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -105,6 +152,7 @@ function createIslandMesh(island, tex) {
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(island.x, 0, island.z);
     mesh.rotation.y = hRad;
+    mesh.receiveShadow = true;
     return mesh;
   }
 
@@ -163,6 +211,7 @@ function createIslandMesh(island, tex) {
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.set(island.x, 0, island.z);
+  mesh.receiveShadow = true;
   return mesh;
 }
 
@@ -190,6 +239,7 @@ function createRunwayMesh(rw, tex) {
     new THREE.BoxGeometry(rw.width, 4.0, rw.length),
     [asphaltSideMat, asphaltSideMat, runwayTopMat, asphaltSideMat, asphaltSideMat, asphaltSideMat]
   );
+  strip.receiveShadow = true;
   group.add(strip);
 
   // Soft fake AO ground contact shadow helper (zero real-time shadowmap cost)
@@ -220,6 +270,7 @@ function createRunwayMesh(rw, tex) {
   });
   const apron = new THREE.Mesh(new THREE.BoxGeometry(48, 0.25, 170), apronMat);
   apron.position.set(-62, 1.98, 0);
+  apron.receiveShadow = true;
   group.add(apron);
 
   // Quonset / arched hangar (corrugated steel texture + bump)
@@ -236,12 +287,16 @@ function createRunwayMesh(rw, tex) {
   const darkMat = new THREE.MeshBasicMaterial({ color: 0x1b1e22 });
   const hangarBody = new THREE.Mesh(new THREE.BoxGeometry(24, 9, 34), metalMat);
   hangarBody.position.set(0, 4.5, 0);
+  hangarBody.castShadow = true;
+  hangarBody.receiveShadow = true;
   hangarGroup.add(hangarBody);
   const hangarRoof = new THREE.Mesh(new THREE.CylinderGeometry(12, 12, 34.4, 12, 1, false, 0, Math.PI), metalMat);
   hangarRoof.rotation.x = Math.PI / 2;
   hangarRoof.rotation.z = Math.PI / 2;
   hangarRoof.scale.set(1, 0.55, 1);
   hangarRoof.position.set(0, 9, 0);
+  hangarRoof.castShadow = true;
+  hangarRoof.receiveShadow = true;
   hangarGroup.add(hangarRoof);
   const hangarDoor = new THREE.Mesh(new THREE.PlaneGeometry(22, 8), darkMat);
   hangarDoor.rotation.y = Math.PI / 2;
@@ -263,18 +318,26 @@ function createRunwayMesh(rw, tex) {
   const glassMat = new THREE.MeshStandardMaterial({ color: 0x76d4ea, roughness: 0.2, metalness: 0.45 });
   const shaft = new THREE.Mesh(new THREE.BoxGeometry(10, 20, 10), concreteMat);
   shaft.position.y = 10;
+  shaft.castShadow = true;
+  shaft.receiveShadow = true;
   towerGroup.add(shaft);
   const cabBase = new THREE.Mesh(new THREE.BoxGeometry(13.5, 2.2, 13.5), concreteMat);
   cabBase.position.y = 20.5;
+  cabBase.castShadow = true;
+  cabBase.receiveShadow = true;
   towerGroup.add(cabBase);
   const cabGlass = new THREE.Mesh(new THREE.BoxGeometry(12.6, 4.2, 12.6), glassMat);
   cabGlass.position.y = 23.6;
   towerGroup.add(cabGlass);
   const cabRoof = new THREE.Mesh(new THREE.BoxGeometry(14.5, 1.4, 14.5), new THREE.MeshStandardMaterial({ color: 0x565c63, roughness: 0.7 }));
   cabRoof.position.y = 26.2;
+  cabRoof.castShadow = true;
+  cabRoof.receiveShadow = true;
   towerGroup.add(cabRoof);
   const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.3, 8, 6), plainMetalMat);
   antenna.position.y = 30.8;
+  antenna.castShadow = true;
+  antenna.receiveShadow = true;
   towerGroup.add(antenna);
   towerGroup.position.set(-64, 1.95, 34);
   group.add(towerGroup);
@@ -285,6 +348,8 @@ function createRunwayMesh(rw, tex) {
   for (const tz of [-88, -102]) {
     const tank = new THREE.Mesh(new THREE.CylinderGeometry(5, 5, 10, 12), tankMat);
     tank.position.set(-76, 6.95, tz);
+    tank.castShadow = true;
+    tank.receiveShadow = true;
     group.add(tank);
     addShadow(-76, 2.13, tz, 16, 16);
   }
@@ -292,6 +357,8 @@ function createRunwayMesh(rw, tex) {
   // Windsock pole with orange/white cone
   const sockPole = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.25, 11, 6), plainMetalMat);
   sockPole.position.set(-46, 7.45, 105);
+  sockPole.castShadow = true;
+  sockPole.receiveShadow = true;
   group.add(sockPole);
   const sockCone = new THREE.Mesh(new THREE.ConeGeometry(1.1, 5.5, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0xff6e1f, side: THREE.DoubleSide }));
   sockCone.rotation.z = -Math.PI / 2;
@@ -309,11 +376,14 @@ function createRunwayMesh(rw, tex) {
   const pierY = 2.5 - (rw.elevation - 1.4);
   const pierDeck = new THREE.Mesh(new THREE.BoxGeometry(67, 1.0, 11), pierWoodMat);
   pierDeck.position.set(161.5, pierY, 0);
+  pierDeck.receiveShadow = true;
   group.add(pierDeck);
   for (let px = 134; px <= 192; px += 14.5) {
     for (const pz of [-4.2, 4.2]) {
       const piling = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 6.0, 6), pierWoodMat);
       piling.position.set(px, pierY - 2.6, pz);
+      piling.castShadow = true;
+      piling.receiveShadow = true;
       group.add(piling);
     }
   }
@@ -429,6 +499,8 @@ function createLighthouseMesh(island, tex) {
     const rTop = 5.6 - i * 0.9;
     const seg = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, 9, 10), i % 2 === 0 ? whiteMat : redMat);
     seg.position.y = i * 9 + 4.5;
+    seg.castShadow = true;
+    seg.receiveShadow = true;
     group.add(seg);
   }
   const lantern = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.2, 4.2, 10), lampMat);
@@ -436,6 +508,8 @@ function createLighthouseMesh(island, tex) {
   group.add(lantern);
   const roof = new THREE.Mesh(new THREE.ConeGeometry(4.0, 5.2, 10), redMat);
   roof.position.y = 42.6;
+  roof.castShadow = true;
+  roof.receiveShadow = true;
   group.add(roof);
 
   // Soft contact shadow at base
@@ -461,14 +535,20 @@ function createLighthouseMesh(island, tex) {
 
 function createClouds() {
   const cloudGroup = new THREE.Group();
-  const cloudMat = new THREE.MeshLambertMaterial({
+  const cloudMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
+    roughness: 0.96,
+    metalness: 0.0,
     transparent: true,
-    opacity: 0.82,
+    opacity: 0.86,
+    depthWrite: false,
   });
-  const puffGeo = new THREE.IcosahedronGeometry(1, 1);
+  const puffGeo = new THREE.SphereGeometry(1, 10, 8);
   const matrices = [];
+  const puffColors = [];
   const dummy = new THREE.Object3D();
+  const cTop = new THREE.Color(0xfffcf5);
+  const cBot = new THREE.Color(0xdbe5f0);
 
   // Deterministic pseudo-random cloud field around combat arena (critical for speed & turn cues)
   let seed = 4219;
@@ -489,22 +569,29 @@ function createClouds() {
       const sx = 65 + rand() * 95;
       const sy = 24 + rand() * 34;
       const sz = 55 + rand() * 85;
+      const dy = (rand() - 0.5) * 28;
       dummy.position.set(
         cx + (rand() - 0.5) * 160,
-        alt + (rand() - 0.5) * 28,
+        alt + dy,
         cz + (rand() - 0.5) * 120
       );
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(sx, sy, sz);
       dummy.updateMatrix();
       matrices.push(dummy.matrix.clone());
+      const shadeT = Math.max(0, Math.min(1, (dy + 14) / 28));
+      puffColors.push(cBot.clone().lerp(cTop, shadeT));
     }
   }
 
   // Batch all ~290 cloud puffs into ONE InstancedMesh (1 draw call!)
   const inst = new THREE.InstancedMesh(puffGeo, cloudMat, matrices.length);
-  for (let i = 0; i < matrices.length; i++) inst.setMatrixAt(i, matrices[i]);
+  for (let i = 0; i < matrices.length; i++) {
+    inst.setMatrixAt(i, matrices[i]);
+    inst.setColorAt(i, puffColors[i]);
+  }
   inst.instanceMatrix.needsUpdate = true;
+  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
   inst.frustumCulled = false;
   cloudGroup.add(inst);
   return cloudGroup;
@@ -521,8 +608,22 @@ export function buildWorldEnvironment(scene) {
   const hemi = new THREE.HemisphereLight(0xdceeff, 0x2f5370, 0.85);
   scene.add(hemi);
 
+  const sunTarget = new THREE.Object3D();
+  scene.add(sunTarget);
+
   const sun = new THREE.DirectionalLight(0xfff1d6, 1.55);
-  sun.position.set(2200, 1700, -2800);
+  sun.position.copy(SUN_DIR).multiplyScalar(180);
+  sun.target = sunTarget;
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.camera.left = -65;
+  sun.shadow.camera.right = 65;
+  sun.shadow.camera.top = 65;
+  sun.shadow.camera.bottom = -65;
+  sun.shadow.camera.near = 20;
+  sun.shadow.camera.far = 380;
+  sun.shadow.bias = -0.00045;
+  sun.shadow.normalBias = 0.04;
   scene.add(sun);
 
   // Ocean plane (textured + wave bump map synced to camera XZ in renderer)
@@ -532,12 +633,13 @@ export function buildWorldEnvironment(scene) {
   const seaMat = new THREE.MeshStandardMaterial({
     map: tex.oceanTex,
     bumpMap: tex.oceanBumpTex,
-    bumpScale: 0.55,
-    roughness: 0.34,
-    metalness: 0.22,
+    bumpScale: 0.82,
+    roughness: 0.18,
+    metalness: 0.38,
   });
   const sea = new THREE.Mesh(seaGeo, seaMat);
   sea.position.y = 0;
+  sea.receiveShadow = true;
   sea.userData.seaSize = seaSize;
   sea.userData.repeat = 60;
   scene.add(sea);
@@ -581,5 +683,5 @@ export function buildWorldEnvironment(scene) {
   const clouds = createClouds();
   scene.add(clouds);
 
-  return { sky, sea, clouds };
+  return { sky, sea, clouds, sun, sunTarget, sunDir: SUN_DIR.clone() };
 }

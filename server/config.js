@@ -84,6 +84,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   armyShowMarkers: true,
   armyAllowTps: true,
   armyExplosiveFriendlyFire: false,
+  armyAirsoftMode: false,
   armyMatchTimeSec: 480,
   armySpectatorMode: 'overview',
   pokerSeats: 6,
@@ -173,6 +174,7 @@ export function sanitizeConfig(raw = {}, base = DEFAULT_CONFIG) {
   const armyShowMarkers = typeof src.armyShowMarkers === 'boolean' ? src.armyShowMarkers : Boolean(b.armyShowMarkers);
   const armyAllowTps = typeof src.armyAllowTps === 'boolean' ? src.armyAllowTps : Boolean(b.armyAllowTps);
   const armyExplosiveFriendlyFire = typeof src.armyExplosiveFriendlyFire === 'boolean' ? src.armyExplosiveFriendlyFire : Boolean(b.armyExplosiveFriendlyFire);
+  const armyAirsoftMode = typeof src.armyAirsoftMode === 'boolean' ? src.armyAirsoftMode : Boolean(b.armyAirsoftMode);
   const parsedArmyTime = Number.parseInt(String(src.armyMatchTimeSec ?? b.armyMatchTimeSec), 10);
   const armyMatchTimeSec = Number.isInteger(parsedArmyTime) && parsedArmyTime >= 0 && parsedArmyTime <= 3600 ? parsedArmyTime : DEFAULT_CONFIG.armyMatchTimeSec;
   const armySpectatorMode = VALID_ARMY_SPECTATOR_MODES.has(src.armySpectatorMode) ? src.armySpectatorMode : (VALID_ARMY_SPECTATOR_MODES.has(b.armySpectatorMode) ? b.armySpectatorMode : DEFAULT_CONFIG.armySpectatorMode);
@@ -237,6 +239,7 @@ export function sanitizeConfig(raw = {}, base = DEFAULT_CONFIG) {
     armyShowMarkers,
     armyAllowTps,
     armyExplosiveFriendlyFire,
+    armyAirsoftMode,
     armyMatchTimeSec,
     armySpectatorMode,
     pokerSeats,

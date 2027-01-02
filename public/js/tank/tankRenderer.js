@@ -25,6 +25,8 @@ export class TankRenderer {
     this._sizedOnce = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x88b1cc);
@@ -34,15 +36,41 @@ export class TankRenderer {
     this.width = window.innerWidth;
     this.height = window.innerHeight;
 
-    // Lighting (warm sun + cool sky hemisphere + subtle cool rim fill for steel bevels)
-    const hemi = new THREE.HemisphereLight(0xdcebff, 0x4c5438, 0.98);
+    // Lighting (warm sun w/ texel-snapped PCF shadows + cool sky hemisphere + subtle cool rim fill for steel bevels)
+    const hemi = new THREE.HemisphereLight(0xdcebff, 0x4c5438, 0.96);
     this.scene.add(hemi);
-    const sun = new THREE.DirectionalLight(0xfff1d6, 1.42);
-    sun.position.set(220, 320, 140);
+    this._sunDir = new THREE.Vector3(220, 320, 140).normalize();
+    const sun = new THREE.DirectionalLight(0xfff1d6, 1.48);
+    sun.position.copy(this._sunDir).multiplyScalar(290);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.045;
+    sun.shadow.camera.near = 40;
+    sun.shadow.camera.far = 640;
+    sun.shadow.camera.left = -115;
+    sun.shadow.camera.right = 115;
+    sun.shadow.camera.top = 115;
+    sun.shadow.camera.bottom = -115;
+    this.sun = sun;
+    this.sunTarget = new THREE.Object3D();
+    this.scene.add(this.sunTarget);
+    sun.target = this.sunTarget;
     this.scene.add(sun);
     const rim = new THREE.DirectionalLight(0xa8c8e8, 0.42);
     rim.position.set(-180, 160, -160);
     this.scene.add(rim);
+
+    // Pooled transient cannon muzzle flash lights
+    this._muzzleLights = [];
+    this._nextMuzzleLight = 0;
+    for (let i = 0; i < 3; i++) {
+      const ml = new THREE.PointLight(0xffae42, 0, 32, 1.8);
+      this.scene.add(ml);
+      this._muzzleLights.push(ml);
+    }
+    this._tmpMuzzlePos = new THREE.Vector3();
+    this._tmpBarrelDir = new THREE.Vector3();
 
     this.tankMeshes = new Map();
     this.capMeshes = new Map();
@@ -53,6 +81,12 @@ export class TankRenderer {
     this.scene.add(this.worldGroup);
     this.currentMapId = null;
     this.tex = createBattlefieldTextures();
+    const maxAniso = Math.min(8, this.renderer.capabilities?.getMaxAnisotropy?.() || 4);
+    for (const val of Object.values(this.tex)) {
+      if (val?.isTexture) val.anisotropy = maxAniso;
+    }
+    this._envMap = this._buildSkyEnvMap();
+    this.scene.environment = this._envMap;
     this.projGroup = new THREE.Group();
     this.projMeshes = new Map();
     this.smokeGroup = new THREE.Group();
@@ -72,12 +106,34 @@ export class TankRenderer {
     this._buildBattlefield('eastern_front');
   }
 
+  _buildSkyEnvMap() {
+    if (!this.renderer || typeof document === 'undefined' || !THREE.PMREMGenerator || !this.tex?.skyTex) return null;
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const envScene = new THREE.Scene();
+      const skyGeo = new THREE.SphereGeometry(20, 24, 16);
+      const skyMat = new THREE.MeshBasicMaterial({ map: this.tex.skyTex, side: THREE.BackSide });
+      envScene.add(new THREE.Mesh(skyGeo, skyMat));
+      const rt = pmrem.fromScene(envScene, 0.04);
+      skyGeo.dispose();
+      skyMat.dispose();
+      pmrem.dispose();
+      return rt.texture;
+    } catch {
+      return null;
+    }
+  }
+
   setMaxPixelRatio(maxDpr) {
     this.maxPixelRatio = maxDpr;
     this.currentPixelRatio = Math.min(window.devicePixelRatio || 1, maxDpr);
     this.renderer.setPixelRatio(this.currentPixelRatio);
     this.renderer.setSize(this.width, this.height, false);
     this.maxParticles = maxDpr <= 1.0 ? 65 : 140;
+    const isHigh = maxDpr > 1.0;
+    this.renderer.shadowMap.enabled = isHigh;
+    if (this.sun) this.sun.castShadow = isHigh;
+    this.scene.environment = isHigh ? this._envMap : null;
   }
 
   resize(w, h) {
@@ -269,6 +325,7 @@ export class TankRenderer {
         metalness: 0.02,
       })
     );
+    terrain.receiveShadow = true;
     this.worldGroup.add(terrain);
 
     // Terrain-conforming main roads & cobblestone squares
@@ -311,7 +368,9 @@ export class TankRenderer {
         rGeo,
         new THREE.MeshStandardMaterial({
           map: rTex,
-          roughness: 0.96,
+          bumpMap: tex.roadBump || null,
+          bumpScale: 0.09,
+          roughness: 0.94,
           metalness: 0.02,
           side: THREE.DoubleSide,
           polygonOffset: true,
@@ -319,6 +378,7 @@ export class TankRenderer {
           polygonOffsetUnits: -2,
         })
       );
+      roadMesh.receiveShadow = true;
       this.worldGroup.add(roadMesh);
     };
 
@@ -328,13 +388,16 @@ export class TankRenderer {
         new THREE.CircleGeometry(rad, 40),
         new THREE.MeshStandardMaterial({
           map: tex.plazaTex,
-          roughness: 0.94,
+          bumpMap: tex.plazaBump || null,
+          bumpScale: 0.10,
+          roughness: 0.90,
           metalness: 0.04,
           polygonOffset: true,
           polygonOffsetFactor: -2,
           polygonOffsetUnits: -3,
         })
       );
+      plaza.receiveShadow = true;
       plaza.rotation.x = -Math.PI / 2;
       plaza.position.set(px, plazaY, pz);
       this.worldGroup.add(plaza);
@@ -368,12 +431,16 @@ export class TankRenderer {
         new THREE.PlaneGeometry(isNs ? map.river.halfWidth * 5.0 : size, isNs ? size : 180),
         new THREE.MeshStandardMaterial({
           color: isNs ? 0x1e5a78 : 0x2a667c,
-          roughness: 0.22,
-          metalness: 0.20,
+          map: tex.waterTex || null,
+          bumpMap: tex.waterBump || null,
+          bumpScale: 0.06,
+          roughness: 0.18,
+          metalness: 0.42,
           transparent: true,
           opacity: isNs ? 0.88 : 0.80,
         })
       );
+      water.receiveShadow = true;
       water.rotation.x = -Math.PI / 2;
       water.position.set(isNs ? map.river.center : 0, isNs ? 0.8 : TANK_WATER_LEVEL, isNs ? 0 : map.river.center);
       this.worldGroup.add(water);
@@ -399,12 +466,16 @@ export class TankRenderer {
       const isEw = br.axis === 'ew';
       const deck = new THREE.Mesh(new THREE.BoxGeometry(br.w, 1.3, br.l), stoneMat);
       deck.position.set(br.x, br.deckY - 0.65, br.z);
+      deck.castShadow = true;
+      deck.receiveShadow = true;
       this.worldGroup.add(deck);
       for (const side of [-1, 1]) {
         const rail = new THREE.Mesh(
           new THREE.BoxGeometry(isEw ? br.w * 0.96 : 1.0, 1.25, isEw ? 1.0 : br.l * 0.96),
           bridgeRailMat
         );
+        rail.castShadow = true;
+        rail.receiveShadow = true;
         rail.position.set(
           isEw ? br.x : br.x + side * (br.w * 0.5 - 0.5),
           br.deckY + 0.58,
@@ -583,7 +654,9 @@ export class TankRenderer {
     const sandbagMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: tex.sandbagTex,
-      roughness: 0.96,
+      bumpMap: tex.sandbagBump || null,
+      bumpScale: 0.08,
+      roughness: 0.95,
     });
     const steelBeamMat = new THREE.MeshStandardMaterial({ color: 0x3a3e42, roughness: 0.68, metalness: 0.58 });
     const timberMat = new THREE.MeshStandardMaterial({ color: 0x5c422c, roughness: 0.94 });
@@ -996,13 +1069,15 @@ export class TankRenderer {
       inst.instanceMatrix.needsUpdate = true;
       inst.frustumCulled = false;
       if (opts.renderOrder != null) inst.renderOrder = opts.renderOrder;
+      if (opts.castShadow) inst.castShadow = true;
+      if (opts.receiveShadow) inst.receiveShadow = true;
       this.worldGroup.add(inst);
       return inst;
     };
     emitInstanced(shadowGeo, shadowMat, bldShadowMatrices);
-    const bagInst = emitInstanced(new THREE.BoxGeometry(1, 1, 1), sandbagMat, bagMatrices);
-    const postInst = emitInstanced(new THREE.BoxGeometry(1, 1, 1), timberMat, postMatrices);
-    const beamInst = emitInstanced(new THREE.BoxGeometry(1, 1, 1), steelBeamMat, beamMatrices);
+    const bagInst = emitInstanced(new THREE.BoxGeometry(1, 1, 1), sandbagMat, bagMatrices, { castShadow: true, receiveShadow: true });
+    const postInst = emitInstanced(new THREE.BoxGeometry(1, 1, 1), timberMat, postMatrices, { castShadow: true, receiveShadow: true });
+    const beamInst = emitInstanced(new THREE.BoxGeometry(1, 1, 1), steelBeamMat, beamMatrices, { castShadow: true, receiveShadow: true });
     const shadowInst = emitInstanced(shadowGeo, shadowMat, barShadowMatrices);
     this.barricadeInst = {
       bagInst, postInst, beamInst, shadowInst,
@@ -1011,8 +1086,8 @@ export class TankRenderer {
     };
 
     // Flush batched fallen tree InstancedMeshes (3 draw calls total!)
-    const fTrunkInst = emitInstanced(new THREE.CylinderGeometry(0.45, 0.62, 1.0, 6), timberMat, fTrunkMatrices);
-    const fStumpInst = emitInstanced(new THREE.CylinderGeometry(0.55, 0.78, 1.0, 6), timberMat, fStumpMatrices);
+    const fTrunkInst = emitInstanced(new THREE.CylinderGeometry(0.45, 0.62, 1.0, 6), timberMat, fTrunkMatrices, { castShadow: true, receiveShadow: true });
+    const fStumpInst = emitInstanced(new THREE.CylinderGeometry(0.55, 0.78, 1.0, 6), timberMat, fStumpMatrices, { castShadow: true, receiveShadow: true });
     const fShadowInst = emitInstanced(shadowGeo, shadowMat, fShadowMatrices);
     this.fallenTreeInst = {
       trunkInst: fTrunkInst,
@@ -1137,12 +1212,24 @@ export class TankRenderer {
         pineTopMatrices.push(dummy.matrix.clone());
       }
     }
-    emitInstanced(new THREE.CylinderGeometry(0.42, 0.62, 5.2, 6), trunkMat, trunkMatrices);
-    emitInstanced(new THREE.ConeGeometry(4.4, 8.0, 7), leafMatA, pineLowMatrices);
-    emitInstanced(new THREE.ConeGeometry(3.0, 6.2, 7), leafMatB, pineTopMatrices);
-    emitInstanced(new THREE.DodecahedronGeometry(3.6, 0), decidMatA, decidMainMatrices);
-    emitInstanced(new THREE.DodecahedronGeometry(3.6, 0), decidMatB, decidSideMatrices);
+    emitInstanced(new THREE.CylinderGeometry(0.42, 0.62, 5.2, 6), trunkMat, trunkMatrices, { castShadow: true, receiveShadow: true });
+    emitInstanced(new THREE.ConeGeometry(4.4, 8.0, 7), leafMatA, pineLowMatrices, { castShadow: true, receiveShadow: true });
+    emitInstanced(new THREE.ConeGeometry(3.0, 6.2, 7), leafMatB, pineTopMatrices, { castShadow: true, receiveShadow: true });
+    emitInstanced(new THREE.DodecahedronGeometry(3.6, 0), decidMatA, decidMainMatrices, { castShadow: true, receiveShadow: true });
+    emitInstanced(new THREE.DodecahedronGeometry(3.6, 0), decidMatB, decidSideMatrices, { castShadow: true, receiveShadow: true });
     emitInstanced(shadowGeo, shadowMat, treeShadowMatrices);
+
+    // Enable shadow casting & receiving on all building visuals (intact, damaged, rubble groups)
+    for (const vis of this.buildingVisuals.values()) {
+      for (const grp of [vis.intactGroup, vis.damagedGroup, vis.rubbleGroup]) {
+        grp?.traverse((n) => {
+          if (n.isMesh) {
+            n.castShadow = true;
+            n.receiveShadow = true;
+          }
+        });
+      }
+    }
 
     // Clean Capture Zone indicators: terrain-conforming colored ring + floating A/B/C badge (no hiding pillar!)
     const waterFloor = map.river ? (map.river.axis === 'ns' ? 0.85 : TANK_WATER_LEVEL + 0.15) : -Infinity;
@@ -1625,6 +1712,45 @@ export class TankRenderer {
     entry.muzzleFlash.visible = true;
     entry.muzzleFlash.rotation.z = Math.random() * Math.PI * 2;
     entry.muzzleFlash.scale.setScalar(1.0);
+
+    // World-space muzzle position & barrel forward direction (local -Z)
+    entry.muzzleFlash.getWorldPosition(this._tmpMuzzlePos);
+    if (entry.barrelGroup) {
+      entry.barrelGroup.getWorldDirection(this._tmpBarrelDir).negate();
+    } else {
+      this._tmpBarrelDir.set(0, 0, -1);
+    }
+
+    // Dynamic warm cannon flash point light
+    if (this._muzzleLights?.length) {
+      const ml = this._muzzleLights[this._nextMuzzleLight % this._muzzleLights.length];
+      this._nextMuzzleLight++;
+      ml.position.copy(this._tmpMuzzlePos);
+      ml.intensity = 14;
+    }
+
+    const mp = [this._tmpMuzzlePos.x, this._tmpMuzzlePos.y, this._tmpMuzzlePos.z];
+    const dir = [this._tmpBarrelDir.x, this._tmpBarrelDir.y, this._tmpBarrelDir.z];
+    // Expanding cannon blast smoke + bright muzzle sparks
+    this.spawnFx(mp, 0xc8c2b8, 5, 11, 0.9, 0.72, {
+      dir, spread: 0.75, gravity: -1.5, rise: 1.4, grow: 2.2, opacity: 0.62,
+    });
+    this.spawnFx(mp, 0xffd27a, 4, 19, 0.34, 0.24, {
+      dir, spread: 0.9, gravity: 14, rise: 0.8, opacity: 0.95,
+    });
+    // Low ground shockwave dust burst directly beneath the muzzle
+    const gy = getTankGroundOnlyHeight(this._tmpMuzzlePos.x, this._tmpMuzzlePos.z, this.currentMapId);
+    if (this._tmpMuzzlePos.y - gy < 6.5) {
+      this.spawnFx(
+        [this._tmpMuzzlePos.x, gy + 0.35, this._tmpMuzzlePos.z],
+        0x9c8e74,
+        5,
+        7.5,
+        1.05,
+        0.85,
+        { gravity: 1.5, rise: 1.6, grow: 2.4, opacity: 0.50 },
+      );
+    }
   }
 
   _disposeTankEntry(entry) {
@@ -1643,6 +1769,12 @@ export class TankRenderer {
       if (!entry || entry.spec.id !== t.tankType) {
         if (entry) this._disposeTankEntry(entry);
         entry = createTankMesh(t.tankType, t.team);
+        entry.root.traverse((n) => {
+          if (n.isMesh && !n.userData?.noShadow) {
+            n.castShadow = true;
+            n.receiveShadow = true;
+          }
+        });
         entry._prevHullYaw = t.hullYaw;
         entry.turretBasePos = entry.turretGroup.position.clone();
         entry.turretBlown = false;
@@ -1940,6 +2072,20 @@ export class TankRenderer {
 
   renderViewports(snapshot, panes, dt) {
     this._updateParticles(dt);
+    // Decay transient cannon muzzle flash lights & scroll river ripples
+    if (this._muzzleLights) {
+      for (const ml of this._muzzleLights) {
+        if (ml.intensity > 0.02) {
+          ml.intensity *= Math.exp(-28 * dt);
+          if (ml.intensity < 0.04) ml.intensity = 0;
+        }
+      }
+    }
+    if (this.tex?.waterTex) {
+      this.tex.waterTex.offset.y = (this.tex.waterTex.offset.y + dt * 0.045) % 1;
+      if (this.tex.waterBump) this.tex.waterBump.offset.y = this.tex.waterTex.offset.y;
+    }
+
     const list = Array.isArray(panes) ? panes : [];
     if (!snapshot?.tanks?.length || list.length === 0) {
       this.renderer.setScissorTest(false);
@@ -1955,6 +2101,24 @@ export class TankRenderer {
     this._syncTanks(snapshot, dt, list[0].viewOpts?.playerId ?? 1);
     this._syncBuildings(snapshot, dt);
     this._syncWorldProps(snapshot);
+
+    // Texel-snapped directional sun shadow tracking around the primary pane tank
+    if (this.sun?.castShadow && this.sunTarget) {
+      const primaryId = list[0]?.viewOpts?.playerId ?? 1;
+      const focusTank = snapshot.tanks.find((t) => t.id === primaryId) || snapshot.tanks[0];
+      const fx = focusTank?.pos?.[0] ?? 0;
+      const fz = focusTank?.pos?.[2] ?? 0;
+      const texelStep = 230 / 2048;
+      const sx = Math.round(fx / texelStep) * texelStep;
+      const sz = Math.round(fz / texelStep) * texelStep;
+      this.sunTarget.position.set(sx, 0, sz);
+      this.sun.position.set(
+        sx + this._sunDir.x * 290,
+        this._sunDir.y * 290,
+        sz + this._sunDir.z * 290,
+      );
+      this.sunTarget.updateMatrixWorld();
+    }
 
     const useSplit = list.length > 1;
     this.renderer.setScissorTest(useSplit);

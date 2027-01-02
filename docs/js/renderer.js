@@ -23,18 +23,35 @@ export class FlightRenderer {
     this._sizedOnce = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(70, this.viewportWidth / this.viewportHeight, 0.08, 22000);
 
-    // Subtle sky/ocean PMREM environment reflections
+    // Sky/ocean PMREM environment reflections with matching solar glint hotspot
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     const envScene = new THREE.Scene();
-    const envGeo = new THREE.SphereGeometry(50, 16, 12);
+    const envGeo = new THREE.SphereGeometry(50, 24, 16);
     const envMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       vertexShader: `varying vec3 vP; void main(){ vP = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-      fragmentShader: `varying vec3 vP; void main(){ float h = clamp(vP.y, -1.0, 1.0); vec3 col = h >= 0.0 ? mix(vec3(0.82,0.9,0.97), vec3(0.18,0.45,0.82), pow(h,0.6)) : mix(vec3(0.55,0.68,0.78), vec3(0.08,0.24,0.42), pow(-h,0.5)); gl_FragColor = vec4(col, 1.0); }`,
+      fragmentShader: `
+        varying vec3 vP;
+        void main() {
+          vec3 dir = normalize(vP);
+          float h = clamp(dir.y, -1.0, 1.0);
+          vec3 col = h >= 0.0
+            ? mix(vec3(0.84, 0.91, 0.98), vec3(0.16, 0.43, 0.82), pow(h, 0.58))
+            : mix(vec3(0.55, 0.68, 0.78), vec3(0.06, 0.22, 0.42), pow(-h, 0.5));
+          vec3 sunDir = normalize(vec3(0.55, 0.42, -0.72));
+          float sunDot = max(dot(dir, sunDir), 0.0);
+          col += vec3(1.0, 0.90, 0.72) * exp(-abs(h) * 8.0) * 0.18;
+          col += vec3(1.0, 0.92, 0.76) * pow(sunDot, 12.0) * 0.45;
+          col += vec3(1.0, 0.96, 0.86) * pow(sunDot, 96.0) * 3.2;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
     });
     envScene.add(new THREE.Mesh(envGeo, envMat));
     this.scene.environment = pmrem.fromScene(envScene, 0.04).texture;
@@ -43,6 +60,15 @@ export class FlightRenderer {
     envMat.dispose();
 
     this.env = buildWorldEnvironment(this.scene);
+    this._oceanTime = 0;
+    this._sunDir = (this.env?.sunDir || new THREE.Vector3(0.55, 0.42, -0.72)).clone().normalize();
+    this._sunRight = new THREE.Vector3(0, 1, 0).cross(this._sunDir).normalize();
+    this._sunUp = new THREE.Vector3().crossVectors(this._sunDir, this._sunRight).normalize();
+
+    // Dynamic gun-fire muzzle light illuminating cowling & cockpit panel
+    this.gunLight = new THREE.PointLight(0xffb454, 0, 14, 1.8);
+    this.scene.add(this.gunLight);
+    this._gunLightIntensity = 0;
 
     /** @type {Map<number, { meshObj: any, colorScheme: string, aircraftType: string, interpPos: THREE.Vector3, interpQuat: THREE.Quaternion, initialized: boolean }>} */
     this.planes = new Map();
@@ -110,12 +136,23 @@ export class FlightRenderer {
     return Math.min(zoom ? 44 : 86, Math.max(base, vFov));
   }
 
+  _updateShadowEnabled(paneCount = 1) {
+    const enable = !this.mobileQuality && this.maxPixelRatio > 1.0 && paneCount <= 2;
+    if (this.renderer.shadowMap.enabled !== enable) {
+      this.renderer.shadowMap.enabled = enable;
+    }
+    if (this.env?.sun && this.env.sun.castShadow !== enable) {
+      this.env.sun.castShadow = enable;
+    }
+  }
+
   setMaxPixelRatio(pr) {
     this.maxPixelRatio = Math.max(1, Math.min(2, pr || 2));
     const desired = Math.min(window.devicePixelRatio || 1, this.maxPixelRatio);
     this.currentPixelRatio = desired;
     this.renderer.setPixelRatio(desired);
     this.renderer.setSize(this.viewportWidth, this.viewportHeight, false);
+    this._updateShadowEnabled(this._lastPaneCount || 1);
   }
 
   setMobileQuality(enabled) {
@@ -123,6 +160,7 @@ export class FlightRenderer {
     this.maxParticles = this.mobileQuality ? 110 : 240;
     this.particleRateScale = this.mobileQuality ? 0.62 : 1.0;
     this.puffScaleBoost = this.mobileQuality ? 1.18 : 1.0;
+    this._updateShadowEnabled(this._lastPaneCount || 1);
   }
 
   _acquireParticleMesh(color, opacity) {
@@ -813,7 +851,37 @@ export class FlightRenderer {
     }
   }
 
-  _syncEnvToCamera(cam = this.camera) {
+  _spawnWingtipVapor(entry, gExcess, velArr) {
+    const tips = entry?.meshObj?.wingTips;
+    if (!tips || !tips.length) return;
+    const baseOpacity = 0.14 + gExcess * 0.16;
+    const initScale = (0.16 + gExcess * 0.08) * this.puffScaleBoost;
+    const maxLife = 0.24 + gExcess * 0.16;
+    for (let i = 0; i < tips.length; i++) {
+      if (!this._ensureParticleBudget(false)) break;
+      const worldTip = tips[i].clone().applyQuaternion(entry.interpQuat).add(entry.interpPos);
+      const mesh = this._acquireParticleMesh(0xf2f7ff, baseOpacity);
+      mesh.position.copy(worldTip);
+      mesh.scale.setScalar(initScale);
+      this.particles.push({
+        mesh,
+        vel: new THREE.Vector3(
+          (velArr?.[0] || 0) * 0.04,
+          (velArr?.[1] || 0) * 0.04,
+          (velArr?.[2] || 0) * 0.04
+        ),
+        life: 0,
+        maxLife,
+        grow: 1.4 * this.puffScaleBoost,
+        baseOpacity,
+        currentOpacity: baseOpacity,
+        fadePower: 1.6,
+        priority: false,
+      });
+    }
+  }
+
+  _syncEnvToCamera(cam = this.camera, focusPos = null) {
     if (this.env?.sky) {
       this.env.sky.position.copy(cam.position);
     }
@@ -824,12 +892,26 @@ export class FlightRenderer {
       const map = sea.material?.map;
       if (map && sea.userData?.seaSize) {
         const uvScale = sea.userData.repeat / sea.userData.seaSize;
-        map.offset.x = sea.position.x * uvScale;
-        map.offset.y = -sea.position.z * uvScale;
+        map.offset.x = sea.position.x * uvScale + this._oceanTime * 0.045;
+        map.offset.y = -sea.position.z * uvScale + this._oceanTime * 0.025;
         if (sea.material?.bumpMap) {
-          sea.material.bumpMap.offset.copy(map.offset);
+          sea.material.bumpMap.offset.x = sea.position.x * uvScale - this._oceanTime * 0.032;
+          sea.material.bumpMap.offset.y = -sea.position.z * uvScale + this._oceanTime * 0.052;
         }
       }
+    }
+    if (this.env?.sun && this.env?.sunTarget && this.renderer.shadowMap.enabled) {
+      const target = focusPos || cam.position;
+      const texelStep = 130 / 2048;
+      const rComp = Math.round(target.dot(this._sunRight) / texelStep) * texelStep;
+      const uComp = Math.round(target.dot(this._sunUp) / texelStep) * texelStep;
+      const dComp = target.dot(this._sunDir);
+      this.env.sunTarget.position.set(0, 0, 0)
+        .addScaledVector(this._sunRight, rComp)
+        .addScaledVector(this._sunUp, uComp)
+        .addScaledVector(this._sunDir, dComp);
+      this.env.sun.position.copy(this.env.sunTarget.position).addScaledVector(this._sunDir, 180);
+      this.env.sunTarget.updateMatrixWorld();
     }
   }
 
@@ -868,6 +950,7 @@ export class FlightRenderer {
   }
 
   _updateWorldObjects(snapshot, dt) {
+    this._oceanTime += dt;
     const activeIds = new Set(snapshot.aircraft.map((a) => a.id));
     for (const [id, entry] of this.planes.entries()) {
       if (!activeIds.has(id)) {
@@ -963,6 +1046,12 @@ export class FlightRenderer {
       }
       if (ac.alive && ac.isRocket && !ac.rocketFuelEmpty && (ac.throttle || 0) > 0.05 && Math.random() < 0.45 * this.particleRateScale) {
         this._spawnRocketTrail(ac.pos, ac.quat, ac.throttle || 0, ac.id);
+      }
+      if (ac.alive && !ac.onGround && Math.abs(ac.gLoad || 0) >= 3.2 && (ac.airspeed || 0) >= 62) {
+        const gExcess = Math.min(1, (Math.abs(ac.gLoad) - 3.2) / 3.5);
+        if (Math.random() < (0.35 + gExcess * 0.55) * this.particleRateScale) {
+          this._spawnWingtipVapor(entry, gExcess, ac.vel);
+        }
       }
     }
 
@@ -1101,6 +1190,8 @@ export class FlightRenderer {
    */
   renderMulti(snapshot, panes, dt) {
     if (!panes || panes.length === 0) return [];
+    this._lastPaneCount = panes.length;
+    this._updateShadowEnabled(panes.length);
 
     const desiredPR = Math.min(window.devicePixelRatio || 1, panes.length >= 3 ? Math.min(1.25, this.maxPixelRatio) : this.maxPixelRatio);
     if (Math.abs(this.currentPixelRatio - desiredPR) > 0.01) {
@@ -1295,7 +1386,16 @@ export class FlightRenderer {
         this.landingBeacon.visible = false;
       }
 
-      this._syncEnvToCamera(paneState.camera);
+      if (self && selfEntry && self.alive && self.firing) {
+        const muzzleWorld = new THREE.Vector3(0, 0.45, -2.4).applyQuaternion(selfEntry.interpQuat).add(selfEntry.interpPos);
+        this.gunLight.position.copy(muzzleWorld);
+        this._gunLightIntensity = 2.6 + Math.random() * 2.2;
+      } else {
+        this._gunLightIntensity = 0;
+      }
+      this.gunLight.intensity = this._gunLightIntensity;
+
+      this._syncEnvToCamera(paneState.camera, selfEntry ? selfEntry.interpPos : null);
       for (let j = 0; j < this.particles.length; j++) {
         const pt = this.particles[j];
         if (!pt.isRocketTrail) continue;

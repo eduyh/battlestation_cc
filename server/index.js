@@ -291,6 +291,7 @@ export async function createGameServer({
       showMarkers: cfg.armyShowMarkers !== false,
       allowTps: cfg.armyAllowTps !== false,
       explosiveFriendlyFire: cfg.armyExplosiveFriendlyFire !== false,
+      airsoftMode: Boolean(cfg.armyAirsoftMode),
     };
   }
   const armyWorld = new ArmyWorld({

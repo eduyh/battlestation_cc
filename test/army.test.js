@@ -8,7 +8,7 @@ import { createGameServer } from '../server/index.js';
 import { loadConfig, sanitizeConfig, saveConfig } from '../server/config.js';
 import { createAutoAimState, stepArmyAutoAim } from '../games/army/armyAimAssist.js';
 import { computeArmyAiInput, pickOfficerRallyTarget, pickRiflemanGroupTarget, routeAcrossCanal } from '../games/army/ArmyAi.js';
-import { animateSoldierRig, createSoldierMesh } from '../docs/js/army/armyMesh.js';
+import { animateSoldierRig, createFirstPersonWeapon, createSoldierMesh } from '../docs/js/army/armyMesh.js';
 import { ARMY_CLASSES, ARMY_CLASS_ORDER, ARMY_FACTIONS, getArmyClassCap, getArmyWeaponSpec, normalizeArmyClass } from '../games/army/armyClasses.js';
 import {
   ARMY_BRIDGES,
@@ -45,6 +45,7 @@ import {
   validateArmyTrenchSite,
 } from '../games/army/armyTerrain.js';
 import {
+  ARMY_BB_SPECS,
   ARMY_LEAN_MAX_OFFSET,
   ARMY_MAX_HUMAN_PER_TEAM,
   ARMY_MAX_PER_TEAM,
@@ -55,7 +56,9 @@ import {
   ARMY_REGEN_DELAY_SEC,
   ARMY_SIM_DT,
   ArmyWorld,
+  DEFAULT_ARMY_RULES,
   buildArmyRoster,
+  getArmyBbSpec,
   getEyeHeight,
   getSoldierAdsOrigin,
   getSoldierPoseOffset,
@@ -2704,4 +2707,303 @@ test('Portal hides NAVY card and ARMY binds KeyZ as ADS toggle for Mac trackpad 
   assert.ok(armyMain.includes('(mouseAds || adsToggle || dbgAdsHold)'), 'armyMain mousemove sensitivity must honor adsToggle');
   assert.ok(armyLobby.includes('右クリック（長押し）・Z（切替）'), 'army.html controls table must document Z ADS toggle');
   assert.ok(armyFps.includes('右クリック/ZでADS'), 'army-fps.html hint must document Z ADS toggle');
+});
+
+test('ARMY airsoft mode uses physical short-range BB projectiles, 1-hit elimination, and disables all gadgets', () => {
+  assert.equal(DEFAULT_ARMY_RULES.airsoftMode, false, 'airsoftMode must default to false');
+  assert.ok(ARMY_BB_SPECS.rifleman.maxRange < 60 && getArmyBbSpec('sniper').maxRange === 62);
+
+  // 1. All 4 gadgets return false in airsoftMode
+  const gWorld = new ArmyWorld({
+    mapId: 'toy_sandbox',
+    perTeam: 6,
+    humanBlue: 1,
+    humanRed: 0,
+    rules: { airsoftMode: true },
+  });
+  const officer = gWorld.soldiers.find((s) => s.team === 'blue' && s.classId === 'officer') || gWorld.soldiers[0];
+  gWorld.setSoldierClass(officer.id, 'officer', true);
+  assert.equal(gWorld.callMortarStrike(officer, -Math.PI / 2, -0.1), false, 'mortar must be disabled in airsoftMode');
+  gWorld.setSoldierClass(officer.id, 'rifleman', true);
+  assert.equal(gWorld.startPlaceSandbag(officer), false, 'sandbag must be disabled in airsoftMode');
+  gWorld.setSoldierClass(officer.id, 'sniper', true);
+  assert.equal(gWorld.startDigTrench(officer), false, 'trench must be disabled in airsoftMode');
+  gWorld.setSoldierClass(officer.id, 'gunner', true);
+  assert.equal(gWorld.throwSmoke(officer, -Math.PI / 2, 0), false, 'smoke must be disabled in airsoftMode');
+
+  // 2. Clear flat firing lane: 80m shot falls short past maxRange, 20m shot flies physically over multiple ticks and eliminates in 1 hit
+  const clearWorld = new ArmyWorld({
+    mapId: 'toy_sandbox',
+    perTeam: 6,
+    humanBlue: 1,
+    humanRed: 1,
+    rules: { airsoftMode: true },
+  });
+  const shooter = clearWorld.soldiers.find((s) => s.team === 'blue');
+  const target = clearWorld.soldiers.find((s) => s.team === 'red');
+  for (const s of clearWorld.soldiers) {
+    if (s.id !== shooter.id && s.id !== target.id) s.alive = false;
+  }
+  clearWorld.setSoldierClass(shooter.id, 'rifleman', true);
+  shooter.alive = true;
+  shooter.pos = { x: -40, y: getArmyGroundHeight(-40, -28, [], 'toy_sandbox'), z: -28 };
+  shooter.vel = { x: 0, y: 0, z: 0 };
+  shooter.yaw = -Math.PI / 2;
+  shooter.pitch = 0;
+  shooter.ads = true;
+  shooter.bloom = 0;
+  shooter.fireCooldown = 0;
+
+  // Test 80m miss (past rifleman BB maxRange 52m)
+  target.alive = true;
+  target.hp = target.maxHp;
+  target.pos = { x: 40, y: getArmyGroundHeight(40, -28, [], 'toy_sandbox'), z: -28 };
+  target.vel = { x: 0, y: 0, z: 0 };
+  assert.equal(clearWorld.fireWeapon(shooter), true);
+  assert.ok(clearWorld.bbProjectiles.length >= 1, 'BB must be spawned as a physical projectile');
+  const shotSnap = clearWorld.consumeSnapshot();
+  assert.equal(shotSnap.bbs.length, 1, 'snapshot must expose active bbs');
+  assert.equal(shotSnap.events.find((e) => e.type === 'shot')?.airsoft, true);
+  for (let i = 0; i < 180; i++) clearWorld._stepBbProjectiles(ARMY_SIM_DT);
+  assert.equal(target.alive, true, '80m shot must not hit past BB maxRange');
+  assert.equal(target.hp, target.maxHp);
+  assert.equal(clearWorld.bbProjectiles.length, 0);
+
+  // Test 20m physical flight + 1-hit elimination
+  target.pos = { x: -20, y: getArmyGroundHeight(-20, -28, [], 'toy_sandbox'), z: -28 };
+  target.hp = target.maxHp;
+  shooter.fireCooldown = 0;
+  shooter.bloom = 0;
+  assert.equal(clearWorld.fireWeapon(shooter), true);
+  assert.equal(target.alive, true, 'BB must NOT be instant hitscan');
+  let hitTick = -1;
+  for (let i = 1; i <= 60; i++) {
+    clearWorld._stepBbProjectiles(ARMY_SIM_DT);
+    if (!target.alive) {
+      hitTick = i;
+      break;
+    }
+  }
+  assert.ok(hitTick >= 5, `BB should take multiple ticks to travel 20m (got hitTick=${hitTick})`);
+  const evs = clearWorld.consumeSnapshot().events;
+  const hitEv = evs.find((e) => e.type === 'hit');
+  const killEv = evs.find((e) => e.type === 'kill');
+  assert.equal(hitEv?.airsoft, true);
+  assert.equal(hitEv?.killed, true);
+  assert.equal(killEv?.airsoft, true);
+  assert.ok(killEv?.weaponName.endsWith('[BB]'));
+
+  // 3. 20s bunker_maze AI skirmish creates zero gadgets with finite coords and shots fired
+  const skirmish = new ArmyWorld({
+    mapId: 'bunker_maze',
+    perTeam: 6,
+    humanBlue: 0,
+    humanRed: 0,
+    aiFill: true,
+    rules: { airsoftMode: true, aiSkill: 'normal' },
+  });
+  let totalShots = 0;
+  for (let i = 0; i < 1200; i++) {
+    const inputs = {};
+    for (const s of skirmish.soldiers) {
+      if (s.alive) inputs[s.id] = computeArmyAiInput(s, skirmish, ARMY_SIM_DT);
+    }
+    skirmish.step(inputs, ARMY_SIM_DT);
+    for (const e of skirmish.events) {
+      if (e.type === 'shot') totalShots++;
+    }
+    skirmish.events.length = 0;
+  }
+  assert.equal(skirmish.trenches.length, 0, 'AI must not dig trenches in airsoftMode');
+  assert.equal(skirmish.sandbags.length, 0, 'AI must not place sandbags in airsoftMode');
+  assert.equal(skirmish.smokeClouds.length, 0, 'AI must not throw smoke in airsoftMode');
+  assert.equal(skirmish.mortarShells.length, 0, 'AI must not call mortars in airsoftMode');
+  assert.ok(totalShots >= 1, `AI should fire shots in 20s bunker_maze skirmish (got ${totalShots})`);
+  for (const s of skirmish.soldiers) {
+    assert.ok(Number.isFinite(s.pos.x) && Number.isFinite(s.pos.y) && Number.isFinite(s.pos.z));
+  }
+
+  // 4. Config persistence & lobby HTML controls
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bs-airsoft-'));
+  try {
+    const cfgPath = path.join(tmpDir, 'config.json');
+    saveConfig({ armyAirsoftMode: true }, cfgPath);
+    assert.equal(loadConfig(cfgPath).armyAirsoftMode, true);
+    assert.equal(sanitizeConfig({}).armyAirsoftMode, false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const armyLobby = fs.readFileSync(path.join(rootDir, 'public', 'army.html'), 'utf8');
+  assert.ok(armyLobby.includes('id="q-army-airsoft"'), 'army.html must include #q-army-airsoft');
+  assert.ok(armyLobby.includes('id="cfg-airsoft-mode"'), 'army.html must include #cfg-airsoft-mode');
+
+  // 5. Airsoft fire rates & SMG ballistics (officer 25RPS -5m/s -5m, gunner 15RPS, rifleman semi-auto, sniper unchanged)
+  assert.equal(ARMY_BB_SPECS.officer.speed, 69);
+  assert.equal(ARMY_BB_SPECS.officer.maxRange, 39);
+  assert.equal(ARMY_BB_SPECS.officer.rpm, 1500);
+  assert.equal(ARMY_BB_SPECS.officer.semiAuto, false);
+  assert.equal(ARMY_BB_SPECS.gunner.rpm, 900);
+  assert.equal(ARMY_BB_SPECS.gunner.semiAuto, false);
+  assert.equal(ARMY_BB_SPECS.rifleman.semiAuto, true);
+  assert.equal(ARMY_BB_SPECS.sniper.speed, 92);
+  assert.equal(ARMY_BB_SPECS.sniper.maxRange, 62);
+
+  const countShotsHeld = (classId, team = 'blue', ticks = 60) => {
+    const w = new ArmyWorld({
+      mapId: 'toy_sandbox',
+      perTeam: 6,
+      humanBlue: 1,
+      humanRed: 0,
+      rules: { airsoftMode: true },
+    });
+    const s = w.soldiers.find((x) => x.team === team);
+    for (const o of w.soldiers) {
+      if (o.id !== s.id) o.alive = false;
+    }
+    w.setSoldierClass(s.id, classId, true);
+    s.alive = true;
+    s.reloadTimer = 0;
+    s.fireCooldown = 0;
+    s.prevFireHeld = false;
+    s.ammo = s.magSize;
+    s.shotsFired = 0;
+    for (let i = 0; i < ticks; i++) {
+      w.step({ [s.id]: { fire: true, aimYaw: s.yaw, aimPitch: 0 } }, ARMY_SIM_DT);
+    }
+    return { shots: s.shotsFired, cooldown: s.fireCooldown };
+  };
+
+  const officerRes = countShotsHeld('officer', 'blue', 60);
+  assert.ok(officerRes.shots >= 24 && officerRes.shots <= 26, `officer should fire ~25 RPS (got ${officerRes.shots})`);
+
+  const gunnerRes = countShotsHeld('gunner', 'red', 60);
+  assert.ok(gunnerRes.shots >= 14 && gunnerRes.shots <= 16, `gunner should fire ~15 RPS (got ${gunnerRes.shots})`);
+
+  const rifleRes = countShotsHeld('rifleman', 'blue', 60);
+  assert.equal(rifleRes.shots, 1, `rifleman should stay strictly semi-auto when fire held (got ${rifleRes.shots})`);
+
+  const sniperRes = countShotsHeld('sniper', 'blue', 1);
+  assert.equal(sniperRes.shots, 1);
+  assert.ok(Math.abs(sniperRes.cooldown - 3.0) < 0.05, `sniper cooldown should stay 3.0s (got ${sniperRes.cooldown})`);
+});
+
+test('ARMY all 8 WW2 firearms (FP and 3P) construct cleanly with distinct silhouettes and finite bounds', () => {
+  const teams = ['blue', 'red'];
+  const getSignature = (obj) => {
+    let verts = 0;
+    let minX = Infinity; let maxX = -Infinity;
+    let minY = Infinity; let maxY = -Infinity;
+    let minZ = Infinity; let maxZ = -Infinity;
+    obj.updateMatrixWorld(true);
+    obj.traverse((node) => {
+      if (!node.isMesh || !node.geometry?.attributes?.position) return;
+      const pos = node.geometry.attributes.position;
+      verts += pos.count;
+      node.geometry.computeBoundingBox();
+      const bb = node.geometry.boundingBox;
+      assert.ok(bb && Number.isFinite(bb.min.x) && Number.isFinite(bb.max.z), 'geometry bounds must be finite');
+      const worldZ0 = bb.min.z + node.position.z;
+      const worldZ1 = bb.max.z + node.position.z;
+      if (bb.min.x + node.position.x < minX) minX = bb.min.x + node.position.x;
+      if (bb.max.x + node.position.x > maxX) maxX = bb.max.x + node.position.x;
+      if (bb.min.y + node.position.y < minY) minY = bb.min.y + node.position.y;
+      if (bb.max.y + node.position.y > maxY) maxY = bb.max.y + node.position.y;
+      if (worldZ0 < minZ) minZ = worldZ0;
+      if (worldZ1 > maxZ) maxZ = worldZ1;
+    });
+    return {
+      verts,
+      lenZ: Number((maxZ - minZ).toFixed(2)),
+      spanX: Number((maxX - minX).toFixed(2)),
+      spanY: Number((maxY - minY).toFixed(2)),
+      key: `${verts}:${(maxZ - minZ).toFixed(2)}:${(maxX - minX).toFixed(2)}`,
+    };
+  };
+
+  const allFpKeys = new Set();
+  const all3pKeys = new Set();
+  const fpByClassTeam = new Map();
+  const tpByClassTeam = new Map();
+
+  for (const team of teams) {
+    const teamFpKeys = new Set();
+    const team3pKeys = new Set();
+    for (const classId of ARMY_CLASS_ORDER) {
+      const fp = createFirstPersonWeapon(team, classId);
+      assert.ok(Number.isFinite(fp.muzzleOffsetZ) && fp.muzzleOffsetZ < -0.45, `${team}:${classId} FP muzzleOffsetZ invalid: ${fp.muzzleOffsetZ}`);
+      assert.ok(fp.boltGroup?.isObject3D, `${team}:${classId} FP weapon must expose boltGroup`);
+      assert.ok(
+        Array.isArray(fp.ejectOffset) && fp.ejectOffset.length === 3 && fp.ejectOffset.every(Number.isFinite),
+        `${team}:${classId} FP weapon must expose finite 3-element ejectOffset`,
+      );
+      if (['thompson', 'bar', 'mp40', 'g43', 'mg34'].includes(fp.weaponId)) {
+        assert.ok(fp.magGroup?.isObject3D, `${fp.weaponId} must expose magGroup for reload animation`);
+      } else {
+        assert.equal(fp.magGroup, null, `${fp.weaponId} internal-clip weapon should set magGroup to null`);
+      }
+      const fpSig = getSignature(fp.group);
+      assert.ok(fpSig.verts > 100, `${team}:${classId} FP weapon should have rich geometry (${fpSig.verts} verts)`);
+      teamFpKeys.add(fpSig.key);
+      allFpKeys.add(fpSig.key);
+      fpByClassTeam.set(`${team}:${classId}`, fpSig);
+
+      const rig = createSoldierMesh(team, classId);
+      const tpSig = getSignature(rig.weaponGroup);
+      assert.ok(tpSig.verts > 100, `${team}:${classId} 3P weapon should have rich geometry (${tpSig.verts} verts)`);
+      team3pKeys.add(tpSig.key);
+      all3pKeys.add(tpSig.key);
+      tpByClassTeam.set(`${team}:${classId}`, tpSig);
+    }
+    assert.equal(teamFpKeys.size, 4, `${team} team must have 4 distinct FP weapon silhouettes`);
+    assert.equal(team3pKeys.size, 4, `${team} team must have 4 distinct 3P weapon silhouettes`);
+  }
+
+  assert.equal(allFpKeys.size, 8, 'all 8 WW2 FP weapons must have distinct geometry signatures');
+  assert.equal(all3pKeys.size, 8, 'all 8 WW2 3P weapons must have distinct geometry signatures');
+  for (const classId of ARMY_CLASS_ORDER) {
+    assert.notEqual(
+      fpByClassTeam.get(`blue:${classId}`).key,
+      fpByClassTeam.get(`red:${classId}`).key,
+      `blue vs red ${classId} FP weapons must differ`,
+    );
+    assert.notEqual(
+      tpByClassTeam.get(`blue:${classId}`).key,
+      tpByClassTeam.get(`red:${classId}`).key,
+      `blue vs red ${classId} 3P weapons must differ`,
+    );
+  }
+});
+
+test('ARMY visual ADS & scope recoil uses spring-damped weapon kick and gentle capped camera pitch', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const rendererJs = fs.readFileSync(path.join(rootDir, 'public', 'js', 'army', 'armyRenderer.js'), 'utf8');
+  const hudJs = fs.readFileSync(path.join(rootDir, 'public', 'js', 'army', 'armyHud.js'), 'utf8');
+  const mainJs = fs.readFileSync(path.join(rootDir, 'public', 'js', 'army', 'armyMain.js'), 'utf8');
+
+  assert.ok(rendererJs.includes('this._fpRecPitch') && rendererJs.includes('this._fpRecZ') && rendererJs.includes('this._scopeKickY'), 'armyRenderer must track spring-damped weapon recoil and scope kick');
+  assert.ok(rendererJs.includes('this.recoilPitch = Math.min(0.055,'), 'camera recoilPitch must stay gently capped to prevent motion sickness');
+  assert.ok(rendererJs.includes('Math.min(adsActive ? 0.075 : 0.12, this._fpRecZ)'), 'ADS weapon kickback must stay safely ahead of camera near plane');
+  assert.ok(rendererJs.includes('scopeKickY: this._scopeKickY'), 'render() must return scopeKickY');
+  assert.ok(hudJs.includes('scopeKickY = 0') && hudJs.includes('h * 0.5 - scopeKickY'), 'armyHud must apply scopeKickY to sniper scope reticle');
+  assert.ok(mainJs.includes('scopeKickY: rendered.scopeKickY || 0') && mainJs.includes('bipodMult:'), 'armyMain must wire stance/airsoft recoil opts and scopeKickY');
+});
+
+test('ARMY snapshot exposes weapon bloom and HUD crosshair expands dynamically with firing spread', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const hudJs = fs.readFileSync(path.join(rootDir, 'public', 'js', 'army', 'armyHud.js'), 'utf8');
+  assert.ok(hudJs.includes('self.bloom') && hudJs.includes('bloomPx'), 'armyHud _drawCrosshair must expand gap using self.bloom');
+
+  const w = new ArmyWorld({ mapId: 'toy_sandbox', perTeam: 6, humanBlue: 1, humanRed: 0 });
+  const s = w.soldiers.find((x) => x.team === 'blue');
+  w.setSoldierClass(s.id, 'officer', true);
+  s.alive = true;
+  s.bloom = 0;
+  s.fireCooldown = 0;
+  const before = w.consumeSnapshot().soldiers.find((x) => x.id === s.id);
+  assert.equal(typeof before.bloom, 'number');
+  assert.equal(before.bloom, 0);
+  assert.equal(w.fireWeapon(s), true);
+  const after = w.consumeSnapshot().soldiers.find((x) => x.id === s.id);
+  assert.ok(after.bloom > before.bloom, `bloom must increase after firing (${before.bloom} -> ${after.bloom})`);
 });

@@ -242,6 +242,8 @@ export class ArmyRenderer {
     this.renderer.setSize(this.width, this.height, false);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this._sizedOnce = true;
 
     this.scene = new THREE.Scene();
@@ -252,17 +254,44 @@ export class ArmyRenderer {
     this.camera = new THREE.PerspectiveCamera(70, this.width / this.height, 0.05, 520);
     this.scene.add(this.camera);
 
-    const hemi = new THREE.HemisphereLight(0xd9e4ec, 0x45493a, 1.05);
+    const hemi = new THREE.HemisphereLight(0xd9e4ec, 0x45493a, 1.02);
     this.scene.add(hemi);
     this._sunDir = new THREE.Vector3(-110, 115, 78).normalize();
-    const sun = new THREE.DirectionalLight(0xffebd0, 1.32);
-    sun.position.copy(this._sunDir).multiplyScalar(210);
+    const sun = new THREE.DirectionalLight(0xffebd0, 1.40);
+    sun.position.copy(this._sunDir).multiplyScalar(175);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.035;
+    sun.shadow.camera.near = 20;
+    sun.shadow.camera.far = 360;
+    sun.shadow.camera.left = -56;
+    sun.shadow.camera.right = 56;
+    sun.shadow.camera.top = 56;
+    sun.shadow.camera.bottom = -56;
+    this.sun = sun;
+    this.sunTarget = new THREE.Object3D();
+    this.scene.add(this.sunTarget);
+    sun.target = this.sunTarget;
     this.scene.add(sun);
     const rim = new THREE.DirectionalLight(0x9fb9cf, 0.42);
     rim.position.set(120, 70, -90);
     this.scene.add(rim);
 
+    // Lightweight procedural PMREM sky IBL environment map for metallic reflections
+    this._envMap = this._buildSkyEnvMap();
+    this.scene.environment = this._envMap;
+
     this.tex = createArmyTextures();
+    const maxAniso = Math.min(8, this.renderer.capabilities?.getMaxAnisotropy?.() || 1);
+    for (const val of Object.values(this.tex)) {
+      if (val?.isTexture) val.anisotropy = maxAniso;
+    }
+    if (this.tex.bump) {
+      for (const val of Object.values(this.tex.bump)) {
+        if (val?.isTexture) val.anisotropy = maxAniso;
+      }
+    }
     this.soldierMeshes = new Map();
     this.coverMeshes = new Map();
     this.trenchMeshes = new Map();
@@ -279,6 +308,16 @@ export class ArmyRenderer {
       blue: new THREE.LineBasicMaterial({ color: 0xffe48a, transparent: true, opacity: 0.9 }),
       red: new THREE.LineBasicMaterial({ color: 0xff9b6a, transparent: true, opacity: 0.9 }),
     };
+    this._bbGeo = new THREE.SphereGeometry(0.055, 6, 5);
+    this._bbMat = new THREE.MeshBasicMaterial({ color: 0xf8fcff });
+    this._bbMeshes = [];
+    this._maxBbMeshes = 260;
+    for (let i = 0; i < this._maxBbMeshes; i++) {
+      const m = new THREE.Mesh(this._bbGeo, this._bbMat);
+      m.visible = false;
+      this.fxGroup.add(m);
+      this._bbMeshes.push(m);
+    }
 
     this.atmoQuality = 'high';
     this._mistPlanes = [];
@@ -301,8 +340,30 @@ export class ArmyRenderer {
 
     this.fpWeapon = null;
     this.fpKey = '';
+    this.fpBoltKick = 0;
+    this._boltCasingSpawned = false;
+    this._fpMuzzleLight = new THREE.PointLight(0xffb454, 0, 7.5, 2.0);
+    this._fpMuzzleLight.position.set(0.15, -0.10, -0.75);
+    this.camera.add(this._fpMuzzleLight);
+    this._fpMuzzleFlashLife = 0;
+    this._fpMuzzleFlash = this._createFpMuzzleFlash();
+    this._shellCasings = [];
+    this._shellGeo = new THREE.CylinderGeometry(0.004, 0.0045, 0.026, 6);
+    this._shellMat = new THREE.MeshStandardMaterial({ color: 0xd4ac4e, roughness: 0.28, metalness: 0.88 });
+    this._ejectTmp = new THREE.Vector3();
     this.recoilPitch = 0;
     this.recoilKickZ = 0;
+    this._fpBaseX = 0.21;
+    this._fpBaseY = -0.19;
+    this._fpBaseZ = -0.34;
+    this._fpRecZ = 0;
+    this._fpRecZVel = 0;
+    this._fpRecPitch = 0;
+    this._fpRecPitchVel = 0;
+    this._fpRecYaw = 0;
+    this._fpRecRoll = 0;
+    this._recoilFovKick = 0;
+    this._scopeKickY = 0;
     this.hitFlinch = 0;
     this.camPos = new THREE.Vector3();
     this.currentFov = 70;
@@ -410,12 +471,19 @@ export class ArmyRenderer {
       stake: new THREE.BoxGeometry(0.09, 0.76, 0.09),
       sideBerm: new THREE.BoxGeometry(0.45, 0.46, 0.95),
     };
-    this._matSandbag = new THREE.MeshStandardMaterial({ map: this.tex.sandbag, roughness: 0.95 });
+    this._matSandbag = new THREE.MeshStandardMaterial({
+      map: this.tex.sandbag,
+      bumpMap: this.tex.bump?.sandbag || null,
+      bumpScale: 0.06,
+      roughness: 0.95,
+    });
     this._sandbagUnitGeo = new THREE.BoxGeometry(0.96, 0.37, 0.78);
     this._sandbagMaxCount = 48;
     this._sandbagInstanced = new THREE.InstancedMesh(this._sandbagUnitGeo, this._matSandbag, this._sandbagMaxCount * 8);
     this._sandbagInstanced.count = 0;
     this._sandbagInstanced.frustumCulled = false;
+    this._sandbagInstanced.castShadow = true;
+    this._sandbagInstanced.receiveShadow = true;
     this.scene.add(this._sandbagInstanced);
     this._sandbagDummy = new THREE.Object3D();
     this._lastSandbagSig = '';
@@ -543,25 +611,26 @@ export class ArmyRenderer {
     const staticWorld = new THREE.Group();
 
     // Shared PBR materials for the European Normandy / Arnhem diorama
-    const matStone = new THREE.MeshStandardMaterial({ map: tex.limestone, roughness: 0.90 });
+    const bump = tex.bump || {};
+    const matStone = new THREE.MeshStandardMaterial({ map: tex.limestone, bumpMap: bump.limestone || null, bumpScale: 0.055, roughness: 0.90 });
     const matStoneTrim = new THREE.MeshStandardMaterial({ color: 0x99907d, roughness: 0.88 });
-    const matBrick = new THREE.MeshStandardMaterial({ map: tex.brick, roughness: 0.90 });
-    const matRoof = new THREE.MeshStandardMaterial({ map: tex.roofTile, roughness: 0.84 });
+    const matBrick = new THREE.MeshStandardMaterial({ map: tex.brick, bumpMap: bump.brick || null, bumpScale: 0.06, roughness: 0.90 });
+    const matRoof = new THREE.MeshStandardMaterial({ map: tex.roofTile, bumpMap: bump.roofTile || null, bumpScale: 0.065, roughness: 0.84 });
     const matSlate = new THREE.MeshStandardMaterial({ color: 0x454d54, roughness: 0.78, metalness: 0.14 });
-    const matConcrete = new THREE.MeshStandardMaterial({ map: tex.concrete, roughness: 0.92 });
-    const matSandbag = new THREE.MeshStandardMaterial({ map: tex.sandbag, roughness: 0.95 });
-    const matCrate = new THREE.MeshStandardMaterial({ map: tex.crate, roughness: 0.84 });
-    const matWood = new THREE.MeshStandardMaterial({ map: tex.woodPlank, roughness: 0.88 });
+    const matConcrete = new THREE.MeshStandardMaterial({ map: tex.concrete, bumpMap: bump.concrete || null, bumpScale: 0.045, roughness: 0.92 });
+    const matSandbag = new THREE.MeshStandardMaterial({ map: tex.sandbag, bumpMap: bump.sandbag || null, bumpScale: 0.06, roughness: 0.95 });
+    const matCrate = new THREE.MeshStandardMaterial({ map: tex.crate, bumpMap: bump.crate || null, bumpScale: 0.045, roughness: 0.84 });
+    const matWood = new THREE.MeshStandardMaterial({ map: tex.woodPlank, bumpMap: bump.woodPlank || null, bumpScale: 0.045, roughness: 0.88 });
     const matDarkWood = new THREE.MeshStandardMaterial({ color: 0x3b2c1e, roughness: 0.90 });
-    const matHedge = new THREE.MeshStandardMaterial({ map: tex.hedge, roughness: 0.98 });
+    const matHedge = new THREE.MeshStandardMaterial({ map: tex.hedge, bumpMap: bump.hedge || null, bumpScale: 0.08, roughness: 0.98 });
     const matWreck = new THREE.MeshStandardMaterial({ color: 0x3b352f, roughness: 0.86, metalness: 0.45 });
     const matWreckDark = new THREE.MeshStandardMaterial({ color: 0x24201c, roughness: 0.90, metalness: 0.35 });
     const matIron = new THREE.MeshStandardMaterial({ color: 0x22262a, roughness: 0.50, metalness: 0.72 });
-    const matWindow = new THREE.MeshStandardMaterial({ map: tex.window, roughness: 0.42, metalness: 0.25 });
+    const matWindow = new THREE.MeshStandardMaterial({ map: tex.window, roughness: 0.24, metalness: 0.45 });
     const matShutterBlue = new THREE.MeshStandardMaterial({ color: 0x4f6473, roughness: 0.84 });
     const matShutterGreen = new THREE.MeshStandardMaterial({ color: 0x465b45, roughness: 0.84 });
     const matLampGlow = new THREE.MeshBasicMaterial({ color: 0xf4e3b2 });
-    const matRoad = new THREE.MeshStandardMaterial({ map: tex.cobble, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -1 });
+    const matRoad = new THREE.MeshStandardMaterial({ map: tex.cobble, bumpMap: bump.cobble || null, bumpScale: 0.065, roughness: 0.88, polygonOffset: true, polygonOffsetFactor: -1 });
     const matDirtLane = new THREE.MeshStandardMaterial({ color: 0x6f644d, roughness: 0.96, polygonOffset: true, polygonOffsetFactor: -1 });
     const matClock = new THREE.MeshStandardMaterial({ map: makeClockTexture(), roughness: 0.65 });
     const matRubble = new THREE.MeshStandardMaterial({ color: 0x777063, roughness: 0.96 });
@@ -601,7 +670,7 @@ export class ArmyRenderer {
       geo.computeVertexNormals();
       const terrain = new THREE.Mesh(
         geo,
-        new THREE.MeshStandardMaterial({ map: tex.grass, vertexColors: true, roughness: 0.96, metalness: 0.0 }),
+        new THREE.MeshStandardMaterial({ map: tex.grass, bumpMap: bump.grass || null, bumpScale: 0.045, vertexColors: true, roughness: 0.96, metalness: 0.0 }),
       );
       this.mapGroup.add(terrain);
 
@@ -775,13 +844,21 @@ export class ArmyRenderer {
       geo.computeVertexNormals();
       const terrain = new THREE.Mesh(
         geo,
-        new THREE.MeshStandardMaterial({ map: tex.beachTerrain, vertexColors: true, roughness: 0.96, metalness: 0.0 }),
+        new THREE.MeshStandardMaterial({ map: tex.beachTerrain, bumpMap: bump.beachTerrain || null, bumpScale: 0.04, vertexColors: true, roughness: 0.96, metalness: 0.0 }),
       );
       this.mapGroup.add(terrain);
 
       // English Channel surf plane + twin translucent white-foam bands along the waterline
       const seaGeo = new THREE.PlaneGeometry(160, size);
-      const seaMat = new THREE.MeshStandardMaterial({ map: tex.water, roughness: 0.24, metalness: 0.26, transparent: true, opacity: 0.88 });
+      const seaMat = new THREE.MeshStandardMaterial({
+        map: tex.water,
+        bumpMap: bump.water || null,
+        bumpScale: 0.04,
+        roughness: 0.22,
+        metalness: 0.35,
+        transparent: true,
+        opacity: 0.88,
+      });
       const sea = new THREE.Mesh(seaGeo, seaMat);
       sea.rotation.x = -Math.PI / 2;
       sea.position.set(-202, -0.35, 0);
@@ -886,7 +963,7 @@ export class ArmyRenderer {
       geo.computeVertexNormals();
       const terrain = new THREE.Mesh(
         geo,
-        new THREE.MeshStandardMaterial({ map: tex.grass, roughness: 0.96, metalness: 0.0 }),
+        new THREE.MeshStandardMaterial({ map: tex.grass, bumpMap: bump.grass || null, bumpScale: 0.045, roughness: 0.96, metalness: 0.0 }),
       );
       this.mapGroup.add(terrain);
 
@@ -894,7 +971,7 @@ export class ArmyRenderer {
       const slabSize = (map.concreteCoreHalf || 96) * 2 + 4;
       const floorSlab = new THREE.Mesh(
         new THREE.PlaneGeometry(slabSize, slabSize),
-        new THREE.MeshStandardMaterial({ map: tex.concrete, color: 0xaab0b4, roughness: 0.94, polygonOffset: true, polygonOffsetFactor: -1 }),
+        new THREE.MeshStandardMaterial({ map: tex.concrete, bumpMap: bump.concrete || null, bumpScale: 0.04, color: 0xaab0b4, roughness: 0.94, polygonOffset: true, polygonOffsetFactor: -1 }),
       );
       floorSlab.rotation.x = -Math.PI / 2;
       floorSlab.position.y = 0.04;
@@ -943,7 +1020,7 @@ export class ArmyRenderer {
       const pos = geo.attributes.position;
       for (let i = 0; i < pos.count; i++) pos.setY(i, getArmyTerrainBaseHeight(pos.getX(i), pos.getZ(i), map));
       geo.computeVertexNormals();
-      this.mapGroup.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex.grass, roughness: 0.96, metalness: 0.0 })));
+      this.mapGroup.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex.grass, bumpMap: bump.grass || null, bumpScale: 0.045, roughness: 0.96, metalness: 0.0 })));
 
       // Cobblestone cloister plaza around B & north/south walkways to A/C
       const cloister = new THREE.Mesh(new THREE.PlaneGeometry(46, 46), matRoad);
@@ -1062,7 +1139,7 @@ export class ArmyRenderer {
       }
       geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
       geo.computeVertexNormals();
-      this.mapGroup.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex.beachTerrain, vertexColors: true, roughness: 0.94, metalness: 0.0 })));
+      this.mapGroup.add(new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: tex.beachTerrain, bumpMap: bump.beachTerrain || null, bumpScale: 0.04, vertexColors: true, roughness: 0.94, metalness: 0.0 })));
 
       const matSandRim = new THREE.MeshStandardMaterial({ color: 0xb9a172, roughness: 0.95 });
       const matSandBowl = new THREE.MeshStandardMaterial({ color: 0x8d764d, roughness: 0.98 });
@@ -1095,7 +1172,7 @@ export class ArmyRenderer {
       geo.computeVertexNormals();
       const terrain = new THREE.Mesh(
         geo,
-        new THREE.MeshStandardMaterial({ map: tex.grass, roughness: 0.96, metalness: 0.0 })
+        new THREE.MeshStandardMaterial({ map: tex.grass, bumpMap: bump.grass || null, bumpScale: 0.045, roughness: 0.96, metalness: 0.0 })
       );
       this.mapGroup.add(terrain);
     }
@@ -1104,7 +1181,15 @@ export class ArmyRenderer {
     if (map.hasCanal) {
     const water = new THREE.Mesh(
       new THREE.PlaneGeometry(ARMY_CANAL.halfWidth * 2.15, size),
-      new THREE.MeshStandardMaterial({ map: tex.water, roughness: 0.25, metalness: 0.28, transparent: true, opacity: 0.88 })
+      new THREE.MeshStandardMaterial({
+        map: tex.water,
+        bumpMap: bump.water || null,
+        bumpScale: 0.04,
+        roughness: 0.22,
+        metalness: 0.35,
+        transparent: true,
+        opacity: 0.88,
+      })
     );
     water.rotation.x = -Math.PI / 2;
     water.position.set(ARMY_CANAL.centerX, ARMY_WATER_LEVEL, 0);
@@ -1403,6 +1488,12 @@ export class ArmyRenderer {
           topBox.rotation.y = 0.28;
           grp.add(topBox);
         }
+        grp.traverse((n) => {
+          if (n.isMesh) {
+            n.castShadow = true;
+            n.receiveShadow = true;
+          }
+        });
         this.scene.add(grp);
         this.coverMeshes.set(c.id, { grp, cover: c });
         continue;
@@ -1828,8 +1919,19 @@ export class ArmyRenderer {
       staticWorld.add(grp);
     }
 
+    // Enable receiveShadow on all ground/terrain planes added to mapGroup so far
+    this.mapGroup.traverse((n) => {
+      if (n.isMesh) n.receiveShadow = true;
+    });
+
     // Batch all static architecture into ~15 merged draw calls!
     const batchedStatic = mergeStaticByMaterial(staticWorld);
+    batchedStatic.traverse((n) => {
+      if (n.isMesh) {
+        n.castShadow = true;
+        n.receiveShadow = true;
+      }
+    });
     this.mapGroup.add(batchedStatic);
 
     // 7. Instanced trees with 2-tier clustered foliage (3 draw calls total)
@@ -1842,6 +1944,12 @@ export class ArmyRenderer {
     const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, map.trees.length);
     const leavesA = new THREE.InstancedMesh(leafGeoA, leafMatA, map.trees.length);
     const leavesB = new THREE.InstancedMesh(leafGeoB, leafMatB, map.trees.length);
+    trunks.castShadow = true;
+    trunks.receiveShadow = true;
+    leavesA.castShadow = true;
+    leavesA.receiveShadow = true;
+    leavesB.castShadow = true;
+    leavesB.receiveShadow = true;
     const dummy = new THREE.Object3D();
     map.trees.forEach((tr, i) => {
       const y = getArmyTerrainBaseHeight(tr.x, tr.z, map);
@@ -1919,36 +2027,139 @@ export class ArmyRenderer {
     return tex;
   }
 
+  _buildSkyEnvMap() {
+    if (!this.renderer || typeof document === 'undefined' || !THREE.PMREMGenerator) return null;
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const envScene = new THREE.Scene();
+      const skyGeo = new THREE.SphereGeometry(20, 24, 16);
+      const skyTex = this._makeSkyDomeTexture();
+      const skyMat = new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide });
+      envScene.add(new THREE.Mesh(skyGeo, skyMat));
+      const rt = pmrem.fromScene(envScene, 0.04);
+      skyGeo.dispose();
+      skyMat.dispose();
+      skyTex.dispose();
+      pmrem.dispose();
+      return rt.texture;
+    } catch {
+      return null;
+    }
+  }
+
+  _createFpMuzzleFlash() {
+    const grp = new THREE.Group();
+    const tex = this._makeRadialTex(96, [
+      [0.0, 'rgba(255,255,235,1.0)'],
+      [0.24, 'rgba(255,214,112,0.92)'],
+      [0.58, 'rgba(255,124,32,0.42)'],
+      [1.0, 'rgba(255,80,16,0.0)'],
+    ]);
+    const mat = new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    const p1 = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 0.26), mat);
+    const p2 = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.24), mat);
+    p2.rotation.y = Math.PI * 0.5;
+    p2.position.z = -0.05;
+    const p3 = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.22), mat);
+    p3.rotation.x = Math.PI * 0.5;
+    p3.position.z = -0.04;
+    grp.add(p1, p2, p3);
+    grp.visible = false;
+    return grp;
+  }
+
+  _spawnShellCasing(fp) {
+    if (!fp?.group || !Array.isArray(fp.ejectOffset)) return;
+    if (this._shellCasings.length >= 28) {
+      const old = this._shellCasings.shift();
+      this.fxGroup.remove(old.mesh);
+    }
+    this._ejectTmp.set(fp.ejectOffset[0], fp.ejectOffset[1], fp.ejectOffset[2]);
+    fp.group.localToWorld(this._ejectTmp);
+    const mesh = new THREE.Mesh(this._shellGeo, this._shellMat);
+    mesh.position.copy(this._ejectTmp);
+    const rightDir = new THREE.Vector3(1, 0, 0).applyQuaternion(this.camera.quaternion);
+    const upDir = new THREE.Vector3(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    const backDir = new THREE.Vector3(0, 0, 1).applyQuaternion(this.camera.quaternion);
+    const vel = new THREE.Vector3()
+      .addScaledVector(rightDir, 1.9 + Math.random() * 1.1)
+      .addScaledVector(upDir, 1.6 + Math.random() * 0.7)
+      .addScaledVector(backDir, -0.2 + (Math.random() - 0.5) * 0.6);
+    this.fxGroup.add(mesh);
+    this._shellCasings.push({
+      mesh,
+      vel,
+      spinX: 16 + Math.random() * 14,
+      spinZ: 12 + Math.random() * 16,
+      life: 0.85,
+    });
+  }
+
+  triggerFpShotFx({ airsoft = false, boltAction = false } = {}) {
+    this.fpBoltKick = boltAction ? 0.0 : 0.044;
+    if (airsoft) return;
+    this._fpMuzzleFlashLife = 0.048;
+    if (this._fpMuzzleFlash) {
+      this._fpMuzzleFlash.visible = true;
+      this._fpMuzzleFlash.rotation.z = Math.random() * Math.PI * 2;
+      const sc = 0.82 + Math.random() * 0.42;
+      this._fpMuzzleFlash.scale.setScalar(sc);
+    }
+    if (this._fpMuzzleLight) {
+      this._fpMuzzleLight.intensity = 3.2;
+    }
+    if (!boltAction && this.fpWeapon?.group?.visible) {
+      this._spawnShellCasing(this.fpWeapon);
+    }
+  }
+
   _makeSkyDomeTexture() {
-    const w = 256;
-    const h = 128;
+    const w = 1024;
+    const h = 512;
     const c = document.createElement('canvas');
     c.width = w;
     c.height = h;
     const ctx = c.getContext('2d');
+    // Richer Normandy overcast sky with sunbreak warmth along the horizon
     const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0.0, '#5f7384');
-    grad.addColorStop(0.32, '#7d909e');
-    grad.addColorStop(0.50, '#a5b0b4');
-    grad.addColorStop(0.58, '#adb2ae');
-    grad.addColorStop(1.0, '#727c77');
+    grad.addColorStop(0.0, '#465c72');
+    grad.addColorStop(0.22, '#698094');
+    grad.addColorStop(0.40, '#96a6b0');
+    grad.addColorStop(0.49, '#c4c2b8');
+    grad.addColorStop(0.54, '#a6aaa4');
+    grad.addColorStop(1.0, '#5a645d');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // Soft overcast Normandy cloud bands
+    // Multi-layered sunlit cumulus & stratus clouds
     let s = 19440606;
     const rnd = () => {
       s = (s * 1664525 + 1013904223) >>> 0;
       return s / 4294967296;
     };
-    for (let i = 0; i < 38; i++) {
+    for (let i = 0; i < 68; i++) {
       const cx = rnd() * w;
-      const cy = 10 + rnd() * (h * 0.42);
-      const rx = 20 + rnd() * 44;
-      const ry = 5 + rnd() * 11;
+      const cy = 26 + rnd() * (h * 0.42);
+      const rx = 44 + rnd() * 110;
+      const ry = 10 + rnd() * 26;
       const cg = ctx.createRadialGradient(cx, cy, 0, cx, cy, rx);
-      const bright = i % 2 === 0;
-      cg.addColorStop(0, bright ? 'rgba(232,235,232,0.22)' : 'rgba(90,104,116,0.18)');
+      const kind = i % 3;
+      if (kind === 0) {
+        cg.addColorStop(0, 'rgba(245,242,232,0.34)');
+        cg.addColorStop(0.55, 'rgba(220,224,222,0.16)');
+      } else if (kind === 1) {
+        cg.addColorStop(0, 'rgba(76,88,102,0.28)');
+        cg.addColorStop(0.55, 'rgba(104,118,130,0.12)');
+      } else {
+        cg.addColorStop(0, 'rgba(232,226,214,0.26)');
+        cg.addColorStop(0.6, 'rgba(182,190,192,0.10)');
+      }
       cg.addColorStop(1, 'rgba(165,176,180,0.0)');
       ctx.save();
       ctx.translate(cx, cy);
@@ -1959,16 +2170,51 @@ export class ArmyRenderer {
       ctx.restore();
     }
 
-    // Subtle pale afternoon sun halo matching directional light azimuth
+    // Warm afternoon sunbreak matching directional light azimuth
     const sunAz = Math.atan2(this._sunDir.x, this._sunDir.z);
-    const sx = ((sunAz / (Math.PI * 2) + 0.75) % 1) * w;
+    const sx = (((sunAz / (Math.PI * 2)) + 0.75) % 1 + 1) % 1 * w;
     const sy = h * 0.34;
-    const sg = ctx.createRadialGradient(sx, sy, 2, sx, sy, 52);
-    sg.addColorStop(0, 'rgba(255,244,218,0.52)');
-    sg.addColorStop(0.35, 'rgba(246,232,202,0.22)');
-    sg.addColorStop(1, 'rgba(246,232,202,0.0)');
+    const sg = ctx.createRadialGradient(sx, sy, 4, sx, sy, 195);
+    sg.addColorStop(0, 'rgba(255,248,224,0.88)');
+    sg.addColorStop(0.18, 'rgba(255,232,188,0.46)');
+    sg.addColorStop(0.52, 'rgba(238,216,180,0.18)');
+    sg.addColorStop(1, 'rgba(238,216,180,0.0)');
     ctx.fillStyle = sg;
     ctx.fillRect(0, 0, w, h);
+
+    // Distant Normandy horizon treeline, farmhouses & church spire silhouette
+    const horizonY = h * 0.505;
+    ctx.fillStyle = 'rgba(72,82,74,0.72)';
+    ctx.beginPath();
+    ctx.moveTo(0, h * 0.58);
+    for (let x = 0; x <= w; x += 4) {
+      const wave = Math.sin(x * 0.025) * 4.5 + Math.sin(x * 0.071) * 3.0 + Math.sin(x * 0.19) * 1.8;
+      ctx.lineTo(x, horizonY - 4 + wave);
+    }
+    ctx.lineTo(w, h * 0.58);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle village church spire & gabled rooftops along distant ridge
+    ctx.fillStyle = 'rgba(64,72,68,0.82)';
+    for (const bx of [140, 412, 680, 912]) {
+      ctx.fillRect(bx, horizonY - 12, 18, 12);
+      ctx.beginPath();
+      ctx.moveTo(bx - 2, horizonY - 12);
+      ctx.lineTo(bx + 9, horizonY - 20);
+      ctx.lineTo(bx + 20, horizonY - 12);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // Normandy steeple silhouette
+    const spX = 434;
+    ctx.fillRect(spX - 4, horizonY - 24, 8, 24);
+    ctx.beginPath();
+    ctx.moveTo(spX - 5, horizonY - 24);
+    ctx.lineTo(spX, horizonY - 46);
+    ctx.lineTo(spX + 5, horizonY - 24);
+    ctx.closePath();
+    ctx.fill();
 
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -2101,6 +2347,9 @@ export class ArmyRenderer {
   setAtmosphereQuality(level = 'high') {
     this.atmoQuality = level === 'low' ? 'low' : 'high';
     const isHigh = this.atmoQuality === 'high';
+    this.renderer.shadowMap.enabled = isHigh;
+    if (this.sun) this.sun.castShadow = isHigh;
+    this.scene.environment = isHigh ? this._envMap : null;
     if (this._dustPoints) this._dustPoints.visible = isHigh;
     this._mistPlanes.forEach((m, i) => {
       m.mesh.visible = isHigh || i < 8;
@@ -2499,9 +2748,40 @@ export class ArmyRenderer {
     });
   }
 
-  kickRecoil(pitch, kickZ = 0.08) {
-    this.recoilPitch = Math.min(0.14, this.recoilPitch + pitch);
-    this.recoilKickZ = Math.min(0.16, this.recoilKickZ + kickZ);
+  kickRecoil(pitch, kickZ = 0.08, opts = {}) {
+    const {
+      yaw = 0.008,
+      boltAction = false,
+      airsoft = false,
+      crouching = false,
+      bipodMult = 1.0,
+      ads = false,
+    } = opts || {};
+    const stanceScale = crouching ? Math.max(0.45, Math.min(0.75, bipodMult || 0.72)) : 1.0;
+    const modeScale = airsoft ? 0.22 : 1.0;
+    const s = stanceScale * modeScale;
+
+    // Gentle camera pitch (keeps background horizon stable to avoid motion sickness)
+    const camPitchScale = ads ? 0.42 : 0.58;
+    this.recoilPitch = Math.min(0.055, this.recoilPitch + pitch * camPitchScale * s);
+    this.recoilKickZ = Math.min(0.16, this.recoilKickZ + kickZ * s);
+
+    // Subtle FOV punch (skipped in airsoft)
+    if (!airsoft) {
+      this._recoilFovKick = Math.min(2.2, this._recoilFovKick + (boltAction ? 1.5 : 0.55 + pitch * 22) * stanceScale);
+    }
+
+    // Crisp spring-damped weapon kickback & muzzle flip (visible sight disruption in ADS!)
+    this._fpRecZVel += (boltAction ? 1.35 : (0.72 + kickZ * 4.5)) * s;
+    this._fpRecPitchVel += (boltAction ? 2.6 : (1.1 + pitch * 48)) * s;
+    const randSign = Math.random() < 0.5 ? -1 : 1;
+    this._fpRecYaw = Math.max(-0.045, Math.min(0.045, this._fpRecYaw + randSign * yaw * 1.4 * s));
+    this._fpRecRoll = Math.max(-0.075, Math.min(0.075, this._fpRecRoll + randSign * (0.022 + yaw * 1.6) * s));
+
+    // Heavy 2D scope reticle kick & smooth settle without shaking the zoomed world
+    if (boltAction) {
+      this._scopeKickY = Math.min(24, this._scopeKickY + (airsoft ? 4 : 19) * stanceScale);
+    }
   }
 
   addHitFlinch(amount = 0.04) {
@@ -2512,10 +2792,18 @@ export class ArmyRenderer {
     const key = `${team}:${classId}`;
     if (this.fpWeapon && this.fpKey === key) return this.fpWeapon;
     if (this.fpWeapon) {
+      if (this._fpMuzzleFlash && this._fpMuzzleFlash.parent === this.fpWeapon.group) {
+        this.fpWeapon.group.remove(this._fpMuzzleFlash);
+      }
       this.camera.remove(this.fpWeapon.group);
     }
     this.fpWeapon = createFirstPersonWeapon(team, classId);
     this.fpKey = key;
+    if (this._fpMuzzleFlash) {
+      this._fpMuzzleFlash.position.set(0, 0.022, this.fpWeapon.muzzleOffsetZ);
+      this._fpMuzzleFlash.visible = false;
+      this.fpWeapon.group.add(this._fpMuzzleFlash);
+    }
     this.camera.add(this.fpWeapon.group);
     return this.fpWeapon;
   }
@@ -2531,13 +2819,67 @@ export class ArmyRenderer {
     };
   }
 
+  _syncBbs(snapshot) {
+    const bbs = Array.isArray(snapshot?.bbs) ? snapshot.bbs : [];
+    const n = Math.min(bbs.length, this._maxBbMeshes);
+    for (let i = 0; i < n; i++) {
+      const b = bbs[i];
+      const m = this._bbMeshes[i];
+      m.position.set(b.x, b.y, b.z);
+      m.visible = true;
+    }
+    for (let i = n; i < this._maxBbMeshes; i++) {
+      this._bbMeshes[i].visible = false;
+    }
+  }
+
   render(snapshot, viewOpts, dt) {
-    // Decay FX & subtle canal current
-    this.recoilPitch *= Math.exp(-15 * dt);
+    // Decay FX & subtle canal current (gentle camera settle + spring-damped weapon kick)
+    this.recoilPitch *= Math.exp(-11 * dt);
     this.recoilKickZ *= Math.exp(-18 * dt);
+    const rdt = Math.min(0.04, Math.max(0, dt));
+    if (rdt > 0) {
+      // Critically damped springs for shoulder kickback (Z) & muzzle flip (pitch)
+      this._fpRecZVel += (-220 * this._fpRecZ - 24 * this._fpRecZVel) * rdt;
+      this._fpRecZ = Math.max(-0.01, Math.min(0.12, this._fpRecZ + this._fpRecZVel * rdt));
+      this._fpRecPitchVel += (-185 * this._fpRecPitch - 20 * this._fpRecPitchVel) * rdt;
+      this._fpRecPitch = Math.max(-0.03, Math.min(0.24, this._fpRecPitch + this._fpRecPitchVel * rdt));
+    }
+    this._fpRecYaw *= Math.exp(-16 * dt);
+    this._fpRecRoll *= Math.exp(-15 * dt);
+    this._recoilFovKick *= Math.exp(-18 * dt);
+    this._scopeKickY *= Math.exp(-9.5 * dt);
+    if (this._scopeKickY < 0.05) this._scopeKickY = 0;
+    this.fpBoltKick *= Math.exp(-26 * dt);
     this.hitFlinch *= Math.exp(-12 * dt);
+    if (this._fpMuzzleFlashLife > 0) {
+      this._fpMuzzleFlashLife = Math.max(0, this._fpMuzzleFlashLife - dt);
+      if (this._fpMuzzleFlash && this._fpMuzzleFlashLife <= 0) {
+        this._fpMuzzleFlash.visible = false;
+      }
+    }
+    if (this._fpMuzzleLight && this._fpMuzzleLight.intensity > 0.01) {
+      this._fpMuzzleLight.intensity *= Math.exp(-32 * dt);
+      if (this._fpMuzzleLight.intensity < 0.02) this._fpMuzzleLight.intensity = 0;
+    }
+    for (let i = this._shellCasings.length - 1; i >= 0; i--) {
+      const sc = this._shellCasings[i];
+      sc.life -= dt;
+      if (sc.life <= 0) {
+        this.fxGroup.remove(sc.mesh);
+        this._shellCasings.splice(i, 1);
+      } else {
+        sc.vel.y -= 9.81 * dt;
+        sc.mesh.position.addScaledVector(sc.vel, dt);
+        sc.mesh.rotation.x += sc.spinX * dt;
+        sc.mesh.rotation.z += sc.spinZ * dt;
+      }
+    }
     if (this.tex?.water) {
       this.tex.water.offset.y = (this.tex.water.offset.y + dt * 0.035) % 1;
+      if (this.tex.bump?.water) {
+        this.tex.bump.water.offset.y = this.tex.water.offset.y;
+      }
     }
 
     for (let i = this.tracers.length - 1; i >= 0; i--) {
@@ -2655,6 +2997,7 @@ export class ArmyRenderer {
     if (snapMapId !== this.currentMapId) {
       this.loadMap(snapMapId);
     }
+    this._syncBbs(snapshot);
 
     // Sync destructible cover visibility
     for (const [id, entry] of this.coverMeshes.entries()) {
@@ -2669,6 +3012,12 @@ export class ArmyRenderer {
       let grp = this.trenchMeshes.get(tr.id);
       if (!grp) {
         grp = this._buildTrenchMesh(tr);
+        grp.traverse((n) => {
+          if (n.isMesh) {
+            n.castShadow = true;
+            n.receiveShadow = true;
+          }
+        });
         this.scene.add(grp);
         this.trenchMeshes.set(tr.id, grp);
       }
@@ -2788,6 +3137,12 @@ export class ArmyRenderer {
       if (!entry || entry.classId !== s.classId || entry.team !== s.team) {
         if (entry) this.scene.remove(entry.root);
         entry = createSoldierMesh(s.team, s.classId);
+        entry.root.traverse((n) => {
+          if (n.isMesh) {
+            n.castShadow = true;
+            n.receiveShadow = true;
+          }
+        });
         this.scene.add(entry.root);
         this.soldierMeshes.set(s.id, entry);
       }
@@ -2816,6 +3171,22 @@ export class ArmyRenderer {
     if (this._contactShadows) {
       this._contactShadows.count = shadowCount;
       this._contactShadows.instanceMatrix.needsUpdate = true;
+    }
+
+    // Texel-snapped directional sun shadow frustum tracking around active focus
+    if (this.sun?.castShadow && this.sunTarget) {
+      const focusX = isOverview ? (viewOpts?.overview?.targetX ?? 0) : (self?.pos?.[0] ?? 0);
+      const focusZ = isOverview ? (viewOpts?.overview?.targetZ ?? 0) : (self?.pos?.[2] ?? 0);
+      const texelStep = 112 / 2048;
+      const sx = Math.round(focusX / texelStep) * texelStep;
+      const sz = Math.round(focusZ / texelStep) * texelStep;
+      this.sunTarget.position.set(sx, 0, sz);
+      this.sun.position.set(
+        sx + this._sunDir.x * 175,
+        this._sunDir.y * 175,
+        sz + this._sunDir.z * 175,
+      );
+      this.sunTarget.updateMatrixWorld();
     }
 
     // Camera & First-person weapon
@@ -2872,7 +3243,7 @@ export class ArmyRenderer {
       const targetFov = !self.alive ? 64 : (binoActive ? 24 : (adsActive ? wp.adsFov : (self.sprinting ? 78 : 70)));
       const fovRate = !self.alive ? 4 : 15;
       this.currentFov += (targetFov - this.currentFov) * (1 - Math.exp(-fovRate * dt));
-      this.camera.fov = this.currentFov;
+      this.camera.fov = this.currentFov + this._recoilFovKick * (useScope ? 0.5 : 1.0);
       this.camera.updateProjectionMatrix();
 
       if (!self.alive) {
@@ -2965,16 +3336,48 @@ export class ArmyRenderer {
         const boltPhase = (self.boltTimer || 0) > 0 ? Math.sin(Math.min(1, self.boltTimer / (wp.boltCycleSec || 2.0)) * Math.PI) : 0;
         const tx = (adsActive ? 0.0 : 0.21) - boltPhase * 0.035;
         const ty = (adsActive ? -0.048 : -0.19) + reloadDip - boltPhase * 0.055;
-        const tz = (adsActive ? -0.19 : -0.34) + this.recoilKickZ + boltPhase * 0.05;
-        fp.group.position.x += (tx + bobX - fp.group.position.x) * Math.min(1, 18 * dt);
-        fp.group.position.y += (ty - bobY - fp.group.position.y) * Math.min(1, 18 * dt);
-        fp.group.position.z += (tz - fp.group.position.z) * Math.min(1, 20 * dt);
-        fp.group.rotation.x = self.sprinting ? -0.22 : (self.reloadTimer > 0 ? -0.35 : (boltPhase > 0 ? -0.18 * boltPhase : this.recoilPitch * 0.6));
-        fp.group.rotation.y = self.sprinting ? 0.35 : (boltPhase > 0 ? -0.12 * boltPhase : 0);
-        // Subtle tactile roll tilt while reloading, working bolt action, or leaning
-        fp.group.rotation.z = (self.reloadTimer > 0
-          ? 0.36 * Math.sin(Math.min(1, self.reloadTimer / wp.reloadSec) * Math.PI)
-          : (boltPhase > 0 ? 0.28 * boltPhase : 0)) - poseOff.lean * 0.12;
+        const tz = (adsActive ? -0.19 : -0.34) + boltPhase * 0.05;
+        const lerpF = Math.min(1, 18 * dt);
+        this._fpBaseX += (tx + bobX - this._fpBaseX) * lerpF;
+        this._fpBaseY += (ty - bobY - this._fpBaseY) * lerpF;
+        this._fpBaseZ += (tz - this._fpBaseZ) * Math.min(1, 20 * dt);
+        const recZClamped = Math.min(adsActive ? 0.075 : 0.12, this._fpRecZ);
+        fp.group.position.set(
+          this._fpBaseX,
+          this._fpBaseY + this._fpRecPitch * (adsActive ? 0.055 : 0.09),
+          this._fpBaseZ + recZClamped,
+        );
+        if (self.sprinting) {
+          fp.group.rotation.set(-0.22, 0.35, -poseOff.lean * 0.12);
+        } else if (self.reloadTimer > 0) {
+          fp.group.rotation.set(-0.35, 0, 0.36 * Math.sin(Math.min(1, self.reloadTimer / wp.reloadSec) * Math.PI) - poseOff.lean * 0.12);
+        } else if (boltPhase > 0) {
+          fp.group.rotation.set(-0.18 * boltPhase, -0.12 * boltPhase, 0.28 * boltPhase - poseOff.lean * 0.12);
+        } else {
+          fp.group.rotation.set(
+            this._fpRecPitch * (adsActive ? 0.85 : 1.15),
+            this._fpRecYaw * (adsActive ? 0.65 : 1.0),
+            -poseOff.lean * 0.12 + this._fpRecRoll * (adsActive ? 0.70 : 1.15),
+          );
+        }
+
+        // Reciprocating bolt / op-rod / charging-handle kick & bolt-action shell ejection
+        if (fp.boltGroup) {
+          fp.boltGroup.position.z = boltPhase > 0 ? (0.055 * boltPhase) : this.fpBoltKick;
+        }
+        if (wp.boltAction && (self.boltTimer || 0) > 0) {
+          if (boltPhase > 0.85 && !this._boltCasingSpawned && !snapshot.rules?.airsoftMode) {
+            this._boltCasingSpawned = true;
+            this._spawnShellCasing(fp);
+          }
+        } else {
+          this._boltCasingSpawned = false;
+        }
+        // Detachable magazine drop & reinsert during reload
+        if (fp.magGroup) {
+          const reloadFrac = self.reloadTimer > 0 ? Math.min(1, self.reloadTimer / Math.max(0.1, wp.reloadSec)) : 0;
+          fp.magGroup.position.y = reloadFrac > 0 ? (-0.16 * Math.sin(reloadFrac * Math.PI)) : 0;
+        }
       }
     }
 
@@ -3044,6 +3447,6 @@ export class ArmyRenderer {
       ? getArmySmokeDensityAt({ x: this.camera.position.x, y: this.camera.position.y, z: this.camera.position.z }, activeSmokes)
       : 0;
 
-    return { projectedFlags, projectedSoldiers, useScope, sunGlare, inSmokeDensity };
+    return { projectedFlags, projectedSoldiers, useScope, sunGlare, inSmokeDensity, scopeKickY: this._scopeKickY };
   }
 }

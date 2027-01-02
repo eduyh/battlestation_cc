@@ -4,24 +4,23 @@ import * as THREE from 'three';
 import { getTankSpec } from '../../games/tank/tankTypes.js';
 
 let _cachedArmorTex = null;
+let _cachedArmorBumpTex = null;
 let _cachedTrackBaseTex = null;
 
 function canUseCanvas() {
   return typeof document !== 'undefined' && typeof document.createElement === 'function';
 }
 
-function getArmorTexture() {
-  if (_cachedArmorTex) return _cachedArmorTex;
-  if (!canUseCanvas()) return null;
-
+function buildArmorCanvas() {
+  const size = 256;
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
+  canvas.width = size;
+  canvas.height = size;
   const ctx = canvas.getContext('2d');
 
   // Neutral bright base so material.color drives exact tank tint cleanly
   ctx.fillStyle = '#ececec';
-  ctx.fillRect(0, 0, 128, 128);
+  ctx.fillRect(0, 0, size, size);
 
   // Subtle rolled-homogeneous-armor micro grain (deterministic LCG)
   let seed = 1337;
@@ -29,51 +28,105 @@ function getArmorTexture() {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 4294967296;
   };
-  for (let i = 0; i < 650; i++) {
-    const x = Math.floor(rand() * 128);
-    const y = Math.floor(rand() * 128);
-    const v = 222 + Math.floor(rand() * 30);
+  for (let i = 0; i < 2400; i++) {
+    const x = Math.floor(rand() * size);
+    const y = Math.floor(rand() * size);
+    const v = 216 + Math.floor(rand() * 36);
     ctx.fillStyle = `rgb(${v},${v},${v})`;
     ctx.fillRect(x, y, 2, 2);
   }
 
   // Welded armor plate seam lines
-  ctx.strokeStyle = 'rgba(70, 70, 68, 0.24)';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(2, 2, 124, 60);
-  ctx.strokeRect(2, 66, 60, 60);
-  ctx.strokeRect(66, 66, 60, 60);
+  ctx.strokeStyle = 'rgba(58, 58, 56, 0.30)';
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(4, 4, 248, 120);
+  ctx.strokeRect(4, 132, 120, 120);
+  ctx.strokeRect(132, 132, 120, 120);
 
-  // Subtle edge highlights along seams
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
-  ctx.lineWidth = 1;
+  // Crisp edge highlights along weld beads
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(4, 4);
-  ctx.lineTo(124, 4);
-  ctx.moveTo(4, 68);
-  ctx.lineTo(124, 68);
+  ctx.moveTo(8, 8); ctx.lineTo(248, 8);
+  ctx.moveTo(8, 136); ctx.lineTo(248, 136);
   ctx.stroke();
 
-  // Rivet dots near seams
-  ctx.fillStyle = 'rgba(55, 55, 52, 0.30)';
-  for (let x = 10; x < 122; x += 14) {
-    ctx.fillRect(x, 6, 2, 2);
-    ctx.fillRect(x, 56, 2, 2);
-    ctx.fillRect(x, 70, 2, 2);
+  // Rivet rows near plate seams
+  for (let x = 20; x < 244; x += 26) {
+    for (const y of [12, 114, 140]) {
+      ctx.fillStyle = 'rgba(48, 48, 45, 0.38)';
+      ctx.beginPath();
+      ctx.arc(x, y, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+      ctx.beginPath();
+      ctx.arc(x - 0.8, y - 0.8, 1.0, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
-  // Faint lower-edge weathering / dust grime
-  const grad = ctx.createLinearGradient(0, 88, 0, 128);
-  grad.addColorStop(0, 'rgba(130, 120, 95, 0)');
-  grad.addColorStop(1, 'rgba(105, 96, 76, 0.22)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 88, 128, 40);
+  // Faint vertical oil/rain weathering streaks
+  for (let i = 0; i < 20; i++) {
+    const sx = rand() * size;
+    const sh = 40 + rand() * 110;
+    const sg = ctx.createLinearGradient(0, 0, 0, sh);
+    sg.addColorStop(0, 'rgba(62, 58, 48, 0.14)');
+    sg.addColorStop(1, 'rgba(62, 58, 48, 0)');
+    ctx.fillStyle = sg;
+    ctx.fillRect(sx, 0, 3 + rand() * 6, sh);
+  }
 
+  // Subtle lower-edge dust grime
+  const grad = ctx.createLinearGradient(0, 176, 0, 256);
+  grad.addColorStop(0, 'rgba(130, 120, 95, 0)');
+  grad.addColorStop(1, 'rgba(105, 96, 76, 0.24)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 176, 256, 80);
+  return canvas;
+}
+
+function getArmorTexture() {
+  if (_cachedArmorTex) return _cachedArmorTex;
+  if (!canUseCanvas()) return null;
+
+  const canvas = buildArmorCanvas();
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   if ('SRGBColorSpace' in THREE) tex.colorSpace = THREE.SRGBColorSpace;
   _cachedArmorTex = tex;
+  return tex;
+}
+
+function getArmorBumpTexture() {
+  if (_cachedArmorBumpTex) return _cachedArmorBumpTex;
+  if (!canUseCanvas()) return null;
+
+  const srcCanvas = buildArmorCanvas();
+  const size = srcCanvas.width;
+  const bc = document.createElement('canvas');
+  bc.width = size;
+  bc.height = size;
+  const bctx = bc.getContext('2d');
+  const sctx = srcCanvas.getContext('2d');
+  const src = sctx.getImageData(0, 0, size, size);
+  const dst = bctx.createImageData(size, size);
+  const sd = src.data;
+  const dd = dst.data;
+  for (let i = 0; i < sd.length; i += 4) {
+    const lum = Math.max(0, Math.min(255, Math.round(sd[i] * 0.299 + sd[i + 1] * 0.587 + sd[i + 2] * 0.114)));
+    dd[i] = lum;
+    dd[i + 1] = lum;
+    dd[i + 2] = lum;
+    dd[i + 3] = 255;
+  }
+  bctx.putImageData(dst, 0, 0);
+
+  const tex = new THREE.CanvasTexture(bc);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  if ('NoColorSpace' in THREE) tex.colorSpace = THREE.NoColorSpace;
+  _cachedArmorBumpTex = tex;
   return tex;
 }
 
@@ -226,6 +279,10 @@ function makeMuzzleFlash() {
   core.position.z = -0.1;
   flash.add(core);
 
+  flash.userData.noShadow = true;
+  flash.traverse((obj) => {
+    obj.userData.noShadow = true;
+  });
   flash.visible = false;
   return flash;
 }
@@ -295,22 +352,27 @@ export function createTankMesh(tankType, team = 'blue') {
   const root = new THREE.Group();
 
   const armorTex = getArmorTexture();
+  const armorBump = getArmorBumpTexture();
   const hullMat = new THREE.MeshStandardMaterial({
     color: spec.hullColor,
     map: armorTex || undefined,
-    roughness: 0.84,
-    metalness: 0.20,
+    bumpMap: armorBump || undefined,
+    bumpScale: 0.025,
+    roughness: 0.72,
+    metalness: 0.28,
   });
   const turretMat = new THREE.MeshStandardMaterial({
     color: spec.turretColor,
     map: armorTex || undefined,
-    roughness: 0.82,
-    metalness: 0.22,
+    bumpMap: armorBump || undefined,
+    bumpScale: 0.025,
+    roughness: 0.70,
+    metalness: 0.30,
   });
   const steelMat = new THREE.MeshStandardMaterial({
     color: 0x32363b,
-    roughness: 0.56,
-    metalness: 0.62,
+    roughness: 0.42,
+    metalness: 0.74,
   });
   const rubberMat = new THREE.MeshStandardMaterial({
     color: 0x1d1f21,

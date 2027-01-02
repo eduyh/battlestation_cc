@@ -51,6 +51,28 @@ export const ARMY_MAX_SOLDIERS = 32;
 export const ARMY_BATTLE_SIZES = Object.freeze([6, 8, 12, 16]);
 export const ARMY_AI_SKILLS = Object.freeze(['rookie', 'normal', 'veteran']);
 
+export const ARMY_BB_SPECS = Object.freeze({
+  officer: Object.freeze({ speed: 69, maxRange: 39, hopLift: 9.2, drag: 0.72, rpm: 1500, semiAuto: false }),
+  rifleman: Object.freeze({ speed: 82, maxRange: 52, hopLift: 9.4, drag: 0.62, rpm: null, semiAuto: true }),
+  sniper: Object.freeze({ speed: 92, maxRange: 62, hopLift: 9.6, drag: 0.50, rpm: null, semiAuto: true }),
+  gunner: Object.freeze({ speed: 76, maxRange: 46, hopLift: 9.2, drag: 0.68, rpm: 900, semiAuto: false }),
+});
+
+export function getArmyBbSpec(classId) {
+  return ARMY_BB_SPECS[normalizeArmyClass(classId)] || ARMY_BB_SPECS.rifleman;
+}
+
+export function getEffectiveWeaponFireSpec(wp, classId, airsoftMode = false) {
+  if (!airsoftMode) {
+    return { rpm: wp.rpm, semiAuto: Boolean(wp.semiAuto) };
+  }
+  const bbSpec = getArmyBbSpec(classId);
+  return {
+    rpm: Number.isFinite(bbSpec.rpm) ? bbSpec.rpm : wp.rpm,
+    semiAuto: typeof bbSpec.semiAuto === 'boolean' ? bbSpec.semiAuto : Boolean(wp.semiAuto),
+  };
+}
+
 export function normalizeArmyAiSkill(skill) {
   return ARMY_AI_SKILLS.includes(skill) ? skill : 'normal';
 }
@@ -73,6 +95,7 @@ export const DEFAULT_ARMY_RULES = Object.freeze({
   showMarkers: true,
   allowTps: true,
   explosiveFriendlyFire: true,
+  airsoftMode: false,
 });
 
 export function defaultArmyAiName(team, classId, id) {
@@ -298,6 +321,8 @@ export class ArmyWorld {
     this.soldiers = [];
     this.mortarShells = [];
     this._nextMortarId = 1;
+    this.bbProjectiles = [];
+    this._nextBbId = 1;
     this._rngState = (opts.seed ?? 19440606) >>> 0;
 
     this.applyRoster(roster);
@@ -491,6 +516,7 @@ export class ArmyWorld {
     if (typeof partial.showMarkers === 'boolean') r.showMarkers = partial.showMarkers;
     if (typeof partial.allowTps === 'boolean') r.allowTps = partial.allowTps;
     if (typeof partial.explosiveFriendlyFire === 'boolean') r.explosiveFriendlyFire = partial.explosiveFriendlyFire;
+    if (typeof partial.airsoftMode === 'boolean') r.airsoftMode = partial.airsoftMode;
     if (ARMY_AI_SKILLS.includes(partial.aiSkill)) {
       r.aiSkill = partial.aiSkill;
       for (const s of this.soldiers) {
@@ -691,6 +717,7 @@ export class ArmyWorld {
     this.smokeClouds = [];
     this.events = [];
     this.mortarShells = [];
+    this.bbProjectiles = [];
     for (const f of this.flags) {
       f.owner = null;
       f.progress = 0;
@@ -782,7 +809,10 @@ export class ArmyWorld {
 
     s.ammo--;
     s.shotsFired++;
-    s.fireCooldown = 60 / wp.rpm;
+    const fireSpec = getEffectiveWeaponFireSpec(wp, s.classId, Boolean(this.rules.airsoftMode));
+    const shotInterval = 60 / fireSpec.rpm;
+    const carry = (!fireSpec.semiAuto && s.fireCooldown < 0 && s.fireCooldown > -shotInterval) ? s.fireCooldown : 0;
+    s.fireCooldown = Math.max(0.0001, shotInterval + carry);
     if (wp.boltAction && s.ammo > 0) {
       // Hold scope/reticle for follow-through (1.0s) so the shooter sees the shot land before cycling bolt
       const delay = wp.boltDelaySec ?? 1.0;
@@ -812,6 +842,54 @@ export class ArmyWorld {
     const dir = getAimDir(s.yaw + jYaw, Math.max(-1.35, Math.min(1.35, s.pitch + jPitch)));
 
     const p0 = getSoldierAdsOrigin(s);
+    s.bloom = Math.min(wp.maxBloom, s.bloom + wp.bloomPerShot);
+
+    if (this.rules.airsoftMode) {
+      const bbSpec = getArmyBbSpec(s.classId);
+      const startOffset = 0.45;
+      const sx = p0.x + dir.x * startOffset;
+      const sy = p0.y + dir.y * startOffset;
+      const sz = p0.z + dir.z * startOffset;
+      if (this.bbProjectiles.length >= 300) {
+        this.bbProjectiles.shift();
+      }
+      this.bbProjectiles.push({
+        id: this._nextBbId++,
+        shooterId: s.id,
+        team: s.team,
+        classId: s.classId,
+        weaponId: wp.id,
+        weaponName: wp.name,
+        x: sx,
+        y: sy,
+        z: sz,
+        vx: dir.x * bbSpec.speed,
+        vy: dir.y * bbSpec.speed,
+        vz: dir.z * bbSpec.speed,
+        initSpeed: bbSpec.speed,
+        hopLift: bbSpec.hopLift,
+        drag: bbSpec.drag,
+        maxRange: bbSpec.maxRange,
+        dist: 0,
+        age: 0,
+      });
+      this.emitEvent({
+        type: 'shot',
+        shooterId: s.id,
+        team: s.team,
+        weaponId: wp.id,
+        boltAction: Boolean(wp.boltAction),
+        airsoft: true,
+        p0: [sx, sy, sz],
+        p1: [sx + dir.x * bbSpec.maxRange, sy + dir.y * bbSpec.maxRange, sz + dir.z * bbSpec.maxRange],
+        hitKind: 'bb',
+      });
+      if (s.ammo === 0 && wp.pingOnEmpty) {
+        this.startReload(s);
+      }
+      return true;
+    }
+
     const p1 = {
       x: p0.x + dir.x * wp.range,
       y: p0.y + dir.y * wp.range,
@@ -839,8 +917,6 @@ export class ArmyWorld {
       z: p0.z + (p1.z - p0.z) * bestT,
     };
 
-    s.bloom = Math.min(wp.maxBloom, s.bloom + wp.bloomPerShot);
-
     // Visual tracer stays strictly ON the ADS ray line (never drops below cover lips!)
     const startOffset = Math.min(0.45, bestT * wp.range * 0.5);
     const tracerStart = [
@@ -861,65 +937,7 @@ export class ArmyWorld {
     });
 
     if (hitSoldier) {
-      const dist = bestT * wp.range;
-      let falloff = 1.0;
-      if (dist > wp.falloffStart) {
-        const u = Math.min(1, (dist - wp.falloffStart) / Math.max(1, wp.falloffEnd - wp.falloffStart));
-        falloff = 1 - u * (1 - wp.minDmgMult);
-      }
-      const dmg = Math.round(wp.dmg * falloff * (hitHead ? wp.headMult : 1.0));
-      s.shotsHit++;
-      s.damageDealt += dmg;
-      hitSoldier.hp = Math.max(0, hitSoldier.hp - dmg);
-      hitSoldier.timeSinceDamaged = 0;
-      const killed = hitSoldier.hp <= 0;
-
-      this.emitEvent({
-        type: 'hit',
-        attackerId: s.id,
-        targetId: hitSoldier.id,
-        attackerPos: [s.pos.x, s.pos.y, s.pos.z],
-        impactPos: [endPos.x, endPos.y, endPos.z],
-        damage: dmg,
-        headshot: hitHead,
-        killed,
-      });
-
-      if (killed) {
-        hitSoldier.alive = false;
-        hitSoldier.respawnTimer = ARMY_RESPAWN_SEC;
-        hitSoldier.deaths++;
-        hitSoldier.ads = false;
-        hitSoldier.sprinting = false;
-        const hLen = Math.hypot(dir.x, dir.z) || 1;
-        const bx = dir.x / hLen;
-        const bz = dir.z / hLen;
-        const vFwdX = -Math.sin(hitSoldier.yaw);
-        const vFwdZ = -Math.cos(hitSoldier.yaw);
-        const vRgtX = Math.cos(hitSoldier.yaw);
-        const vRgtZ = -Math.sin(hitSoldier.yaw);
-        hitSoldier.deathHitFwd = Number((bx * vFwdX + bz * vFwdZ).toFixed(3));
-        hitSoldier.deathHitRight = Number((bx * vRgtX + bz * vRgtZ).toFixed(3));
-        hitSoldier.deathHeadshot = Boolean(hitHead);
-        hitSoldier.deathStyle = (hitSoldier.id + hitSoldier.deaths) % 3;
-        s.kills++;
-        if (hitHead) s.headshots++;
-        this.tickets[hitSoldier.team] = Math.max(0, this.tickets[hitSoldier.team] - 1);
-        this.emitEvent({
-          type: 'kill',
-          killerId: s.id,
-          killerName: s.name,
-          killerTeam: s.team,
-          killerClassId: s.classId,
-          killerPos: [Number(s.pos.x.toFixed(2)), Number(s.pos.y.toFixed(2)), Number(s.pos.z.toFixed(2))],
-          dist: Math.round(Math.hypot(hitSoldier.pos.x - s.pos.x, hitSoldier.pos.z - s.pos.z)),
-          victimId: hitSoldier.id,
-          victimName: hitSoldier.name,
-          victimTeam: hitSoldier.team,
-          weaponName: wp.name,
-          headshot: hitHead,
-        });
-      }
+      this._applyWeaponHit(s, wp, hitSoldier, hitHead, dir, endPos, bestT * wp.range, { airsoft: false });
     } else if (coverHit && coverHit.kind === 'cover' && coverHit.cover?.destructible) {
       this.damageCover(coverHit.cover, wp.dmg * 0.45 * (wp.coverDmgMult || 1.0), s.id);
     } else if (coverHit && coverHit.kind === 'trench' && coverHit.cover) {
@@ -935,7 +953,155 @@ export class ArmyWorld {
     return true;
   }
 
+  _applyWeaponHit(s, wp, hitSoldier, hitHead, dir, endPos, dist, { airsoft = false } = {}) {
+    let dmg;
+    if (airsoft) {
+      dmg = Math.max(1, hitSoldier.hp);
+    } else {
+      let falloff = 1.0;
+      if (dist > wp.falloffStart) {
+        const u = Math.min(1, (dist - wp.falloffStart) / Math.max(1, wp.falloffEnd - wp.falloffStart));
+        falloff = 1 - u * (1 - wp.minDmgMult);
+      }
+      dmg = Math.round(wp.dmg * falloff * (hitHead ? wp.headMult : 1.0));
+    }
+    if (s) {
+      s.shotsHit++;
+      s.damageDealt += dmg;
+    }
+    hitSoldier.hp = Math.max(0, hitSoldier.hp - dmg);
+    hitSoldier.timeSinceDamaged = 0;
+    const killed = hitSoldier.hp <= 0;
+
+    const attackerPos = s ? [s.pos.x, s.pos.y, s.pos.z] : [endPos.x, endPos.y, endPos.z];
+    this.emitEvent({
+      type: 'hit',
+      attackerId: s ? s.id : null,
+      targetId: hitSoldier.id,
+      attackerPos,
+      impactPos: [endPos.x, endPos.y, endPos.z],
+      damage: dmg,
+      headshot: hitHead,
+      killed,
+      ...(airsoft ? { airsoft: true } : {}),
+    });
+
+    if (killed) {
+      hitSoldier.alive = false;
+      hitSoldier.respawnTimer = ARMY_RESPAWN_SEC;
+      hitSoldier.deaths++;
+      hitSoldier.ads = false;
+      hitSoldier.sprinting = false;
+      const hLen = Math.hypot(dir.x, dir.z) || 1;
+      const bx = dir.x / hLen;
+      const bz = dir.z / hLen;
+      const vFwdX = -Math.sin(hitSoldier.yaw);
+      const vFwdZ = -Math.cos(hitSoldier.yaw);
+      const vRgtX = Math.cos(hitSoldier.yaw);
+      const vRgtZ = -Math.sin(hitSoldier.yaw);
+      hitSoldier.deathHitFwd = Number((bx * vFwdX + bz * vFwdZ).toFixed(3));
+      hitSoldier.deathHitRight = Number((bx * vRgtX + bz * vRgtZ).toFixed(3));
+      hitSoldier.deathHeadshot = Boolean(hitHead);
+      hitSoldier.deathStyle = (hitSoldier.id + hitSoldier.deaths) % 3;
+      if (s) {
+        s.kills++;
+        if (hitHead) s.headshots++;
+      }
+      this.tickets[hitSoldier.team] = Math.max(0, this.tickets[hitSoldier.team] - 1);
+      const killerPos = s
+        ? [Number(s.pos.x.toFixed(2)), Number(s.pos.y.toFixed(2)), Number(s.pos.z.toFixed(2))]
+        : [Number(endPos.x.toFixed(2)), Number(endPos.y.toFixed(2)), Number(endPos.z.toFixed(2))];
+      const killDist = s
+        ? Math.round(Math.hypot(hitSoldier.pos.x - s.pos.x, hitSoldier.pos.z - s.pos.z))
+        : Math.round(dist);
+      this.emitEvent({
+        type: 'kill',
+        killerId: s ? s.id : null,
+        killerName: s ? s.name : 'BB',
+        killerTeam: s ? s.team : (hitSoldier.team === 'blue' ? 'red' : 'blue'),
+        killerClassId: s ? s.classId : 'rifleman',
+        killerPos,
+        dist: killDist,
+        victimId: hitSoldier.id,
+        victimName: hitSoldier.name,
+        victimTeam: hitSoldier.team,
+        weaponName: airsoft ? `${wp.name} [BB]` : wp.name,
+        headshot: hitHead,
+        ...(airsoft ? { airsoft: true } : {}),
+      });
+    }
+  }
+
+  _stepBbProjectiles(dt) {
+    if (!this.bbProjectiles.length) return;
+    for (let i = this.bbProjectiles.length - 1; i >= 0; i--) {
+      const bb = this.bbProjectiles[i];
+      bb.age += dt;
+      const prev = { x: bb.x, y: bb.y, z: bb.z };
+      const dragMult = Math.max(0.25, 1 - bb.drag * dt);
+      bb.vx *= dragMult;
+      bb.vy *= dragMult;
+      bb.vz *= dragMult;
+      const spd = Math.hypot(bb.vx, bb.vy, bb.vz);
+      const hopFactor = Math.max(0, Math.min(1.05, spd / Math.max(1, bb.initSpeed)));
+      bb.vy += (bb.hopLift * hopFactor - 9.81) * dt;
+
+      const next = {
+        x: bb.x + bb.vx * dt,
+        y: bb.y + bb.vy * dt,
+        z: bb.z + bb.vz * dt,
+      };
+      const segDist = Math.hypot(next.x - prev.x, next.y - prev.y, next.z - prev.z);
+      const coverHit = raycastArmyCover(prev, next, this.coverStates, this.trenches, this.sandbags, this.mapId);
+      let bestT = coverHit ? coverHit.t : 1.0;
+      let hitSoldier = null;
+      let hitHead = false;
+
+      for (const other of this.soldiers) {
+        if (!other.alive || other.team === bb.team || other.id === bb.shooterId) continue;
+        const sh = raycastSoldierHit(prev, next, other);
+        if (sh && sh.t < bestT) {
+          bestT = sh.t;
+          hitSoldier = other;
+          hitHead = sh.headshot;
+        }
+      }
+
+      if (hitSoldier) {
+        const endPos = {
+          x: prev.x + (next.x - prev.x) * bestT,
+          y: prev.y + (next.y - prev.y) * bestT,
+          z: prev.z + (next.z - prev.z) * bestT,
+        };
+        const dirLen = Math.max(1e-5, spd);
+        const dir = { x: bb.vx / dirLen, y: bb.vy / dirLen, z: bb.vz / dirLen };
+        const shooter = this.getSoldier(bb.shooterId);
+        const wp = getArmyWeaponSpec(bb.team, bb.classId);
+        this._applyWeaponHit(shooter, wp, hitSoldier, hitHead, dir, endPos, bb.dist + segDist * bestT, { airsoft: true });
+        this.bbProjectiles.splice(i, 1);
+        continue;
+      }
+
+      if (coverHit) {
+        // Plastic 6mm BBs bounce/drop off walls & sandbags without damaging cover
+        this.bbProjectiles.splice(i, 1);
+        continue;
+      }
+
+      bb.x = next.x;
+      bb.y = next.y;
+      bb.z = next.z;
+      bb.dist += segDist;
+
+      const groundY = getArmyGroundHeight(bb.x, bb.z, this.trenches, this.mapId);
+      if (bb.y <= groundY || bb.dist >= bb.maxRange || bb.age >= 2.2) {
+        this.bbProjectiles.splice(i, 1);
+      }
+    }
+  }
+
   startDigTrench(s) {
+    if (this.rules.airsoftMode) return false;
     if (!s || !s.alive || this.matchEnded) return false;
     if (s.classId !== 'sniper' || s.trenchCooldown > 0 || s.digTimer > 0 || s.reloadTimer > 0) return false;
     const check = validateArmyTrenchSite(s.pos, s.yaw, this.coverStates, this.trenches, this.mapId);
@@ -1028,6 +1194,7 @@ export class ArmyWorld {
   }
 
   startPlaceSandbag(s) {
+    if (this.rules.airsoftMode) return false;
     if (!s || !s.alive || this.matchEnded) return false;
     if (s.classId !== 'rifleman' || s.sandbagCooldown > 0 || s.buildTimer > 0 || s.digTimer > 0 || s.reloadTimer > 0) return false;
     const check = validateArmySandbagSite(s.pos, s.yaw, this.coverStates, this.trenches, this.sandbags, this.mapId);
@@ -1125,6 +1292,7 @@ export class ArmyWorld {
   }
 
   throwSmoke(s, aimYaw = s?.yaw ?? 0, aimPitch = s?.pitch ?? 0) {
+    if (this.rules.airsoftMode) return false;
     if (!s || !s.alive || this.matchEnded) return false;
     if (s.classId !== 'gunner' || (s.smokeCooldown || 0) > 0 || s.reloadTimer > 0) return false;
     const tDist = Math.max(ARMY_SMOKE_THROW_MIN_DIST, Math.min(ARMY_SMOKE_THROW_MAX_DIST, 20 + aimPitch * 22));
@@ -1211,6 +1379,7 @@ export class ArmyWorld {
   }
 
   callMortarStrike(s, aimYaw = s?.yaw ?? 0, aimPitch = s?.pitch ?? 0) {
+    if (this.rules.airsoftMode) return false;
     if (!s || !s.alive || this.matchEnded) return false;
     if (s.classId !== 'officer' || s.mortarCooldown > 0) return false;
     const activeTeamShells = this.mortarShells.filter((m) => m.team === s.team).length;
@@ -1445,6 +1614,7 @@ export class ArmyWorld {
     if (this.matchEnded && this.matchResult) return this.matchResult;
     this.matchEnded = true;
     this.mortarShells = [];
+    this.bbProjectiles = [];
     const bT = Math.max(0, Math.ceil(this.tickets.blue));
     const rT = Math.max(0, Math.ceil(this.tickets.red));
     const winner = bT > rT ? 'blue' : (rT > bT ? 'red' : 'draw');
@@ -1575,6 +1745,7 @@ export class ArmyWorld {
     this.simTime += dt;
     if (this.matchEnded) {
       this.mortarShells = [];
+      this.bbProjectiles = [];
       for (const s of this.soldiers) {
         s.vel.x = 0;
         s.vel.z = 0;
@@ -1612,8 +1783,14 @@ export class ArmyWorld {
         continue;
       }
 
+      const fireSpec = getEffectiveWeaponFireSpec(wp, s.classId, Boolean(this.rules.airsoftMode));
       if (s.spotTimer > 0) s.spotTimer = Math.max(0, s.spotTimer - dt);
-      if (s.fireCooldown > 0) s.fireCooldown = Math.max(0, s.fireCooldown - dt);
+      if (s.fireCooldown > 0) {
+        s.fireCooldown -= dt;
+        if (s.fireCooldown < 0 && (!inp.fire || fireSpec.semiAuto || this.matchEnded)) {
+          s.fireCooldown = 0;
+        }
+      }
       if (s.boltDelayTimer > 0) {
         s.boltDelayTimer = Math.max(0, s.boltDelayTimer - dt);
         if (s.boltDelayTimer <= 0 && s.reloadTimer <= 0 && s.ammo > 0 && wp.boltAction) {
@@ -1724,7 +1901,7 @@ export class ArmyWorld {
 
       const calledMortar = Boolean(inp.callMortar && !this.matchEnded && this.callMortarStrike(s, s.yaw, s.pitch));
       const fireHeld = Boolean(inp.fire && !this.matchEnded);
-      const canFire = !workingNow && !calledMortar && (wp.semiAuto ? (fireHeld && !s.prevFireHeld) : fireHeld);
+      const canFire = !workingNow && !calledMortar && (fireSpec.semiAuto ? (fireHeld && !s.prevFireHeld) : fireHeld);
       if (canFire && !s.sprinting) {
         this.fireWeapon(s);
       }
@@ -1762,6 +1939,7 @@ export class ArmyWorld {
       resolveSoldierCollision(s.pos, SOLDIER_RADIUS, this.coverStates, this.trenches, this.sandbags, this.mapId);
     }
 
+    this._stepBbProjectiles(dt);
     this._stepMortars(dt);
     this._stepSmokes(dt);
     this._stepFlags(dt);
@@ -1847,6 +2025,13 @@ export class ArmyWorld {
           warnSec: m.warnSec,
           radius: m.radius,
         })),
+      bbs: this.bbProjectiles.map((b) => ({
+        id: b.id,
+        team: b.team,
+        x: Number(b.x.toFixed(2)),
+        y: Number(b.y.toFixed(2)),
+        z: Number(b.z.toFixed(2)),
+      })),
       soldiers: this.soldiers.map((s) => ({
         id: s.id,
         name: s.name,
@@ -1869,6 +2054,7 @@ export class ArmyWorld {
         peekUp: Number((s.peekUp || 0).toFixed(3)),
         ammo: s.ammo,
         magSize: s.magSize,
+        bloom: Number((s.bloom || 0).toFixed(4)),
         reloadTimer: Number(s.reloadTimer.toFixed(2)),
         boltDelayTimer: Number((s.boltDelayTimer || 0).toFixed(2)),
         boltTimer: Number(s.boltTimer.toFixed(2)),

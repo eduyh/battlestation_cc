@@ -8,6 +8,7 @@ import { loadConfig, sanitizeConfig, saveConfig } from '../server/config.js';
 import { createGameServer } from '../server/index.js';
 import { computeTankAiInput } from '../games/tank/TankAi.js';
 import { TANK_RULE_PRESETS, normalizeTankRules } from '../games/tank/tankModes.js';
+import { createTankMesh } from '../docs/js/tank/tankMesh.js';
 import {
   BUILDINGS,
   CAP_ZONES,
@@ -1760,4 +1761,26 @@ test('TANK binds KeyZ as optics/binoculars toggle for Mac trackpad users', () =>
   assert.ok(tankMainJs.includes("if (viewMode === 'gunner' || mouseZoom || padLtGunnerActive)"), 'tankMain wheel must handle padLtGunnerActive');
   assert.ok(tankHtml.includes('右クリック / Shift（長押し）・Z（切替）'), 'tank.html must document Z optics toggle');
   assert.ok(driveCtrl.includes('ハッチ閉鎖中（H / 十字↓で開放）'), 'closed-hatch toast should mention H key');
+});
+
+test('TANK visual overhaul enables shadows, PMREM IBL, bump/water textures, muzzle blast lights, and all 16 tank meshes', () => {
+  const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+  const rendererJs = fs.readFileSync(path.join(rootDir, 'public', 'js', 'tank', 'tankRenderer.js'), 'utf8');
+  const texturesJs = fs.readFileSync(path.join(rootDir, 'public', 'js', 'tank', 'tankTextures.js'), 'utf8');
+  const meshJs = fs.readFileSync(path.join(rootDir, 'public', 'js', 'tank', 'tankMesh.js'), 'utf8');
+
+  assert.ok(rendererJs.includes('PCFSoftShadowMap'), 'tankRenderer must enable PCFSoftShadowMap');
+  assert.ok(rendererJs.includes('PMREMGenerator'), 'tankRenderer must bake procedural sky IBL via PMREMGenerator');
+  assert.ok(rendererJs.includes('this.sunTarget') && rendererJs.includes('230 / 2048'), 'tankRenderer must texel-snap sunTarget');
+  assert.ok(rendererJs.includes('_muzzleLights'), 'tankRenderer must pool transient cannon muzzle lights');
+  for (const key of ['waterTex', 'waterBump', 'roadBump', 'plazaBump', 'sandbagBump']) {
+    assert.ok(texturesJs.includes(key), `tankTextures must export ${key}`);
+  }
+  assert.ok(meshJs.includes('getArmorBumpTexture') && meshJs.includes('bumpScale: 0.025'), 'tankMesh must wire armor bumpMap');
+
+  for (const spec of TANK_TYPE_LIST) {
+    const entry = createTankMesh(spec.id, 'blue');
+    assert.ok(entry.root && entry.turretGroup && entry.barrelGroup, `${spec.id} mesh must build cleanly`);
+    assert.equal(entry.muzzleFlash?.userData?.noShadow, true, `${spec.id} muzzleFlash must opt out of shadow casting`);
+  }
 });

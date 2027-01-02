@@ -30,10 +30,31 @@ function finalizeTexture(canvas, { repeatX = 1, repeatY = 1, isColor = true, wra
   tex.wrapS = wrap;
   tex.wrapT = wrap;
   tex.repeat.set(repeatX, repeatY);
-  if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   tex.anisotropy = 4;
   tex.needsUpdate = true;
   return tex;
+}
+
+function makeBumpFromCanvas(srcCanvas, { repeatX = 1, repeatY = 1, wrap = THREE.RepeatWrapping } = {}) {
+  const w = srcCanvas.width;
+  const h = srcCanvas.height;
+  const bc = makeCanvas(w, h);
+  const bctx = bc.getContext('2d');
+  const sctx = srcCanvas.getContext('2d');
+  const src = sctx.getImageData(0, 0, w, h);
+  const dst = bctx.createImageData(w, h);
+  const sd = src.data;
+  const dd = dst.data;
+  for (let i = 0; i < sd.length; i += 4) {
+    const lum = clampByte(sd[i] * 0.299 + sd[i + 1] * 0.587 + sd[i + 2] * 0.114);
+    dd[i] = lum;
+    dd[i + 1] = lum;
+    dd[i + 2] = lum;
+    dd[i + 3] = 255;
+  }
+  bctx.putImageData(dst, 0, 0);
+  return finalizeTexture(bc, { repeatX, repeatY, isColor: false, wrap });
 }
 
 function buildGroundDetailTexture() {
@@ -222,7 +243,7 @@ function buildMudPatchTexture() {
   return finalizeTexture(c, { repeatX: 1, repeatY: 1, isColor: true, wrap: THREE.ClampToEdgeWrapping });
 }
 
-function buildRoadTexture() {
+function buildRoadTextures() {
   const w = 256;
   const h = 256;
   const c = makeCanvas(w, h);
@@ -254,21 +275,24 @@ function buildRoadTexture() {
   }
 
   // Scattered gravel & track tread impressions
-  for (let i = 0; i < 950; i++) {
+  for (let i = 0; i < 1200; i++) {
     const x = Math.floor(hash2(i, 21) * w);
     const y = Math.floor(hash2(i, 22) * h);
     const dark = hash2(i, 23) < 0.5;
-    ctx.fillStyle = dark ? 'rgba(54,44,32,0.22)' : 'rgba(205,190,162,0.18)';
+    ctx.fillStyle = dark ? 'rgba(54,44,32,0.24)' : 'rgba(205,190,162,0.20)';
     ctx.fillRect(x, y, 2, 2);
   }
-  return finalizeTexture(c, { repeatX: 1, repeatY: 28, isColor: true });
+  return {
+    roadTex: finalizeTexture(c, { repeatX: 1, repeatY: 28, isColor: true }),
+    roadBump: makeBumpFromCanvas(c, { repeatX: 1, repeatY: 28 }),
+  };
 }
 
-function buildPlazaTexture() {
+function buildPlazaTextures() {
   const size = 256;
   const c = makeCanvas(size, size);
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#575046';
+  ctx.fillStyle = '#47423a';
   ctx.fillRect(0, 0, size, size);
 
   const rows = 16;
@@ -284,7 +308,10 @@ function buildPlazaTexture() {
       ctx.fillRect(col * cw + off + 1.5, r * rh + 1.5, cw - 3, rh - 3);
     }
   }
-  return finalizeTexture(c, { repeatX: 16, repeatY: 16, isColor: true });
+  return {
+    plazaTex: finalizeTexture(c, { repeatX: 16, repeatY: 16, isColor: true }),
+    plazaBump: makeBumpFromCanvas(c, { repeatX: 16, repeatY: 16 }),
+  };
 }
 
 function buildBrickCanvas(hex, bumpOnly = false) {
@@ -431,30 +458,58 @@ function buildStoneCanvas(bumpOnly = false) {
   return c;
 }
 
-function buildSandbagTexture() {
-  const size = 128;
+function buildSandbagTextures() {
+  const size = 256;
   const c = makeCanvas(size, size);
   const ctx = c.getContext('2d');
   ctx.fillStyle = '#9b8a6b';
   ctx.fillRect(0, 0, size, size);
 
   // Subtle burlap weave
-  for (let y = 0; y < size; y += 4) {
-    ctx.fillStyle = y % 8 === 0 ? 'rgba(60,48,32,0.16)' : 'rgba(220,205,172,0.12)';
-    ctx.fillRect(0, y, size, 1);
+  for (let y = 0; y < size; y += 6) {
+    ctx.fillStyle = y % 12 === 0 ? 'rgba(60,48,32,0.18)' : 'rgba(220,205,172,0.14)';
+    ctx.fillRect(0, y, size, 2);
   }
-  for (let x = 0; x < size; x += 6) {
-    ctx.fillStyle = 'rgba(55,44,28,0.12)';
-    ctx.fillRect(x, 0, 1, size);
+  for (let x = 0; x < size; x += 8) {
+    ctx.fillStyle = 'rgba(55,44,28,0.14)';
+    ctx.fillRect(x, 0, 2, size);
   }
   // Center seam crease
-  ctx.strokeStyle = 'rgba(52,40,24,0.38)';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(52,40,24,0.44)';
+  ctx.lineWidth = 4;
   ctx.beginPath();
   ctx.moveTo(0, size * 0.5);
   ctx.lineTo(size, size * 0.5);
   ctx.stroke();
-  return finalizeTexture(c, { repeatX: 1, repeatY: 1, isColor: true });
+  return {
+    sandbagTex: finalizeTexture(c, { repeatX: 1, repeatY: 1, isColor: true }),
+    sandbagBump: makeBumpFromCanvas(c, { repeatX: 1, repeatY: 1 }),
+  };
+}
+
+function buildWaterTextures() {
+  const size = 256;
+  const c = makeCanvas(size, size);
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#24586f';
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 280; i++) {
+    const x = hash2(i, 91) * size;
+    const y = hash2(i, 92) * size;
+    const rx = 10 + hash2(i, 93) * 26;
+    const ry = 2 + hash2(i, 94) * 3.8;
+    const bright = i % 2 === 0;
+    ctx.fillStyle = bright ? 'rgba(165,212,228,0.24)' : 'rgba(14,38,52,0.28)';
+    for (const ox of [-size, 0, size]) {
+      ctx.beginPath();
+      ctx.ellipse(x + ox, y, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  return {
+    waterTex: finalizeTexture(c, { repeatX: 6, repeatY: 28, isColor: true }),
+    waterBump: makeBumpFromCanvas(c, { repeatX: 6, repeatY: 28 }),
+  };
 }
 
 function buildShadowTexture() {
@@ -471,36 +526,97 @@ function buildShadowTexture() {
 }
 
 function buildSkyTexture() {
-  const w = 512;
-  const h = 256;
+  const w = 1024;
+  const h = 512;
   const c = makeCanvas(w, h);
   const ctx = c.getContext('2d');
 
-  // Sunlit European late-afternoon sky gradient
+  // Rich sunlit European late-afternoon sky gradient
   const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0.00, '#4476a8');
-  grad.addColorStop(0.32, '#73a3cc');
-  grad.addColorStop(0.49, '#c7d8e2');
-  grad.addColorStop(0.54, '#e6d8c0');
-  grad.addColorStop(0.62, '#a7b8c0');
-  grad.addColorStop(1.00, '#62737c');
+  grad.addColorStop(0.00, '#325d8a');
+  grad.addColorStop(0.24, '#5a8ab8');
+  grad.addColorStop(0.42, '#9ec0d8');
+  grad.addColorStop(0.495, '#e2d8c5');
+  grad.addColorStop(0.54, '#c2c4be');
+  grad.addColorStop(1.00, '#5a686e');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  // Soft sunlit clouds along upper horizon band
-  for (let i = 0; i < 42; i++) {
+  // Multi-layered sunlit cumulus & stratus clouds wrapping seamlessly across x
+  for (let i = 0; i < 84; i++) {
     const cx = hash2(i, 71) * w;
-    const cy = h * (0.24 + hash2(i, 72) * 0.22);
-    const rx = 20 + hash2(i, 73) * 58;
-    const ry = 6 + hash2(i, 74) * 14;
-    const alpha = 0.08 + hash2(i, 75) * 0.16;
-    ctx.fillStyle = `rgba(255,248,236,${alpha})`;
+    const cy = h * (0.14 + hash2(i, 72) * 0.32);
+    const rx = 44 + hash2(i, 73) * 120;
+    const ry = 10 + hash2(i, 74) * 28;
+    const kind = i % 3;
+    const a0 = kind === 0 ? 0.34 : (kind === 1 ? 0.24 : 0.26);
     for (const ox of [-w, 0, w]) {
-      ctx.beginPath();
-      ctx.ellipse(cx + ox, cy, rx, ry, 0, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.save();
+      ctx.translate(cx + ox, cy);
+      ctx.scale(1, ry / rx);
+      const cg = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+      if (kind === 0) {
+        cg.addColorStop(0, `rgba(255,250,238,${a0})`);
+        cg.addColorStop(0.55, `rgba(232,232,226,${a0 * 0.5})`);
+      } else if (kind === 1) {
+        cg.addColorStop(0, `rgba(92,108,128,${a0})`);
+        cg.addColorStop(0.6, `rgba(128,144,160,${a0 * 0.45})`);
+      } else {
+        cg.addColorStop(0, `rgba(248,236,214,${a0})`);
+        cg.addColorStop(0.55, `rgba(206,214,220,${a0 * 0.4})`);
+      }
+      cg.addColorStop(1, 'rgba(190,206,218,0)');
+      ctx.fillStyle = cg;
+      ctx.fillRect(-rx, -rx, rx * 2, rx * 2);
+      ctx.restore();
     }
   }
+
+  // Warm sun glow halo aligned with directional light azimuth (220, 320, 140)
+  const sunAz = Math.atan2(220, 140);
+  const sx = (((sunAz / (Math.PI * 2)) + 0.75) % 1 + 1) % 1 * w;
+  const sy = h * 0.28;
+  const sg = ctx.createRadialGradient(sx, sy, 6, sx, sy, 210);
+  sg.addColorStop(0, 'rgba(255,250,226,0.92)');
+  sg.addColorStop(0.20, 'rgba(255,234,186,0.48)');
+  sg.addColorStop(0.55, 'rgba(240,214,174,0.18)');
+  sg.addColorStop(1, 'rgba(240,214,174,0)');
+  ctx.fillStyle = sg;
+  ctx.fillRect(0, 0, w, h);
+
+  // Distant rolling hills, treeline, and European village roofs/spire along horizon
+  const horizonY = h * 0.505;
+  ctx.fillStyle = 'rgba(72,84,78,0.68)';
+  ctx.beginPath();
+  ctx.moveTo(0, h * 0.58);
+  for (let x = 0; x <= w; x += 4) {
+    const wave = Math.sin(x * 0.018) * 6.5 + Math.sin(x * 0.055) * 3.5 + Math.sin(x * 0.16) * 2.0;
+    ctx.lineTo(x, horizonY - 5 + wave);
+  }
+  ctx.lineTo(w, h * 0.58);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = 'rgba(60,68,66,0.78)';
+  for (const bx of [185, 495, 760]) {
+    ctx.fillRect(bx, horizonY - 11, 18, 11);
+    ctx.beginPath();
+    ctx.moveTo(bx - 2, horizonY - 11);
+    ctx.lineTo(bx + 9, horizonY - 18);
+    ctx.lineTo(bx + 20, horizonY - 11);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Distant steeple silhouette
+  const spX = 516;
+  ctx.fillRect(spX - 4, horizonY - 22, 8, 22);
+  ctx.beginPath();
+  ctx.moveTo(spX - 5, horizonY - 22);
+  ctx.lineTo(spX, horizonY - 42);
+  ctx.lineTo(spX + 5, horizonY - 22);
+  ctx.closePath();
+  ctx.fill();
+
   return finalizeTexture(c, { repeatX: 1, repeatY: 1, isColor: true, wrap: THREE.RepeatWrapping });
 }
 
@@ -548,54 +664,73 @@ function buildCapBadgeTexture(id) {
 }
 
 function buildHouseFacadeCanvas(hex, isBrick = false) {
-  const size = 256;
+  const size = 512;
   const c = makeCanvas(size, size);
   const ctx = c.getContext('2d');
   const base = isBrick ? buildBrickCanvas(hex, false) : buildPlasterCanvas(hex, false);
-  ctx.drawImage(base, 0, 0);
+  ctx.drawImage(base, 0, 0, size, size);
 
   // Baked upper stone cornice band under eaves
   ctx.fillStyle = '#d0c6b5';
-  ctx.fillRect(0, 0, size, 12);
+  ctx.fillRect(0, 0, size, 24);
   ctx.fillStyle = 'rgba(20,16,12,0.28)';
-  ctx.fillRect(0, 12, size, 5);
+  ctx.fillRect(0, 24, size, 10);
 
   // Baked lower stone foundation plinth
   ctx.fillStyle = '#7e786e';
-  ctx.fillRect(0, size - 32, size, 32);
-  ctx.fillStyle = 'rgba(20,16,12,0.32)';
-  ctx.fillRect(0, size - 34, size, 3);
+  ctx.fillRect(0, size - 64, size, 64);
+  ctx.fillStyle = 'rgba(20,16,12,0.34)';
+  ctx.fillRect(0, size - 68, size, 6);
 
-  // 2 upper-floor & 2 lower-floor dark windows with green wooden shutters
+  // 2 upper-floor & 2 lower-floor multi-pane windows with shutters, lintels & sills
   const drawWin = (cx, cy, w, h, hasShutters = true) => {
     const x = cx - w * 0.5;
     const y = cy - h * 0.5;
     if (hasShutters) {
       ctx.fillStyle = '#3b4d3e';
-      ctx.fillRect(x - 10, y, 9, h);
-      ctx.fillRect(x + w + 1, y, 9, h);
+      ctx.fillRect(x - 20, y, 18, h);
+      ctx.fillRect(x + w + 2, y, 18, h);
+      ctx.fillStyle = 'rgba(20,26,20,0.35)';
+      for (let sy = y + 8; sy < y + h - 4; sy += 10) {
+        ctx.fillRect(x - 19, sy, 16, 2);
+        ctx.fillRect(x + w + 3, sy, 16, 2);
+      }
     }
     ctx.fillStyle = '#c8bfb0';
-    ctx.fillRect(x - 2, y - 3, w + 4, 4);
-    ctx.fillRect(x - 3, y + h, w + 6, 4);
-    ctx.fillStyle = '#1b2026';
+    ctx.fillRect(x - 4, y - 6, w + 8, 8);
+    ctx.fillRect(x - 6, y + h, w + 12, 8);
+    const wg = ctx.createLinearGradient(x, y, x + w, y + h);
+    wg.addColorStop(0, '#2c3a46');
+    wg.addColorStop(0.45, '#192026');
+    wg.addColorStop(1, '#101418');
+    ctx.fillStyle = wg;
     ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = 'rgba(195,190,178,0.45)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(205,198,184,0.55)';
+    ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.moveTo(cx, y); ctx.lineTo(cx, y + h);
     ctx.moveTo(x, cy); ctx.lineTo(x + w, cy);
+    ctx.moveTo(x, y + h * 0.25); ctx.lineTo(x + w, y + h * 0.25);
     ctx.stroke();
   };
-  drawWin(74, 86, 36, 48, true);
-  drawWin(182, 86, 36, 48, true);
-  drawWin(74, 178, 34, 42, true);
-  // Subtle wooden entrance door on lower right
+  drawWin(148, 172, 72, 96, true);
+  drawWin(364, 172, 72, 96, true);
+  drawWin(148, 356, 68, 84, true);
+  // Subtle wooden entrance door with plank lines & iron handle on lower right
   ctx.fillStyle = '#4b3322';
-  ctx.fillRect(166, 158, 32, 66);
-  ctx.strokeStyle = '#2d1e14';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(166, 158, 32, 66);
+  ctx.fillRect(332, 316, 64, 132);
+  ctx.strokeStyle = '#241810';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(332, 316, 64, 132);
+  for (let dx = 348; dx < 392; dx += 16) {
+    ctx.beginPath();
+    ctx.moveTo(dx, 316); ctx.lineTo(dx, 448);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#202428';
+  ctx.beginPath();
+  ctx.arc(384, 386, 4, 0, Math.PI * 2);
+  ctx.fill();
   return c;
 }
 
@@ -612,15 +747,25 @@ export function createBattlefieldTextures() {
   const stoneTex = finalizeTexture(buildStoneCanvas(false), { repeatX: 2, repeatY: 1.5, isColor: true });
   const stoneBump = finalizeTexture(buildStoneCanvas(true), { repeatX: 2, repeatY: 1.5, isColor: false });
 
+  const { roadTex, roadBump } = buildRoadTextures();
+  const { plazaTex, plazaBump } = buildPlazaTextures();
+  const { sandbagTex, sandbagBump } = buildSandbagTextures();
+  const { waterTex, waterBump } = buildWaterTextures();
+
   return {
     groundTex: buildGroundDetailTexture(),
     groundBump: buildGroundBumpTexture(),
     urbanGroundTex: buildUrbanGroundTexture(),
     craterTex: buildCraterTexture(),
     mudPatchTex: buildMudPatchTexture(),
-    roadTex: buildRoadTexture(),
-    plazaTex: buildPlazaTexture(),
-    sandbagTex: buildSandbagTexture(),
+    roadTex,
+    roadBump,
+    plazaTex,
+    plazaBump,
+    sandbagTex,
+    sandbagBump,
+    waterTex,
+    waterBump,
     shadowTex: buildShadowTexture(),
     skyTex: buildSkyTexture(),
     beamTex: buildBeamTexture(),

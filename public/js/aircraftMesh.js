@@ -59,6 +59,76 @@ function createSkinTexture(baseHex, seedInit = 101) {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2, 2);
+  tex.anisotropy = 8;
+  return tex;
+}
+
+let _cachedSkinBumpTex = null;
+
+function getSkinBumpTexture() {
+  if (_cachedSkinBumpTex) return _cachedSkinBumpTex;
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, size, size);
+
+  // Faint brushed aluminum micro-grain streaks
+  let seed = 7919;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let i = 0; i < 420; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const len = 18 + rand() * 64;
+    const bright = rand() > 0.5;
+    ctx.strokeStyle = bright ? 'rgba(155,155,155,0.14)' : 'rgba(100,100,100,0.14)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + len, y);
+    ctx.stroke();
+  }
+
+  // Recessed panel seams matching createSkinTexture grid
+  const panels = [64, 128, 192, 256, 320, 384, 448];
+  ctx.strokeStyle = 'rgba(36,36,36,0.9)';
+  ctx.lineWidth = 1.6;
+  for (const p of panels) {
+    ctx.beginPath();
+    ctx.moveTo(p, 0);
+    ctx.lineTo(p, size);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(0, p);
+    ctx.lineTo(size, p);
+    ctx.stroke();
+  }
+
+  // Raised rivet dots along panel borders
+  ctx.fillStyle = 'rgba(225,225,225,0.65)';
+  for (const p of panels) {
+    for (let i = 6; i < size; i += 14) {
+      ctx.fillRect(p + 3, i, 2, 2);
+      ctx.fillRect(p - 5, i, 2, 2);
+      ctx.fillRect(i, p + 3, 2, 2);
+      ctx.fillRect(i, p - 5, 2, 2);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.anisotropy = 8;
+  _cachedSkinBumpTex = tex;
   return tex;
 }
 
@@ -827,12 +897,16 @@ export function createAircraftMesh(colorScheme = 'blue', aircraftType = 'mustang
   const canopyStyle = vis.canopyStyle || 'bubble';
 
   const skinTex = createSkinTexture(vis.paintBase, isBlue ? 101 : 202);
+  skinTex.anisotropy = 8;
+  const skinBumpTex = getSkinBumpTexture();
   const propBlurTex = createPropBlurTexture(tipStyle, chordScale);
   const propStrobeTex = createPropStrobeTexture(vis.propBlades, tipStyle, chordScale);
   const propBladeTex = createPropBladeTexture(tipStyle);
 
   const matBody = new THREE.MeshStandardMaterial({
     map: skinTex,
+    bumpMap: skinBumpTex,
+    bumpScale: 0.018,
     roughness: vis.paintRoughness,
     metalness: vis.paintMetalness,
     side: THREE.DoubleSide,
@@ -2358,10 +2432,34 @@ export function createAircraftMesh(colorScheme = 'blue', aircraftType = 'mustang
   const origStripe = { color: matStripe.color.clone(), emissive: matStripe.emissive.clone(), emissiveIntensity: matStripe.emissiveIntensity, metalness: matStripe.metalness, roughness: matStripe.roughness };
   const origControl = { color: matControl.color.clone(), emissive: matControl.emissive.clone(), emissiveIntensity: matControl.emissiveIntensity, metalness: matControl.metalness, roughness: matControl.roughness };
 
+  let tipLeft = null;
+  let tipRight = null;
+  root.traverse((obj) => {
+    if (!obj.isMesh) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const m of mats) {
+      if (m?.isMeshBasicMaterial && m.color) {
+        const hex = m.color.getHex();
+        if (hex === 0xff3333 && !tipLeft) tipLeft = obj.position.clone();
+        else if (hex === 0x33ff66 && !tipRight) tipRight = obj.position.clone();
+      }
+    }
+    const skipShadow = mats.some((m) => !m || m.transparent || m.isMeshBasicMaterial);
+    if (!skipShadow) {
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    }
+  });
+  const wingTips = [
+    tipLeft || new THREE.Vector3(-5.7, 0.29, -0.1),
+    tipRight || new THREE.Vector3(5.7, 0.29, -0.1),
+  ];
+
   let isKingGold = false;
 
   return {
     root,
+    wingTips,
     propellerGroup: primaryProp.group,
     propAssemblies,
     blurDisc: primaryProp.blurDisc,

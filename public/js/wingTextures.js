@@ -20,7 +20,7 @@ function clampByte(v) {
   return Math.max(0, Math.min(255, Math.round(v)));
 }
 
-function finalizeTex(canvas, { repeatX = 1, repeatY = 1, isColor = true, wrap = THREE.RepeatWrapping, anisotropy = 4 } = {}) {
+function finalizeTex(canvas, { repeatX = 1, repeatY = 1, isColor = true, wrap = THREE.RepeatWrapping, anisotropy = 8 } = {}) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = wrap;
   tex.wrapT = wrap;
@@ -35,7 +35,7 @@ function finalizeTex(canvas, { repeatX = 1, repeatY = 1, isColor = true, wrap = 
 }
 
 function buildIslandDetailPair() {
-  const size = 256;
+  const size = 512;
   const diff = makeCanvas(size, size);
   const dCtx = diff.getContext('2d');
   const bump = makeCanvas(size, size);
@@ -47,10 +47,10 @@ function buildIslandDetailPair() {
   bCtx.fillStyle = '#808080';
   bCtx.fillRect(0, 0, size, size);
 
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 120; i++) {
     const x = hash2(i, 1) * size;
     const y = hash2(i, 2) * size;
-    const r = 10 + hash2(i, 3) * 28;
+    const r = 18 + hash2(i, 3) * 52;
     const dark = hash2(i, 4) < 0.52;
     const a = 0.06 + hash2(i, 5) * 0.09;
     dCtx.fillStyle = dark ? `rgba(52,60,40,${a})` : `rgba(255,252,238,${a})`;
@@ -67,10 +67,11 @@ function buildIslandDetailPair() {
     }
   }
 
-  for (let i = 0; i < 1800; i++) {
+  for (let i = 0; i < 5200; i++) {
     const x = Math.floor(hash2(i, 11) * size);
     const y = Math.floor(hash2(i, 12) * size);
-    const sz = hash2(i, 13) < 0.8 ? 1 : 2;
+    const rsz = hash2(i, 13);
+    const sz = rsz < 0.62 ? 1 : (rsz < 0.9 ? 2 : 3);
     const v = 165 + Math.floor(hash2(i, 14) * 85);
     dCtx.fillStyle = `rgba(${v},${clampByte(v + 3)},${clampByte(v - 6)},0.22)`;
     dCtx.fillRect(x, y, sz, sz);

@@ -29,6 +29,7 @@ const initialAutoAim = autoAimParam !== '0';
 const initialShowMarkers = params.get('markers') !== '0';
 const initialAllowTps = params.get('tps') !== '0';
 const initialExplosiveFf = params.get('eff') === '1';
+const initialAirsoft = params.get('airsoft') === '1';
 const rawSkillParam = params.get('skill');
 const initialAiSkill = ['rookie', 'normal', 'veteran'].includes(rawSkillParam)
   ? rawSkillParam
@@ -101,7 +102,7 @@ const transport = isOnline ? null : new ArmyLocalTransport({
   humanBlue: initialSpectate ? 0 : (initTeamParam === 'blue' ? 1 : 0),
   humanRed: initialSpectate ? 0 : (initTeamParam === 'red' ? 1 : 0),
   aiFill: true,
-  rules: { explosiveFriendlyFire: initialExplosiveFf, aiSkill: initialAiSkill },
+  rules: { explosiveFriendlyFire: initialExplosiveFf, aiSkill: initialAiSkill, airsoftMode: initialAirsoft },
 });
 let mySlotId = isOnline
   ? onlineSlotId
@@ -113,7 +114,8 @@ let armyWs = null;
 let lastWsInputMs = 0;
 let prevFireSent = false;
 let hasSyncedInitialYaw = false;
-let serverRules = { allowAutoAim: true, showMarkers: true, allowTps: true };
+let serverRules = { allowAutoAim: true, showMarkers: true, allowTps: true, airsoftMode: false };
+const isAirsoftActive = () => Boolean(latestSnap?.rules?.airsoftMode ?? (isOnline ? serverRules.airsoftMode : initialAirsoft));
 if (mapSelect) mapSelect.value = initialMapId;
 if (sizeSelect) sizeSelect.value = String(initialPerTeam);
 if (isOnline) {
@@ -419,7 +421,7 @@ function syncClassButtons(self) {
 }
 
 function toggleBinoculars() {
-  if (spectateMode) return;
+  if (spectateMode || isAirsoftActive()) return;
   const self = latestSnap?.soldiers?.find((s) => s.id === mySlotId);
   if (!self || !self.alive || self.classId !== 'officer' || self.reloadTimer > 0) {
     binoActive = false;
@@ -437,6 +439,10 @@ function toggleBinoculars() {
 
 function triggerClassSkill() {
   if (spectateMode) return;
+  if (isAirsoftActive()) {
+    digNotice = { text: 'サバゲモード中はガジェットOFFです', timer: 1.4 };
+    return;
+  }
   const self = latestSnap?.soldiers?.find((s) => s.id === mySlotId);
   if (!self || !self.alive) return;
   if (self.classId === 'officer') {
@@ -1060,16 +1066,32 @@ function handleEvents(events) {
   const refZ = (spectateMode && spectateCam === 'overview') ? overview.targetZ : (self ? self.pos[2] : 0);
   for (const ev of events) {
     if (ev.type === 'shot') {
-      renderer.addTracer(ev.p0, ev.p1, ev.team, ev.hitKind);
       const dist = Math.hypot(ev.p0[0] - refX, ev.p0[2] - refZ);
-      audio.playShot(ev.weaponId, dist);
+      if (ev.airsoft) {
+        audio.playAirsoftShot(ev.weaponId, dist);
+      } else {
+        renderer.addTracer(ev.p0, ev.p1, ev.team, ev.hitKind);
+        audio.playShot(ev.weaponId, dist);
+      }
       if (!spectateMode && ev.shooterId === mySlotId) {
         const wp = getArmyWeaponSpec(ev.team, self?.classId || 'rifleman');
-        renderer.kickRecoil(wp.recoilPitch, wp.boltAction ? 0.14 : 0.08);
+        renderer.kickRecoil(wp.recoilPitch, wp.boltAction ? 0.14 : 0.08, {
+          yaw: wp.recoilYaw || 0.008,
+          boltAction: Boolean(wp.boltAction),
+          airsoft: Boolean(ev.airsoft),
+          crouching: Boolean(self?.crouching),
+          bipodMult: wp.bipodCrouchMult ?? 0.72,
+          ads: Boolean(self?.ads || (!binoActive && (mouseAds || adsToggle || padAdsToggle || dbgAdsHold))),
+        });
+        renderer.triggerFpShotFx({
+          airsoft: Boolean(ev.airsoft),
+          boltAction: Boolean(ev.boltAction),
+          weaponId: ev.weaponId,
+        });
       }
     } else if (ev.type === 'hit') {
       if (!spectateMode && ev.attackerId === mySlotId) {
-        hitMarker = { timer: 0.24, headshot: Boolean(ev.headshot), killed: Boolean(ev.killed) };
+        hitMarker = { timer: ev.airsoft ? 0.42 : 0.24, headshot: Boolean(ev.headshot), killed: Boolean(ev.killed), airsoft: Boolean(ev.airsoft) };
         audio.playHit(Boolean(ev.headshot), Boolean(ev.killed));
       }
       if (!spectateMode && ev.targetId === mySlotId && self) {
@@ -1161,6 +1183,7 @@ function applyServerRules(rules) {
     allowAutoAim: rules.allowAutoAim !== false,
     showMarkers: rules.showMarkers !== false,
     allowTps: rules.allowTps !== false,
+    airsoftMode: Boolean(rules.airsoftMode),
   };
   if (!serverRules.allowAutoAim && autoAimOn) {
     autoAimOn = false;
@@ -1514,6 +1537,7 @@ function frame(now) {
     }
     syncMobileToggles();
 
+    const airsoftOff = isAirsoftActive();
     const nextInput = {
       moveFwd: totalFwd,
       moveRight: totalRight,
@@ -1525,13 +1549,13 @@ function frame(now) {
       lean: Math.max(-1, Math.min(1, kbLean + padLean)),
       fire: wantFire,
       reload: pendingReload,
-      callMortar: pendingCallMortar,
-      digTrench: pendingDigTrench,
-      placeSandbag: pendingPlaceSandbag,
-      throwSmoke: pendingThrowSmoke,
+      callMortar: airsoftOff ? false : pendingCallMortar,
+      digTrench: airsoftOff ? false : pendingDigTrench,
+      placeSandbag: airsoftOff ? false : pendingPlaceSandbag,
+      throwSmoke: airsoftOff ? false : pendingThrowSmoke,
     };
     if (isOnline) {
-      const hasEdge = Boolean(pendingReload || pendingCallMortar || pendingDigTrench || pendingPlaceSandbag || pendingThrowSmoke || wantFire !== prevFireSent);
+      const hasEdge = Boolean(pendingReload || (!airsoftOff && (pendingCallMortar || pendingDigTrench || pendingPlaceSandbag || pendingThrowSmoke)) || wantFire !== prevFireSent);
       if (armyWs?.readyState === 1 && (now - lastWsInputMs >= 16 || hasEdge)) {
         lastWsInputMs = now;
         prevFireSent = wantFire;
@@ -1610,6 +1634,7 @@ function frame(now) {
       sunGlare: rendered.sunGlare,
       atmoQuality,
       inSmokeDensity: rendered.inSmokeDensity || 0,
+      scopeKickY: rendered.scopeKickY || 0,
     });
   }
 
