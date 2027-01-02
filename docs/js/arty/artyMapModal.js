@@ -1,32 +1,31 @@
-// Large Interactive 2D Tactical Grid Map (作戦地図) for BATTLE STATION : ARTY (10km x 10km 3vs3)
+// Interactive 2.0km 2D Tactical Map (作戦地図) for BATTLE STATION : ARTY
+// Displays tanks, destructible buildings, cap zones A/B/C, 5-man spotter squads + sight rings,
+// dotted squad order lines, and enemies ONLY when spotted by friendly spotter infantry!
 import {
   ARTY_AMMO_TYPES,
+  ARTY_BUILDINGS,
   ARTY_COL_LABELS,
+  ARTY_FORMATION_SPECS,
   ARTY_GRID_COLS,
   ARTY_GRID_ROWS,
   ARTY_MAP_HALF,
   ARTY_MAX_GUN_RANGE,
-  ARTY_MIN_BLUE_ROW,
-  ARTY_UNIT_TYPES,
-  getAmmoSpeed,
   getArtyTerrainHeight,
-  getBatteryMuzzlePos,
-  isVisibleToTeam,
-  sampleBallisticArc,
+  isSpottedForArtillery,
   worldToGrid,
 } from '../../games/arty/ArtyWorld.js';
 
 export class ArtyMapModal {
-  constructor(canvas, { onAimPoint, onMoveStep, onScoutOrder } = {}) {
+  constructor(canvas, { onAimPoint, onSquadOrder, onReadOnlyNotice } = {}) {
     this.canvas = canvas;
     this.ctx = canvas?.getContext('2d') || null;
     this.onAimPoint = onAimPoint || (() => {});
-    this.onMoveStep = onMoveStep || (() => {});
-    this.onScoutOrder = onScoutOrder || (() => {});
-    this.mode = 'aim'; // 'aim' | 'move' | 'scout'
-    this.size = 480;
-    this.pad = 26;
-    this._dragging = false;
+    this.onSquadOrder = onSquadOrder || (() => {});
+    this.onReadOnlyNotice = onReadOnlyNotice || (() => {});
+    this.readOnlyAim = false;
+    this.mode = 'aim'; // 'aim' | 'squad'
+    this.size = 520;
+    this.pad = 24;
     this._baseCanvas = null;
     this._latestSnap = null;
 
@@ -37,8 +36,11 @@ export class ArtyMapModal {
   }
 
   setMode(mode) {
-    if (mode === 'move' || mode === 'scout') this.mode = mode;
-    else this.mode = 'aim';
+    this.mode = mode === 'squad' ? 'squad' : 'aim';
+  }
+
+  setReadOnlyAim(flag) {
+    this.readOnlyAim = Boolean(flag);
   }
 
   _buildTerrainCache() {
@@ -49,27 +51,17 @@ export class ArtyMapModal {
     const octx = off.getContext('2d');
     const img = octx.createImageData(res, res);
     const data = img.data;
-
     for (let py = 0; py < res; py++) {
       const z = -ARTY_MAP_HALF + (py / (res - 1)) * (ARTY_MAP_HALF * 2);
       for (let px = 0; px < res; px++) {
         const x = -ARTY_MAP_HALF + (px / (res - 1)) * (ARTY_MAP_HALF * 2);
         const h = getArtyTerrainHeight(x, z);
-        const contour = (Math.floor(h / 16) % 2 === 0) ? 1.0 : 0.92;
-        const lineHit = Math.abs(h % 16) < 0.85;
-        const roadNS = Math.abs(x) < 120 || Math.abs(x + 2500) < 105 || Math.abs(x - 2500) < 105;
-        const roadEW = Math.abs(z) < 110 || Math.abs(z - 2200) < 100 || Math.abs(z + 2200) < 100;
-
-        let r = 56 + h * 0.95;
-        let g = 74 + h * 0.82;
-        let b = 46 + h * 0.42;
-        if (roadNS || roadEW) {
-          r = 126; g = 110; b = 82;
-        } else if (lineHit) {
-          r *= 0.80; g *= 0.80; b *= 0.80;
-        } else {
-          r *= contour; g *= contour; b *= contour;
-        }
+        const road = Math.abs(x) < 12 || Math.abs(z) < 12;
+        let r = 52 + h * 1.4;
+        let g = 70 + h * 1.25;
+        let b = 42 + h * 0.7;
+        if (road) { r = 132; g = 116; b = 88; }
+        else if (Math.abs(h % 5) < 0.45) { r *= 0.85; g *= 0.85; b *= 0.85; }
         const i = (py * res + px) * 4;
         data[i] = Math.max(0, Math.min(255, Math.round(r)));
         data[i + 1] = Math.max(0, Math.min(255, Math.round(g)));
@@ -94,435 +86,194 @@ export class ArtyMapModal {
     return { x, z, grid: worldToGrid(x, z) };
   }
 
-  _handlePointer(e, isInitialTap) {
-    const pt = this._pointToWorld(e.clientX, e.clientY);
-    if (!pt) return;
-    if (this.mode === 'move') {
-      if (!isInitialTap) return;
-      const bat = this._latestSnap?.batteries?.find((b) => b.id === 'blue_1');
-      if (!bat || !bat.alive || bat.stowed || bat.deployTimer > 0 || bat.moveTimer > 0) return;
-      const dc = pt.grid.col - bat.col;
-      const dr = pt.grid.row - bat.row;
-      if (Math.abs(dc) + Math.abs(dr) === 1 && pt.grid.row >= ARTY_MIN_BLUE_ROW) {
-        this.onMoveStep(dc, dr);
-        this.mode = 'aim';
-      } else if (Math.abs(dc) <= 1 && Math.abs(dr) <= 1 && (dc !== 0 || dr !== 0) && pt.grid.row >= ARTY_MIN_BLUE_ROW) {
-        if (Math.abs(dc) >= Math.abs(dr)) this.onMoveStep(Math.sign(dc), 0);
-        else this.onMoveStep(0, Math.sign(dr));
-        this.mode = 'aim';
-      }
-      return;
-    }
-    if (this.mode === 'scout') {
-      if (!isInitialTap) return;
-      this.onScoutOrder(pt.x, pt.z);
-      this.mode = 'aim';
-      return;
-    }
-    this.onAimPoint(pt.x, pt.z);
-  }
-
   _bindPointer() {
-    this.canvas.addEventListener('pointerdown', (e) => {
+    this.canvas.addEventListener('contextmenu', (e) => {
       e.preventDefault();
-      this._dragging = true;
-      this.canvas.setPointerCapture?.(e.pointerId);
-      this._handlePointer(e, true);
+      const pt = this._pointToWorld(e.clientX, e.clientY);
+      if (pt) this.onSquadOrder(pt.x, pt.z);
     });
-    this.canvas.addEventListener('pointermove', (e) => {
-      if (!this._dragging || this.mode !== 'aim') return;
-      this._handlePointer(e, false);
-    });
-    const end = () => { this._dragging = false; };
-    this.canvas.addEventListener('pointerup', end);
-    this.canvas.addEventListener('pointercancel', end);
-    this.canvas.addEventListener('pointerleave', end);
-  }
-
-  resize() {
-    if (!this.canvas || !this.ctx) return;
-    const rect = this.canvas.getBoundingClientRect();
-    const cssSize = Math.max(200, Math.floor(Math.min(rect.width || 480, rect.height || 480)));
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.size = cssSize;
-    this.pad = cssSize < 340 ? 20 : 26;
-    if (this.canvas.width !== Math.floor(cssSize * dpr) || this.canvas.height !== Math.floor(cssSize * dpr)) {
-      this.canvas.width = Math.floor(cssSize * dpr);
-      this.canvas.height = Math.floor(cssSize * dpr);
-    }
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
-
-  _canSee(snap, fogPerspective, team, x, z) {
-    if (fogPerspective === 'all') return true;
-    if (team === fogPerspective) return true;
-    return isVisibleToTeam(snap, fogPerspective, x, z);
-  }
-
-  draw(snap, {
-    aimPin = null,
-    selectedUnitId = null,
-    guideOn = false,
-    fogPerspective = 'all',
-  } = {}) {
-    if (!this.canvas || !this.ctx || !snap) return;
-    this._latestSnap = snap;
-    this.resize();
-    const ctx = this.ctx;
-    const S = this.size;
-    const P = this.pad;
-    const inner = S - P * 2;
-    const cell = inner / ARTY_GRID_COLS;
-    const toPx = (wx, wz) => ({
-      x: P + ((wx + ARTY_MAP_HALF) / (ARTY_MAP_HALF * 2)) * inner,
-      y: P + ((wz + ARTY_MAP_HALF) / (ARTY_MAP_HALF * 2)) * inner,
-    });
-    const toScale = (meters) => (meters / (ARTY_MAP_HALF * 2)) * inner;
-
-    ctx.fillStyle = '#0c131a';
-    ctx.fillRect(0, 0, S, S);
-
-    if (this._baseCanvas) {
-      ctx.drawImage(this._baseCanvas, P, P, inner, inner);
-    }
-
-    // Fog of War overlay when viewing Blue or Red fog perspective
-    if (fogPerspective === 'blue' || fogPerspective === 'red') {
-      const fogArr = fogPerspective === 'blue' ? snap.fogBlue : snap.fogRed;
-      if (fogArr) {
-        for (let r = 0; r < ARTY_GRID_ROWS; r++) {
-          for (let c = 0; c < ARTY_GRID_COLS; c++) {
-            const v = fogArr[r * ARTY_GRID_COLS + c];
-            if (v >= 0.99) continue;
-            ctx.fillStyle = v >= 0.4 ? 'rgba(8, 14, 20, 0.40)' : 'rgba(8, 14, 20, 0.78)';
-            ctx.fillRect(P + c * cell, P + r * cell, cell + 0.5, cell + 0.5);
-          }
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (e.button === 2) return;
+      const pt = this._pointToWorld(e.clientX, e.clientY);
+      if (!pt) return;
+      if (this.mode === 'squad') {
+        this.onSquadOrder(pt.x, pt.z);
+      } else {
+        if (this.readOnlyAim) {
+          this.onReadOnlyNotice();
+          return;
         }
+        this.onAimPoint(pt.x, pt.z, pt.grid);
       }
-    }
+    });
+  }
 
-    // Allowed relocation cells for Blue #1 in 'move' mode
-    const player = snap.batteries.find((b) => b.id === 'blue_1') || snap.batteries[0];
-    if (this.mode === 'move' && player && player.alive && !player.stowed && player.deployTimer <= 0 && player.moveTimer <= 0) {
-      for (const [dc, dr] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
-        const nc = player.col + dc;
-        const nr = player.row + dr;
-        if (nc < 0 || nc >= ARTY_GRID_COLS || nr < ARTY_MIN_BLUE_ROW || nr >= ARTY_GRID_ROWS) continue;
-        const occupied = snap.batteries.some((b) => b.id !== player.id && ((b.col === nc && b.row === nr) || (b.targetCol === nc && b.targetRow === nr)));
-        if (occupied) continue;
-        ctx.fillStyle = 'rgba(125, 255, 178, 0.30)';
-        ctx.fillRect(P + nc * cell, P + nr * cell, cell, cell);
-        ctx.strokeStyle = '#7dffb2';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(P + nc * cell + 2, P + nr * cell + 2, cell - 4, cell - 4);
-      }
+  draw(snap, { aimPin = null, fogPerspective = 'all' } = {}) {
+    if (!this.ctx || !snap) return;
+    this._latestSnap = snap;
+    const ctx = this.ctx;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = this.canvas.getBoundingClientRect();
+    const cssSize = Math.max(220, Math.round(rect.width || this.size));
+    if (this.canvas.width !== Math.round(cssSize * dpr) || this.canvas.height !== Math.round(cssSize * dpr)) {
+      this.canvas.width = Math.round(cssSize * dpr);
+      this.canvas.height = Math.round(cssSize * dpr);
     }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, cssSize, cssSize);
 
-    // 10x10 Grid lines
-    ctx.strokeStyle = 'rgba(244, 240, 207, 0.28)';
+    const pad = this.pad;
+    const inner = cssSize - pad * 2;
+    const toPx = (wx, wz) => ({
+      x: pad + ((wx + ARTY_MAP_HALF) / (ARTY_MAP_HALF * 2)) * inner,
+      y: pad + ((wz + ARTY_MAP_HALF) / (ARTY_MAP_HALF * 2)) * inner,
+    });
+    const mToPx = (m) => (m / (ARTY_MAP_HALF * 2)) * inner;
+
+    ctx.fillStyle = '#0e161d';
+    ctx.fillRect(0, 0, cssSize, cssSize);
+    if (this._baseCanvas) ctx.drawImage(this._baseCanvas, pad, pad, inner, inner);
+
+    // 10x10 grid lines & labels (A..J, 1..10)
+    ctx.strokeStyle = 'rgba(255, 240, 190, 0.24)';
     ctx.lineWidth = 1;
     for (let i = 0; i <= ARTY_GRID_COLS; i++) {
-      const gx = P + i * cell;
-      ctx.beginPath(); ctx.moveTo(gx, P); ctx.lineTo(gx, P + inner); ctx.stroke();
+      const p = pad + (i / ARTY_GRID_COLS) * inner;
+      ctx.beginPath(); ctx.moveTo(p, pad); ctx.lineTo(p, pad + inner); ctx.stroke();
     }
-    for (let r = 0; r <= ARTY_GRID_ROWS; r++) {
-      const gy = P + r * cell;
-      ctx.beginPath(); ctx.moveTo(P, gy); ctx.lineTo(P + inner, gy); ctx.stroke();
+    for (let j = 0; j <= ARTY_GRID_ROWS; j++) {
+      const p = pad + (j / ARTY_GRID_ROWS) * inner;
+      ctx.beginPath(); ctx.moveTo(pad, p); ctx.lineTo(pad + inner, p); ctx.stroke();
     }
-
-    // Axis labels
-    ctx.fillStyle = '#ffe8a8';
-    ctx.font = `800 ${S < 340 ? 9.5 : 11}px monospace`;
+    ctx.fillStyle = '#f2deb0';
+    ctx.font = 'bold 11px monospace';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    for (let c = 0; c < ARTY_GRID_COLS; c++) {
-      const lx = P + (c + 0.5) * cell;
-      ctx.fillText(ARTY_COL_LABELS[c], lx, P * 0.5);
-      ctx.fillText(ARTY_COL_LABELS[c], lx, S - P * 0.5);
+    for (let i = 0; i < ARTY_GRID_COLS; i++) {
+      ctx.fillText(ARTY_COL_LABELS[i], pad + ((i + 0.5) / ARTY_GRID_COLS) * inner, pad * 0.5);
     }
-    for (let r = 0; r < ARTY_GRID_ROWS; r++) {
-      const ly = P + (r + 0.5) * cell;
-      ctx.fillText(String(r + 1), P * 0.5, ly);
-      ctx.fillText(String(r + 1), S - P * 0.5, ly);
+    for (let j = 0; j < ARTY_GRID_ROWS; j++) {
+      ctx.fillText(String(j + 1), pad * 0.5, pad + ((j + 0.5) / ARTY_GRID_ROWS) * inner);
     }
 
-    // 5km max gun range ring around Blue #1
-    if (player) {
-      const pp = toPx(player.x, player.z);
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(P, P, inner, inner);
-      ctx.clip();
-      ctx.strokeStyle = 'rgba(125, 255, 178, 0.55)';
-      ctx.lineWidth = 1.6;
-      ctx.setLineDash([6, 5]);
-      ctx.beginPath();
-      ctx.arc(pp.x, pp.y, toScale(ARTY_MAX_GUN_RANGE), 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
+    // Cap zones A/B/C
+    for (const cz of snap.capZones || []) {
+      const p = toPx(cz.x, cz.z);
+      const r = mToPx(cz.radius);
+      const col = cz.owner === 'blue' ? 'rgba(90,175,255,0.28)' : (cz.owner === 'red' ? 'rgba(255,100,90,0.28)' : 'rgba(240,240,240,0.18)');
+      const stroke = cz.owner === 'blue' ? '#5eb0ff' : (cz.owner === 'red' ? '#ff6b5c' : '#e6e6e6');
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = stroke; ctx.lineWidth = 1.6; ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.font = '900 11px monospace';
+      ctx.fillText(cz.id, p.x, p.y);
     }
 
-    // Craters
-    for (const cr of snap.craters || []) {
-      const p = toPx(cr.x, cr.z);
-      ctx.fillStyle = 'rgba(24, 18, 12, 0.5)';
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, Math.max(2.0, toScale(cr.r)), 0, Math.PI * 2);
-      ctx.fill();
+    // Destructible building footprints
+    for (const b of ARTY_BUILDINGS) {
+      const st = snap.buildingStates?.[b.id]?.state ?? 0;
+      const p = toPx(b.x, b.z);
+      const w = Math.max(2, mToPx(b.w));
+      const h = Math.max(2, mToPx(b.d));
+      ctx.fillStyle = st >= 2 ? 'rgba(70,62,56,0.45)' : (st === 1 ? 'rgba(130,90,68,0.75)' : 'rgba(190,145,112,0.85)');
+      ctx.fillRect(p.x - w * 0.5, p.y - h * 0.5, w, h);
     }
 
-    // Tactical smoke clouds (LOS-blocking!)
+    // Smoke clouds
     for (const sc of snap.smokeClouds || []) {
       const p = toPx(sc.x, sc.z);
-      const rPx = Math.max(6, toScale(sc.radius));
-      const alpha = Math.min(0.72, (sc.timer / 5.0) * 0.65);
-      ctx.fillStyle = `rgba(225, 236, 244, ${alpha.toFixed(2)})`;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, rPx, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
+      ctx.fillStyle = 'rgba(232,240,248,0.45)';
+      ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(4, mToPx(sc.radius)), 0, Math.PI * 2); ctx.fill();
     }
 
-    // Spotting smoke rings
-    for (const sm of snap.spotSmokes || []) {
-      const p = toPx(sm.x, sm.z);
-      ctx.strokeStyle = 'rgba(255, 245, 200, 0.9)';
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
-      ctx.stroke();
-    }
+    const canSeeEnemy = (team, x, z) => {
+      if (fogPerspective === 'all') return true;
+      if (team === fogPerspective) return true;
+      return isSpottedForArtillery(snap, fogPerspective, x, z);
+    };
 
-    // Fire tracers
-    for (const tr of snap.fireTracers || []) {
-      const p1 = toPx(tr.x1, tr.z1);
-      const p2 = toPx(tr.x2, tr.z2);
-      ctx.strokeStyle = tr.team === 'blue' ? 'rgba(130, 210, 255, 0.8)' : 'rgba(255, 160, 100, 0.8)';
+    // 5-man spotter infantry sight rings & order lines (Artillery's Eyes!)
+    for (const sq of snap.squads || []) {
+      if (sq.aliveCount <= 0) continue;
+      if (fogPerspective !== 'all' && sq.team !== fogPerspective) continue;
+      const p = toPx(sq.x, sq.z);
+      const formSpec = ARTY_FORMATION_SPECS[sq.formation] || ARTY_FORMATION_SPECS.compact;
+      ctx.strokeStyle = sq.team === 'blue' ? 'rgba(94,176,255,0.45)' : 'rgba(255,107,92,0.4)';
+      ctx.fillStyle = sq.team === 'blue' ? 'rgba(94,176,255,0.08)' : 'rgba(255,107,92,0.07)';
       ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(p1.x, p1.y);
-      ctx.lineTo(p2.x, p2.y);
-      ctx.stroke();
-    }
+      ctx.beginPath(); ctx.arc(p.x, p.y, mToPx(formSpec.sight), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
-    // Optional practice guide landing ring for Blue #1
-    if (guideOn && player) {
-      const ammo = ARTY_AMMO_TYPES[player.ammoId] || ARTY_AMMO_TYPES.he;
-      const speed = getAmmoSpeed(player.ammoId, player.charge);
-      const arc = sampleBallisticArc(getBatteryMuzzlePos(player), player.azimuthDeg, player.elevationDeg, speed, snap.wind, 24, 0.16, ammo.burstHeight || 0);
-      if (arc.impact && !arc.impact.outOfBounds) {
-        const ip = toPx(arc.impact.x, arc.impact.z);
-        ctx.strokeStyle = ammo.color;
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(ip.x, ip.y, Math.max(4, toScale(ammo.blastRadius)), 0, Math.PI * 2);
-        ctx.stroke();
-      }
-    }
-
-    // Ground units (respecting fogPerspective!)
-    for (const u of snap.units || []) {
-      if (!u.alive) continue;
-      if (!this._canSee(snap, fogPerspective, u.team, u.x, u.z)) continue;
-      const p = toPx(u.x, u.z);
-      const col = u.team === 'blue' ? '#5eb0ff' : '#ff6b5c';
-      const spec = ARTY_UNIT_TYPES[u.kind] || ARTY_UNIT_TYPES.infantry;
-
-      if (u.orderTarget && u.team === 'blue') {
-        const op = toPx(u.orderTarget.x, u.orderTarget.z);
+      if (sq.orderTarget) {
+        const op = toPx(sq.orderTarget.x, sq.orderTarget.z);
         ctx.save();
-        ctx.strokeStyle = 'rgba(125, 255, 178, 0.72)';
-        ctx.lineWidth = 1.2;
-        ctx.setLineDash([3, 3]);
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = sq.id === 'sq_blue_1' ? '#7dffb2' : 'rgba(255,255,255,0.45)';
         ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(op.x, op.y); ctx.stroke();
         ctx.restore();
-      }
-
-      if (u.id === selectedUnitId) {
-        ctx.strokeStyle = '#ffe875';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 11, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-
-      ctx.fillStyle = col;
-      ctx.strokeStyle = '#081014';
-      ctx.lineWidth = 1;
-      if (u.kind === 'hq') {
-        ctx.fillRect(p.x - 8, p.y - 8, 16, 16);
-        ctx.strokeRect(p.x - 8, p.y - 8, 16, 16);
-        ctx.fillStyle = '#fff';
-        ctx.font = '900 8px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText('HQ', p.x, p.y + 0.5);
-      } else if (u.kind === 'bunker') {
-        ctx.fillRect(p.x - 5.5, p.y - 5.5, 11, 11);
-        ctx.strokeRect(p.x - 5.5, p.y - 5.5, 11, 11);
-      } else if (u.kind === 'tank') {
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 5.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      } else if (u.kind === 'scout') {
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y - 5);
-        ctx.lineTo(p.x + 5, p.y);
-        ctx.lineTo(p.x, p.y + 5);
-        ctx.lineTo(p.x - 5, p.y);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      } else {
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 3.6, 0, Math.PI * 2);
-        ctx.fill();
-      }
-
-      // Tiny HP bar for major units
-      if (u.kind === 'hq' || u.kind === 'bunker' || u.kind === 'tank') {
-        const bw = u.kind === 'hq' ? 22 : 16;
-        const frac = Math.max(0, Math.min(1, u.hp / u.maxHp));
-        ctx.fillStyle = 'rgba(0,0,0,0.72)';
-        ctx.fillRect(p.x - bw * 0.5, p.y + (u.kind === 'hq' ? 10 : 7), bw, 2.5);
-        ctx.fillStyle = col;
-        ctx.fillRect(p.x - bw * 0.5, p.y + (u.kind === 'hq' ? 10 : 7), bw * frac, 2.5);
-      }
-
-      if (u.kind === 'hq' || u.kind === 'bunker') {
-        ctx.font = '700 8px sans-serif';
-        ctx.fillStyle = '#fff8dc';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'bottom';
-        ctx.fillText(spec.short, p.x, p.y - (u.kind === 'hq' ? 10 : 7));
+        ctx.fillStyle = sq.id === 'sq_blue_1' ? '#7dffb2' : '#fff';
+        ctx.beginPath(); ctx.arc(op.x, op.y, 3.2, 0, Math.PI * 2); ctx.fill();
       }
     }
 
-    // Aim pin
+    // Tanks
+    for (const t of snap.tanks || []) {
+      if (!t.alive || !canSeeEnemy(t.team, t.pos.x, t.pos.z)) continue;
+      const p = toPx(t.pos.x, t.pos.z);
+      ctx.fillStyle = t.team === 'blue' ? '#5eb0ff' : '#ff6b5c';
+      ctx.strokeStyle = t.id === 'blue_t1' ? '#ffe07d' : '#10161d';
+      ctx.lineWidth = t.id === 'blue_t1' ? 2 : 1;
+      ctx.fillRect(p.x - 4, p.y - 4, 8, 8);
+      ctx.strokeRect(p.x - 4, p.y - 4, 8, 8);
+    }
+
+    // Spotter Squad dots
+    for (const sq of snap.squads || []) {
+      if (sq.aliveCount <= 0 || !canSeeEnemy(sq.team, sq.x, sq.z)) continue;
+      const p = toPx(sq.x, sq.z);
+      const isP = sq.id === 'sq_blue_1';
+      ctx.fillStyle = sq.state === 'taking_cover' ? '#ffd166' : (sq.team === 'blue' ? '#7dffb2' : '#ff9480');
+      ctx.beginPath(); ctx.arc(p.x, p.y, isP ? 5.5 : 4.2, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#0c131a'; ctx.lineWidth = 1.2; ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 9px monospace';
+      ctx.fillText(`${sq.aliveCount}${sq.formation === 'dispersed' ? '散' : '密'}`, p.x, p.y - 10);
+    }
+
+    // Batteries + gun range ring + barrel ray
+    for (const b of snap.batteries || []) {
+      if (!b.alive) continue;
+      const visible = b.team === fogPerspective || fogPerspective === 'all' || b.revealTimer > 0 || isSpottedForArtillery(snap, fogPerspective, b.x, b.z);
+      if (!visible) continue;
+      const p = toPx(b.x, b.z);
+      if (b.id === 'blue_1') {
+        ctx.strokeStyle = 'rgba(125,255,178,0.28)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath(); ctx.arc(p.x, p.y, mToPx(ARTY_MAX_GUN_RANGE), 0, Math.PI * 2); ctx.stroke();
+        const azRad = (b.azimuthDeg * Math.PI) / 180;
+        ctx.strokeStyle = b.slewing ? 'rgba(255,210,102,0.85)' : 'rgba(125,255,178,0.8)';
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x + Math.sin(azRad) * 28, p.y - Math.cos(azRad) * 28);
+        ctx.stroke();
+      }
+      ctx.fillStyle = b.team === 'blue' ? '#2c8eff' : '#ff4d42';
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y - 6.5); ctx.lineTo(p.x + 6, p.y + 5.5); ctx.lineTo(p.x - 6, p.y + 5.5);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = b.revealTimer > 0 ? '#ffd166' : '#ffffff';
+      ctx.lineWidth = 1.4; ctx.stroke();
+    }
+
+    // Aim pin & blast radius
     if (aimPin) {
       const p = toPx(aimPin.x, aimPin.z);
-      const ammo = ARTY_AMMO_TYPES[player?.ammoId] || ARTY_AMMO_TYPES.he;
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.36)';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, Math.max(5, toScale(ammo.blastRadius)), 0, Math.PI * 2);
-      ctx.stroke();
-
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(p.x - 9, p.y); ctx.lineTo(p.x + 9, p.y);
-      ctx.moveTo(p.x, p.y - 9); ctx.lineTo(p.x, p.y + 9);
-      ctx.stroke();
+      const b1 = snap.batteries?.find((b) => b.id === 'blue_1');
+      const blastM = ARTY_AMMO_TYPES[b1?.ammoId || 'he']?.blastRadius || 30;
+      ctx.strokeStyle = '#ffe07d';
+      ctx.fillStyle = 'rgba(255,224,125,0.18)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(5, mToPx(blastM)), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(p.x - 7, p.y); ctx.lineTo(p.x + 7, p.y); ctx.moveTo(p.x, p.y - 7); ctx.lineTo(p.x, p.y + 7); ctx.stroke();
     }
-
-    // Active shells
-    for (const sh of snap.shells || []) {
-      const p = toPx(sh.x, sh.z);
-      ctx.fillStyle = sh.team === 'blue' ? (sh.isPlayer ? '#fff6b0' : '#8cd0ff') : '#ff8c75';
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 3.0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Pulsing amber artillery support request markers
-    const pulse = (Math.sin((snap.elapsed || 0) * 5.2) + 1) * 0.5;
-    for (const sr of snap.supportRequests || []) {
-      if (fogPerspective !== 'all' && sr.team !== fogPerspective) continue;
-      const p = toPx(sr.x, sr.z);
-      const r = 10 + pulse * 6;
-      ctx.save();
-      ctx.strokeStyle = sr.team === 'blue' ? 'rgba(255, 208, 86, 0.92)' : 'rgba(255, 112, 86, 0.85)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.font = '800 8.5px sans-serif';
-      ctx.fillStyle = sr.team === 'blue' ? '#ffe082' : '#ffab91';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      ctx.fillText('支援要請', p.x, p.y - r - 1);
-      ctx.restore();
-    }
-
-    // 6 Batteries (3v3)
-    for (const bat of snap.batteries) {
-      if (!this._canSee(snap, fogPerspective, bat.team, bat.x, bat.z)) continue;
-      const p = toPx(bat.x, bat.z);
-      if (bat.alive && bat.revealTimer > 0) {
-        ctx.save();
-        ctx.strokeStyle = `rgba(255, 92, 72, ${(0.55 + pulse * 0.4).toFixed(2)})`;
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 11 + pulse * 4, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-      }
-      if (!bat.alive) {
-        ctx.strokeStyle = 'rgba(165, 175, 185, 0.72)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(p.x - 5, p.y - 5); ctx.lineTo(p.x + 5, p.y + 5);
-        ctx.moveTo(p.x + 5, p.y - 5); ctx.lineTo(p.x - 5, p.y + 5);
-        ctx.stroke();
-      } else {
-        ctx.fillStyle = bat.team === 'blue' ? '#7dffb2' : '#ff6b5c';
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y - 7);
-        ctx.lineTo(p.x + 6.5, p.y + 5.5);
-        ctx.lineTo(p.x - 6.5, p.y + 5.5);
-        ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = '#081014';
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
-      }
-
-      ctx.font = '800 8.5px monospace';
-      ctx.fillStyle = !bat.alive ? '#a8b2bc' : (bat.team === 'blue' ? '#a8ffd0' : '#ffb8ac');
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      ctx.fillText(bat.id.replace('blue_', 'B').replace('red_', 'R'), p.x, p.y + 7);
-    }
-
-    // Wind compass arrow
-    if (snap.wind) {
-      const cx = P + 38;
-      const cy = P + 38;
-      ctx.fillStyle = 'rgba(10, 16, 22, 0.80)';
-      ctx.beginPath();
-      ctx.arc(cx, cy, 24, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(255, 196, 120, 0.65)';
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-
-      const wa = Math.atan2(snap.wind.vx, snap.wind.vz);
-      const ax = cx + Math.sin(wa) * 16;
-      const ay = cy + Math.cos(wa) * 16;
-      ctx.strokeStyle = '#ffb86c';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(cx - Math.sin(wa) * 11, cy - Math.cos(wa) * 11);
-      ctx.lineTo(ax, ay);
-      ctx.stroke();
-      ctx.fillStyle = '#ffe0a8';
-      ctx.beginPath();
-      ctx.arc(ax, ay, 3.0, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.font = '800 8.5px sans-serif';
-      ctx.fillStyle = '#ffcf94';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      ctx.fillText(`${Math.hypot(snap.wind.vx, snap.wind.vz).toFixed(1)}m/s`, cx, cy + 26);
-    }
-
-    ctx.strokeStyle = 'rgba(255, 224, 130, 0.55)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(P, P, inner, inner);
   }
 }

@@ -51,6 +51,9 @@ const MIME_TYPES = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.ico': 'image/x-icon',
   '.mp3': 'audio/mpeg',
   '.m4a': 'audio/mp4',
@@ -87,6 +90,10 @@ function resolveStaticFile(urlPath) {
     relPath = 'army.html';
   } else if (cleanPath === '/poker' || cleanPath === '/poker/') {
     relPath = 'poker-lobby.html';
+  } else if (cleanPath === '/savg' || cleanPath === '/savg/') {
+    relPath = 'savg.html';
+  } else if (cleanPath === '/jet' || cleanPath === '/jet/') {
+    relPath = 'jet.html';
   } else if (cleanPath.startsWith('/games/')) {
     baseDir = GAMES_DIR;
     relPath = cleanPath.slice('/games/'.length);

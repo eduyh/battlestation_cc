@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <title>BATTLE STATION : ARTY — 10km 3vs3 Combined-Arms Artillery</title>
+  <title>BATTLE STATION : ARTY — 2km 諸兵科連合（戦車・砲兵・観測歩兵）</title>
   <link rel="stylesheet" href="./css/style.css">
   <script type="importmap">
     {
@@ -22,15 +22,15 @@
       gap: 4px;
       flex-wrap: wrap;
       align-items: center;
-      max-width: 36vw;
+      max-width: 39vw;
     }
-    .arty-nav a, .arty-nav button {
-      background: rgba(10, 16, 24, 0.84);
+    .arty-nav a, .arty-nav button, .arty-nav select {
+      background: rgba(10, 16, 24, 0.86);
       border: 1px solid rgba(255, 224, 130, 0.30);
       color: #f2f5f8;
       border-radius: 6px;
       padding: 3px 7px;
-      font-size: 0.65rem;
+      font-size: 0.66rem;
       font-weight: 700;
       text-decoration: none;
       cursor: pointer;
@@ -40,176 +40,294 @@
       border-color: rgba(255, 208, 108, 0.94);
       color: #fff4d6;
     }
-    .arty-nav button.ai-on {
-      background: rgba(66, 178, 128, 0.38);
-      border-color: rgba(125, 255, 178, 0.92);
+    .arty-nav button.role-on {
+      background: rgba(66, 178, 128, 0.42);
+      border-color: rgba(125, 255, 178, 0.94);
       color: #e6fff2;
     }
+    .arty-nav button.hidden { display: none !important; }
 
-    #arty-console {
+    #arty-console, #arty-tank-console {
       position: absolute;
       left: 50%;
       bottom: max(8px, env(safe-area-inset-bottom));
       transform: translateX(-50%);
       z-index: 25;
       width: min(98vw, 1120px);
-      background: rgba(10, 16, 22, 0.88);
-      backdrop-filter: blur(6px);
-      -webkit-backdrop-filter: blur(6px);
-      border: 1px solid rgba(255, 224, 130, 0.34);
-      border-radius: 10px;
-      padding: 7px 10px;
-      display: grid;
-      grid-template-columns: 1fr auto;
-      grid-template-rows: auto auto;
-      gap: 5px 10px;
+      background: rgba(10, 16, 22, 0.90);
+      backdrop-filter: blur(7px);
+      -webkit-backdrop-filter: blur(7px);
+      border: 1px solid rgba(255, 224, 130, 0.36);
+      border-radius: 12px;
+      padding: 7px 10px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
       color: #f0f4f8;
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-      transition: opacity 0.2s ease;
+      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.48);
     }
-    #arty-console.watching {
-      opacity: 0.82;
-    }
-    #arty-console.watching .arty-controls-row,
-    #arty-console.watching #arty-fire-wrap {
-      opacity: 0.45;
-      pointer-events: none;
-    }
+    #arty-console.hidden, #arty-tank-console.hidden { display: none !important; }
+    #arty-console.watching { opacity: 0.84; }
+    #arty-console.watching .arty-flow-row { opacity: 0.45; pointer-events: none; }
+
     .arty-spot-row {
-      grid-column: 1 / 2;
       display: flex;
       align-items: center;
+      justify-content: space-between;
       gap: 6px;
       flex-wrap: wrap;
-      font-size: 0.70rem;
+      font-size: 0.72rem;
     }
-    #arty-rec-text {
-      color: #ffe394;
+    .arty-spot-status {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+    #arty-rec-text { color: #ffe394; font-family: monospace; font-weight: 700; font-size: 0.71rem; }
+    .arty-telem {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(6, 12, 18, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 6px;
+      padding: 2px 7px;
       font-family: monospace;
-      font-weight: 700;
-      font-size: 0.69rem;
+      font-size: 0.67rem;
+      color: #cbe2f0;
+      white-space: nowrap;
     }
+    .arty-squad-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: rgba(24, 62, 46, 0.72);
+      border: 1px solid rgba(125, 255, 178, 0.45);
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-family: monospace;
+      font-size: 0.67rem;
+      font-weight: 800;
+      color: #d6ffea;
+      white-space: nowrap;
+    }
+    .arty-squad-pill.warn { background: rgba(120, 78, 18, 0.78); border-color: #ffd166; color: #fff3cc; }
+    .arty-squad-pill.dead { background: rgba(128, 36, 30, 0.78); border-color: #ff7b6b; color: #ffe6e2; }
+    .arty-reveal-badge {
+      background: rgba(220, 58, 46, 0.92);
+      color: #fff;
+      border-radius: 4px;
+      padding: 1px 6px;
+      font-size: 0.62rem;
+      font-weight: 900;
+      white-space: nowrap;
+    }
+    .arty-reveal-badge.hidden { display: none !important; }
+    .arty-spot-actions { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
     .arty-btn-sm {
       background: rgba(255, 255, 255, 0.10);
       border: 1px solid rgba(255, 255, 255, 0.25);
       color: #f2f6fa;
-      border-radius: 6px;
-      padding: 3px 7px;
-      font-size: 0.66rem;
+      border-radius: 7px;
+      min-height: 30px;
+      padding: 3px 9px;
+      font-size: 0.70rem;
       font-weight: 800;
       cursor: pointer;
       white-space: nowrap;
       touch-action: manipulation;
     }
-    .arty-btn-sm.active {
-      background: rgba(255, 180, 74, 0.36);
-      border-color: rgba(255, 214, 118, 0.95);
-      color: #fff5d8;
+    .arty-btn-sm.active { background: rgba(255, 180, 74, 0.38); border-color: #ffd676; color: #fff5d8; }
+    .arty-btn-sm:disabled { opacity: 0.45; cursor: default; }
+
+    .arty-flow-row {
+      display: grid;
+      grid-template-columns: minmax(255px, 1.15fr) minmax(250px, 1.1fr) minmax(150px, 0.72fr);
+      gap: 8px;
+      align-items: stretch;
     }
-    .arty-controls-row {
-      grid-column: 1 / 2;
+    .arty-step-panel {
       display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 6px;
+      flex-direction: column;
+      gap: 5px;
+      background: rgba(6, 12, 18, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 9px;
+      padding: 6px 7px;
     }
-    .arty-ammo-group, .arty-power-group { display: flex; gap: 3px; align-items: center; }
+    .arty-step-panel.step-current { border-color: rgba(255, 214, 102, 0.78); box-shadow: 0 0 10px rgba(255, 204, 77, 0.18); }
+    .arty-step-panel.step-ready { border-color: rgba(125, 255, 178, 0.62); box-shadow: 0 0 8px rgba(125, 255, 178, 0.14); }
+    .arty-step-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 22px; }
+    .arty-step-badge { font-size: 0.68rem; font-weight: 900; color: #ffe08a; white-space: nowrap; }
+    .arty-step-state { font-family: monospace; font-size: 0.66rem; font-weight: 800; color: #c2d6e5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .arty-ammo-group, .arty-power-group { display: grid; gap: 4px; }
+    .arty-ammo-group { grid-template-columns: repeat(4, 1fr); }
+    .arty-power-group { grid-template-columns: repeat(3, 1fr); }
     .arty-ammo-btn, .arty-power-btn {
-      background: rgba(255, 255, 255, 0.08);
+      background: rgba(255, 255, 255, 0.09);
       border: 1px solid rgba(255, 255, 255, 0.22);
       color: #dce6ef;
-      border-radius: 6px;
-      padding: 4px 7px;
-      font-size: 0.67rem;
+      border-radius: 7px;
+      padding: 3px 5px;
+      font-size: 0.76rem;
       font-weight: 800;
       cursor: pointer;
       touch-action: manipulation;
       white-space: nowrap;
+      text-align: center;
+      min-height: 31px;
     }
     .arty-ammo-btn.active[data-ammo="airburst"], .arty-ammo-btn.active[data-map-ammo="airburst"] { background: rgba(255, 209, 102, 0.36); border-color: #ffd166; color: #fff7dc; }
     .arty-ammo-btn.active[data-ammo="he"], .arty-ammo-btn.active[data-map-ammo="he"] { background: rgba(255, 138, 71, 0.36); border-color: #ff8a47; color: #fff0e2; }
     .arty-ammo-btn.active[data-ammo="ap"], .arty-ammo-btn.active[data-map-ammo="ap"] { background: rgba(124, 200, 255, 0.36); border-color: #7cc8ff; color: #eaf6ff; }
     .arty-ammo-btn.active[data-ammo="smoke"], .arty-ammo-btn.active[data-map-ammo="smoke"] { background: rgba(226, 238, 248, 0.36); border-color: #e6f0f8; color: #ffffff; }
-
     .arty-power-btn.active[data-power="1"], .arty-power-btn.active[data-map-power="1"] { background: rgba(138, 216, 255, 0.36); border-color: #8ad8ff; color: #eef9ff; }
     .arty-power-btn.active[data-power="2"], .arty-power-btn.active[data-map-power="2"] { background: rgba(255, 209, 102, 0.36); border-color: #ffd166; color: #fff8de; }
     .arty-power-btn.active[data-power="3"], .arty-power-btn.active[data-map-power="3"] { background: rgba(255, 122, 92, 0.42); border-color: #ff7a5c; color: #fff0ec; }
 
-    .arty-dial {
+    .arty-load-btn {
+      position: relative;
+      overflow: hidden;
+      width: 100%;
+      min-height: 36px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 214, 118, 0.55);
+      background: rgba(255, 188, 66, 0.22);
+      color: #fff6dc;
+      font-size: 0.78rem;
+      font-weight: 900;
+      cursor: pointer;
       display: flex;
       align-items: center;
-      gap: 2px;
-      background: rgba(6, 12, 18, 0.65);
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      border-radius: 7px;
-      padding: 2px 4px;
+      justify-content: center;
+      white-space: nowrap;
     }
-    .arty-dial-label { font-size: 0.64rem; color: #a9c0d4; font-weight: 700; margin-right: 1px; white-space: nowrap; }
-    .arty-dial-val { font-family: monospace; font-size: 0.70rem; font-weight: 900; color: #fff2bd; min-width: 44px; text-align: right; }
-    .arty-dial input[type="range"] { width: 64px; accent-color: #ffbe55; cursor: pointer; }
+    .arty-load-btn.needs-load { background: linear-gradient(180deg, rgba(242,178,56,0.75) 0%, rgba(196,126,22,0.82) 100%); border-color: #ffe294; }
+    .arty-load-btn.swap-load { background: linear-gradient(180deg, rgba(235,152,48,0.58) 0%, rgba(178,98,22,0.65) 100%); border-color: #ffd166; }
+    .arty-load-btn.loading { background: rgba(34,92,126,0.65); border-color: rgba(138,216,255,0.75); cursor: default; }
+    .arty-load-btn.loaded { background: rgba(44,148,102,0.55); border-color: #7dffb2; cursor: default; }
+    .arty-load-btn:disabled:not(.loaded):not(.loading) { background: rgba(68,76,84,0.55); border-color: rgba(255,255,255,0.18); color: #b4c2ce; cursor: default; }
+    #arty-load-fill { position: absolute; left: 0; bottom: 0; height: 4px; width: 0%; background: rgba(125,255,178,0.92); transition: width 0.08s linear; }
+
+    #arty-aim-pad { display: flex; flex-direction: column; gap: 4px; }
+    #arty-aim-pad.hidden, #arty-drive-pad.hidden { display: none !important; }
+    .arty-aim-row { display: grid; grid-template-columns: auto auto minmax(58px, 1fr) auto auto; align-items: center; gap: 4px; }
+    .arty-dial-val { font-family: monospace; font-size: 0.75rem; font-weight: 900; color: #fff2bd; text-align: center; white-space: nowrap; }
     .arty-step {
-      background: rgba(255, 255, 255, 0.12);
-      border: 1px solid rgba(255, 255, 255, 0.24);
-      color: #f0f5fa;
-      border-radius: 4px;
-      padding: 2px 5px;
-      font-size: 0.63rem;
-      font-weight: 800;
+      background: rgba(255,255,255,0.12);
+      border: 1px solid rgba(255,255,255,0.24);
+      color: #f4f8fc;
+      border-radius: 7px;
+      min-height: 36px;
+      min-width: 40px;
+      padding: 2px 6px;
+      font-size: 0.78rem;
+      font-weight: 900;
       cursor: pointer;
       touch-action: manipulation;
     }
-    .arty-charge-group { display: flex; align-items: center; gap: 2px; }
-    .arty-move-pad {
-      display: flex;
-      align-items: center;
-      gap: 2px;
-      background: rgba(14, 24, 30, 0.75);
-      border: 1px solid rgba(130, 210, 190, 0.30);
-      border-radius: 7px;
-      padding: 2px 5px;
+    #arty-drive-pad {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(52px, 1fr));
+      grid-template-rows: auto auto;
+      gap: 4px;
+      background: rgba(14,24,30,0.55);
+      border: 1px solid rgba(130,210,190,0.34);
+      border-radius: 8px;
+      padding: 4px;
     }
-    #arty-move-label { font-family: monospace; font-size: 0.63rem; color: #9cefd0; font-weight: 800; margin-right: 2px; }
+    #arty-drive-pad .d-up { grid-column: 2; grid-row: 1; }
+    #arty-drive-pad .d-left { grid-column: 1; grid-row: 2; }
+    #arty-drive-pad .d-down { grid-column: 2; grid-row: 2; }
+    #arty-drive-pad .d-right { grid-column: 3; grid-row: 2; }
 
-    #arty-fire-wrap {
-      grid-column: 2 / 3;
-      grid-row: 1 / 3;
-      display: flex;
-      align-items: stretch;
-    }
+    .arty-action-stack { flex: 1 1 auto; display: flex; flex-direction: column; gap: 5px; }
+    #arty-fire-wrap { flex: 1 1 auto; display: flex; }
     .arty-fire-btn {
       position: relative;
       overflow: hidden;
-      min-width: 96px;
-      min-height: 60px;
+      width: 100%;
+      min-width: 112px;
+      min-height: 58px;
       border-radius: 10px;
       border: 2px solid #ffc7b2;
       background: linear-gradient(180deg, #e05a3a 0%, #b5321c 100%);
       color: #fff8f2;
-      font-size: 0.94rem;
+      font-size: 1.02rem;
       font-weight: 900;
       cursor: pointer;
-      touch-action: manipulation;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       gap: 2px;
     }
-    .arty-fire-btn:disabled {
-      background: linear-gradient(180deg, #4b5259 0%, #343a40 100%) !important;
-      border-color: rgba(255, 255, 255, 0.25) !important;
-      color: #c2ccd6;
-      cursor: default;
-    }
-    #arty-reload-fill {
-      position: absolute;
-      left: 0;
-      bottom: 0;
-      height: 5px;
+    .arty-fire-sub { font-size: 0.61rem; font-weight: 700; opacity: 0.9; }
+    .arty-fire-btn:disabled { background: linear-gradient(180deg, #4b5259 0%, #343a40 100%) !important; border-color: rgba(255,255,255,0.25) !important; color: #c2ccd6; cursor: default; }
+    .arty-stow-btn {
       width: 100%;
-      background: rgba(255, 232, 130, 0.9);
-      transition: width 0.08s linear;
+      min-height: 36px;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.28);
+      background: rgba(255,255,255,0.11);
+      color: #eef5fc;
+      font-size: 0.78rem;
+      font-weight: 900;
+      cursor: pointer;
     }
+    .arty-stow-btn.active { background: rgba(66,178,128,0.42); border-color: #7dffb2; color: #eafff2; }
+    .arty-stow-btn:disabled { opacity: 0.45; cursor: default; }
+    #arty-reload-fill { position: absolute; left: 0; bottom: 0; height: 5px; width: 0%; background: rgba(255,232,130,0.9); transition: width 0.08s linear; }
+
+    /* Compact Tank quick bar (desktop tank role) */
+    #arty-tank-bar {
+      position: absolute;
+      top: 40px;
+      left: 10px;
+      z-index: 24;
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      flex-wrap: wrap;
+      padding: 3px 6px;
+      border-radius: 6px;
+      background: rgba(10, 16, 22, 0.84);
+      border: 1px solid rgba(130, 190, 240, 0.28);
+      font-size: 0.67rem;
+      color: #eaf3fc;
+    }
+    #arty-tank-bar.hidden { display: none !important; }
+    #arty-tank-bar .btn-sm { padding: 2px 6px; font-size: 0.66rem; }
+
+    /* Top-left Observation HUD (normal/hard grades) */
+    #arty-obs-hud {
+      position: absolute;
+      top: 66px;
+      left: 10px;
+      z-index: 23;
+      width: min(300px, 42vw);
+      max-height: 52vh;
+      display: flex;
+      flex-direction: column;
+      background: rgba(10,16,24,0.88);
+      border: 1px solid rgba(255,224,130,0.34);
+      border-radius: 10px;
+      overflow: hidden;
+      color: #eef5fc;
+    }
+    #arty-obs-hud.hidden { display: none !important; }
+    .arty-obs-head { display: flex; justify-content: space-between; align-items: center; padding: 5px 8px; border-bottom: 1px solid rgba(255,224,130,0.2); font-size: 0.69rem; font-weight: 900; color: #ffe08a; }
+    .arty-obs-head.corr { border-top: 1px solid rgba(255,224,130,0.22); color: #9cefd0; }
+    .arty-obs-list { display: flex; flex-direction: column; gap: 4px; padding: 5px 6px; overflow-y: auto; }
+    .arty-obs-empty { font-size: 0.66rem; color: #9bb0c4; text-align: center; padding: 6px; }
+    .arty-obs-item { font-family: monospace; font-size: 0.68rem; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14); border-left: 3px solid #ffd166; border-radius: 6px; padding: 4px 7px; color: #f2f6fa; }
+    .arty-obs-item.spot { border-left-color: #7dffb2; }
+    .arty-obs-item.alert { border-left-color: #ff7b6b; }
+    .arty-obs-top { display: flex; justify-content: space-between; font-weight: 900; color: #fff4d2; }
+
     #arty-help-overlay, #arty-result-overlay, #arty-map-overlay {
       position: fixed;
       inset: 0;
@@ -220,7 +338,6 @@
       padding: 10px;
       background: rgba(5, 10, 16, 0.78);
       backdrop-filter: blur(5px);
-      -webkit-backdrop-filter: blur(5px);
     }
     .arty-map-card {
       background: rgba(10, 18, 26, 0.96);
@@ -234,59 +351,20 @@
       gap: 7px;
       max-width: 96vw;
       max-height: 96vh;
-      box-shadow: 0 12px 34px rgba(0, 0, 0, 0.58);
     }
-    .arty-map-head {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      font-size: 0.73rem;
-    }
-    #arty-map-canvas {
-      width: min(70vh, 88vw, 580px);
-      height: min(70vh, 88vw, 580px);
-      border-radius: 6px;
-      cursor: crosshair;
-      touch-action: none;
-      display: block;
-    }
-    .arty-map-bar {
-      width: 100%;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      font-size: 0.69rem;
-    }
-    #arty-map-readout {
-      font-family: monospace;
-      font-weight: 800;
-      color: #ffe394;
-      font-size: 0.69rem;
-    }
-    .arty-card {
-      width: min(94vw, 680px);
-      background: rgba(10, 18, 26, 0.94);
-      border: 1px solid rgba(255, 224, 130, 0.38);
-      border-radius: 12px;
-      padding: 16px 20px;
-      color: #eef5fc;
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
+    .arty-map-head, .arty-map-bar { width: 100%; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: space-between; font-size: 0.72rem; }
+    #arty-map-canvas { width: min(70vh, 88vw, 560px); height: min(70vh, 88vw, 560px); border-radius: 6px; cursor: crosshair; touch-action: none; display: block; }
+    #arty-map-readout { font-family: monospace; font-weight: 800; color: #ffe394; font-size: 0.69rem; }
+    .arty-card { width: min(94vw, 700px); background: rgba(10,18,26,0.95); border: 1px solid rgba(255,224,130,0.38); border-radius: 12px; padding: 16px 20px; color: #eef5fc; display: flex; flex-direction: column; gap: 10px; }
     .arty-card table { width: 100%; border-collapse: collapse; font-size: 0.77rem; }
     .arty-card th, .arty-card td { padding: 4px 8px; border-bottom: 1px solid rgba(255,255,255,0.1); text-align: left; }
+
     @media (max-width: 820px) {
-      #arty-console { padding: 5px 6px; gap: 4px 6px; }
-      .arty-dial input[type="range"] { width: 46px; }
-      .arty-fire-btn { min-width: 72px; min-height: 50px; font-size: 0.80rem; }
-      .arty-dial-val { min-width: 36px; font-size: 0.63rem; }
-      #arty-rec-text { font-size: 0.61rem; }
+      .arty-nav { max-width: 62vw; }
+      .arty-flow-row { grid-template-columns: 1fr; gap: 4px; }
+      .arty-action-stack { display: grid; grid-template-columns: 1.4fr 1fr; gap: 5px; }
+      .arty-fire-btn { min-height: 44px; flex-direction: row; gap: 8px; }
+      .arty-stow-btn { min-height: 44px; }
     }
   </style>
 </head>
@@ -297,99 +375,204 @@
 
     <div class="arty-nav">
       <a href="./index.html">← ポータル</a>
-      <button type="button" id="btn-aiwatch" class="ai-on">AI観戦: ON</button>
+      <button type="button" id="btn-role-watch" class="role-on">AI観戦</button>
+      <button type="button" id="btn-role-arty">砲兵: 青第1砲</button>
+      <button type="button" id="btn-role-tank">戦車: 青1号車</button>
+      <select id="sel-grade" aria-label="グレード">
+        <option value="mobile" selected>スマホ</option>
+        <option value="casual">カジュアル</option>
+        <option value="normal">ノーマル</option>
+        <option value="hard">ハード</option>
+      </select>
+      <button type="button" id="btn-map">地図 (M)</button>
       <button type="button" id="btn-speed">速度: 1x</button>
       <button type="button" id="btn-fog">視界: 全開</button>
-      <button type="button" id="btn-map">作戦地図 (M)</button>
       <button type="button" id="btn-view">視点: 俯瞰 (V)</button>
-      <button type="button" id="btn-bino">双眼鏡 (Z)</button>
-      <button type="button" id="btn-shellcam">弾道カメラ: OFF</button>
-      <button type="button" id="btn-notch">刻み: 標準 (1.0°)</button>
-      <button type="button" id="btn-guide">練習ガイド: OFF</button>
-      <button type="button" id="btn-help">操作説明</button>
+      <button type="button" id="btn-bino">光学 (Z)</button>
+      <button type="button" id="btn-shellcam">弾道: OFF</button>
+      <button type="button" id="btn-guide">ガイド: OFF</button>
+      <button type="button" id="btn-debug">デバッグ: OFF</button>
+      <button type="button" id="btn-help">説明</button>
       <button type="button" id="btn-restart">再戦</button>
     </div>
 
+    <div id="arty-obs-hud" class="hidden">
+      <div class="arty-obs-head"><span>📡 観測班報告（最新4件）</span></div>
+      <div id="arty-req-list" class="arty-obs-list"><div class="arty-obs-empty">観測班からの敵報告を待機中…</div></div>
+      <div class="arty-obs-head corr">
+        <span>🎯 着弾・警告（最新2件）</span>
+        <span id="arty-reveal-badge" class="arty-reveal-badge hidden">⚠ 露見中</span>
+      </div>
+      <div id="arty-corr-list" class="arty-obs-list"><div class="arty-obs-empty">着弾点・露見警告がここに表示されます</div></div>
+    </div>
+
+    <!-- Artillery Console -->
     <div id="arty-console" class="watching">
       <div class="arty-spot-row">
-        <span id="arty-rec-text">AI観戦中 — 3vs3 砲兵＋地上軍の自動戦闘を表示しています（「AI観戦」ボタンで参戦）</span>
-        <button type="button" class="arty-btn-sm" id="btn-take-control">青第1砲隊に参戦</button>
-      </div>
-
-      <div class="arty-controls-row">
-        <div class="arty-ammo-group">
-          <button type="button" class="arty-ammo-btn" data-ammo="airburst">1:曳火散榴</button>
-          <button type="button" class="arty-ammo-btn active" data-ammo="he">2:着発榴弾</button>
-          <button type="button" class="arty-ammo-btn" data-ammo="ap">3:徹甲弾</button>
-          <button type="button" class="arty-ammo-btn" data-ammo="smoke">4:発煙弾</button>
+        <div class="arty-spot-status">
+          <span id="arty-console-reveal" class="arty-reveal-badge hidden">⚠ 露見中</span>
+          <span id="arty-squad-status" class="arty-squad-pill">観測班 5/5 [密集・移動中]</span>
+          <span id="arty-rec-text">AI観戦中 — 上部ボタンで「砲兵」か「戦車」に参戦できます</span>
+          <span class="arty-telem">
+            <span id="arty-move-label">D-9</span>
+            <span id="val-az">0.0°</span>
+            <span id="val-el">22.0°</span>
+          </span>
         </div>
-
-        <div class="arty-power-group">
-          <span class="arty-dial-label">火力</span>
-          <button type="button" class="arty-power-btn" data-power="1">弱:観測</button>
-          <button type="button" class="arty-power-btn active" data-power="2">中:通常</button>
-          <button type="button" class="arty-power-btn" data-power="3">強:重撃</button>
-        </div>
-
-        <div class="arty-dial">
-          <span class="arty-dial-label">方位</span>
-          <button type="button" class="arty-step" data-az-n="-1">◀</button>
-          <input type="range" id="range-az" min="-180" max="180" step="0.1" value="0">
-          <button type="button" class="arty-step" data-az-n="1">▶</button>
-          <span class="arty-dial-val" id="val-az">0.0°</span>
-        </div>
-
-        <div class="arty-dial">
-          <span class="arty-dial-label">仰角</span>
-          <button type="button" class="arty-step" data-el-n="-1">▼</button>
-          <input type="range" id="range-el" min="-4" max="72" step="0.1" value="28">
-          <button type="button" class="arty-step" data-el-n="1">▲</button>
-          <span class="arty-dial-val" id="val-el">28.0°</span>
-        </div>
-
-        <div class="arty-charge-group" id="charge-group">
-          <span class="arty-dial-label">装薬</span>
-          <button type="button" class="arty-btn-sm" data-charge="1">1</button>
-          <button type="button" class="arty-btn-sm" data-charge="2">2</button>
-          <button type="button" class="arty-btn-sm active" data-charge="3">3</button>
-        </div>
-
-        <div class="arty-move-pad">
-          <button type="button" class="arty-btn-sm" id="btn-deploy">牽引 (T)</button>
-          <span id="arty-move-label">C9</span>
-          <button type="button" class="arty-step" data-drive="0,-1" title="北へ牽引">↑</button>
-          <button type="button" class="arty-step" data-drive="-1,0" title="西へ牽引">←</button>
-          <button type="button" class="arty-step" data-drive="1,0" title="東へ牽引">→</button>
-          <button type="button" class="arty-step" data-drive="0,1" title="南へ牽引">↓</button>
+        <div class="arty-spot-actions">
+          <button type="button" class="arty-btn-sm" id="btn-squad-order">歩兵指示 (M)</button>
+          <button type="button" class="arty-btn-sm" id="btn-squad-form">隊形: 密集 (F)</button>
+          <button type="button" class="arty-btn-sm hidden" id="btn-apply-corr" style="background:rgba(66,178,128,0.42);border-color:#7dffb2;color:#eafff3;">修正反映</button>
         </div>
       </div>
 
-      <div id="arty-fire-wrap">
-        <button type="button" class="arty-fire-btn" id="btn-arty-fire">
-          <span id="arty-fire-label">発射</span>
-          <span style="font-size:0.58rem;opacity:0.88;">Space / Enter</span>
-          <span id="arty-reload-fill"></span>
-        </button>
+      <div class="arty-flow-row">
+        <div class="arty-step-panel" id="arty-panel-aim">
+          <div class="arty-step-head">
+            <span class="arty-step-badge" id="arty-aim-badge">① 指向</span>
+            <span class="arty-step-state" id="arty-aim-status">目標未設定</span>
+            <button type="button" class="arty-btn-sm" id="btn-console-map">地図 (M)</button>
+          </div>
+          <div id="arty-aim-pad">
+            <div class="arty-aim-row">
+              <button type="button" class="arty-step" data-range-c="-4">手前4</button>
+              <button type="button" class="arty-step" data-range-c="-1">手前</button>
+              <span class="arty-dial-val" id="val-range">射程 0</span>
+              <button type="button" class="arty-step" data-range-c="1">奥</button>
+              <button type="button" class="arty-step" data-range-c="4">奥4</button>
+            </div>
+            <div class="arty-aim-row">
+              <button type="button" class="arty-step" data-right-c="-4">左4</button>
+              <button type="button" class="arty-step" data-right-c="-1">左</button>
+              <span class="arty-dial-val" id="val-right">横 0</span>
+              <button type="button" class="arty-step" data-right-c="1">右</button>
+              <button type="button" class="arty-step" data-right-c="4">右4</button>
+            </div>
+          </div>
+          <div id="arty-drive-pad" class="hidden">
+            <button type="button" class="arty-step d-up" data-drive="0,-1">↑北(W)</button>
+            <button type="button" class="arty-step d-left" data-drive="-1,0">←西(A)</button>
+            <button type="button" class="arty-step d-down" data-drive="0,1">↓南(S)</button>
+            <button type="button" class="arty-step d-right" data-drive="1,0">→東(D)</button>
+          </div>
+        </div>
+
+        <div class="arty-step-panel" id="arty-panel-load">
+          <div class="arty-step-head">
+            <span class="arty-step-badge">② 弾種・装填</span>
+            <span class="arty-step-state" id="arty-breech-status">未装填</span>
+          </div>
+          <div class="arty-ammo-group">
+            <button type="button" class="arty-ammo-btn" data-ammo="airburst">曳火</button>
+            <button type="button" class="arty-ammo-btn active" data-ammo="he">着発</button>
+            <button type="button" class="arty-ammo-btn" data-ammo="ap">徹甲</button>
+            <button type="button" class="arty-ammo-btn" data-ammo="smoke">発煙</button>
+          </div>
+          <div class="arty-power-group">
+            <button type="button" class="arty-power-btn" data-power="1">弱:観測</button>
+            <button type="button" class="arty-power-btn active" data-power="2">中:通常</button>
+            <button type="button" class="arty-power-btn" data-power="3">強:重撃</button>
+          </div>
+          <button type="button" class="arty-load-btn" id="btn-arty-load">
+            <span id="arty-load-label">装填 [着発・中] (R)</span>
+            <span id="arty-load-fill"></span>
+          </button>
+        </div>
+
+        <div class="arty-step-panel" id="arty-panel-action">
+          <div class="arty-step-head"><span class="arty-step-badge">③ 発射 / 格納</span></div>
+          <div class="arty-action-stack">
+            <div id="arty-fire-wrap">
+              <button type="button" class="arty-fire-btn" id="btn-arty-fire">
+                <span id="arty-fire-label">発射</span>
+                <span id="arty-fire-sub" class="arty-fire-sub">Space / Enter</span>
+                <span id="arty-reload-fill"></span>
+              </button>
+            </div>
+            <button type="button" class="arty-stow-btn" id="btn-deploy">格納 (T)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Compact TANK quick bar (authentic 3-view/optics/hatch/follow shortcuts) -->
+    <div id="arty-tank-bar" class="hidden">
+      <span style="font-family:monospace;font-weight:800;color:#ffe082;padding:0 2px;">視点</span>
+      <button type="button" class="btn btn-sm" data-tdbg-view="external">車外</button>
+      <button type="button" class="btn btn-sm" data-tdbg-view="commander_open">車長開</button>
+      <button type="button" class="btn btn-sm" data-tdbg-view="commander_closed">車長閉</button>
+      <button type="button" class="btn btn-sm" data-tdbg-view="binoculars">双眼鏡</button>
+      <button type="button" class="btn btn-sm" data-tdbg-view="gunner">砲手</button>
+      <button type="button" class="btn btn-sm" id="tdbg-zoom-btn">倍率 2.5x</button>
+      <button type="button" class="btn btn-sm" id="tdbg-hatch">ハッチ (H)</button>
+      <button type="button" class="btn btn-sm" id="tdbg-drive">追従:ON (F)</button>
+      <button type="button" class="btn btn-sm" id="tdbg-ammo">AP/HE (C)</button>
+      <button type="button" class="btn btn-sm" id="tdbg-smoke">煙幕 (E)</button>
+      <button type="button" class="btn btn-sm" id="tdbg-mg">機銃 (Shift)</button>
+    </div>
+
+    <!-- Authentic TANK Touch Controls (plus coaxial MG button for spotter infantry!) -->
+    <div id="tank-touch-layer" class="hidden">
+      <div class="tank-portrait-guard">
+        <div class="tank-portrait-icon">📱↻</div>
+        <div class="tank-portrait-text">横持ち（ランドスケープ）にしてください</div>
+      </div>
+
+      <div class="tank-left-controls">
+        <div class="tank-stick-col">
+          <button type="button" class="tank-tbtn follow-chip is-active" id="tt-follow">追従:ON</button>
+          <div class="tank-stick-zone" id="tank-stick-zone">
+            <div class="tank-stick-cross"></div>
+            <div class="tank-stick-knob" id="tank-stick-knob"></div>
+            <span class="tank-stick-mode" id="tt-stick-mode">追従</span>
+          </div>
+        </div>
+        <div class="tank-drive-rail">
+          <button type="button" class="tank-tbtn rail" id="tt-gear-up">G+</button>
+          <button type="button" class="tank-tbtn rail gear-n" id="tt-gear-n">N</button>
+          <button type="button" class="tank-tbtn rail" id="tt-gear-down">G-</button>
+        </div>
+      </div>
+
+      <div class="tank-right-controls">
+        <div class="tank-util-grid">
+          <button type="button" class="tank-tbtn util is-amber" id="tt-ammo">AP 28</button>
+          <button type="button" class="tank-tbtn util" id="tt-smoke">煙幕 3</button>
+          <button type="button" class="tank-tbtn util" id="tt-view">車外</button>
+          <button type="button" class="tank-tbtn util is-dim" id="tt-hatch">ハッチ閉</button>
+        </div>
+        <div class="tank-primary-row">
+          <button type="button" class="tank-tbtn util" id="tt-mg" style="min-width:54px;height:54px;border-radius:50%;font-weight:900;">MG</button>
+          <button type="button" class="tank-tbtn tank-scope-btn" id="tt-scope">覗く</button>
+          <button type="button" class="tank-tbtn tank-fire-btn is-ready" id="tt-fire" aria-label="主砲発射">
+            <svg class="tt-fire-ring" viewBox="0 0 80 80" aria-hidden="true">
+              <circle class="tt-fire-ring-bg" cx="40" cy="40" r="35"></circle>
+              <circle class="tt-fire-ring-fg" id="tt-fire-ring-fg" cx="40" cy="40" r="35"></circle>
+            </svg>
+            <span id="tt-fire-label">FIRE</span>
+          </button>
+        </div>
       </div>
     </div>
 
     <button id="audio-banner">クリックして砲声・着弾音を有効化</button>
 
+    <!-- Tactical Map Modal -->
     <div id="arty-map-overlay" class="hidden">
       <div class="arty-map-card">
         <div class="arty-map-head">
           <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
-            <strong style="color:#ffe082;">作戦地図（10km×10km・最大射程5km）</strong>
+            <strong style="color:#ffe082;">作戦地図（2.0km×2.0km・右クリックでも歩兵指示）</strong>
             <button type="button" class="arty-btn-sm active" id="btn-map-mode-aim">照準ピン</button>
-            <button type="button" class="arty-btn-sm" id="btn-map-mode-move">砲の移動</button>
-            <button type="button" class="arty-btn-sm" id="btn-map-mode-scout">斥候指示</button>
+            <button type="button" class="arty-btn-sm" id="btn-map-mode-squad">歩兵指示</button>
+            <button type="button" class="arty-btn-sm" id="btn-map-squad-form">隊形: 密集</button>
             <span id="arty-map-wind" style="font-family:monospace;color:#ffbc80;font-weight:700;"></span>
           </div>
           <button type="button" class="arty-btn-sm" id="btn-map-close">閉じる (M)</button>
         </div>
         <canvas id="arty-map-canvas"></canvas>
         <div class="arty-map-bar">
-          <span id="arty-map-readout">マップをタップして照準ピン／斥候の移動指示ができます</span>
+          <span id="arty-map-readout">マップをタップして照準ピン／歩兵指示を出せます</span>
           <div style="display:flex;align-items:center;gap:4px;flex-wrap:wrap;">
             <button type="button" class="arty-ammo-btn" data-map-ammo="airburst">曳火</button>
             <button type="button" class="arty-ammo-btn active" data-map-ammo="he">着発</button>
@@ -398,6 +581,7 @@
             <button type="button" class="arty-power-btn" data-map-power="1">弱</button>
             <button type="button" class="arty-power-btn active" data-map-power="2">中</button>
             <button type="button" class="arty-power-btn" data-map-power="3">強</button>
+            <button type="button" class="arty-btn-sm" id="btn-map-load" style="background:rgba(240,178,66,0.42);border-color:#ffd166;color:#fff7dc;">装填 (R)</button>
             <button type="button" class="arty-btn-sm" id="btn-map-fire" style="background:rgba(224,90,58,0.52);border-color:#ffc7b2;color:#fff8f2;">発射</button>
           </div>
         </div>
@@ -406,19 +590,18 @@
 
     <div id="arty-help-overlay" class="hidden">
       <div class="arty-card">
-        <h2 style="margin:0;color:#ffe082;">BATTLE STATION : ARTY（10km 3vs3 諸兵科連合 砲兵戦）</h2>
+        <h2 style="margin:0;color:#ffe082;">BATTLE STATION : ARTY（2km 諸兵科連合バトル）</h2>
         <p style="margin:0;font-size:0.78rem;color:#c7dde8;">
-          10×10 グリッド（<b>10km×10km / 1マス1km</b>）、<b>最大射程5km</b>。最初は <b>AI観戦: ON</b> で 3vs3 の砲隊＋地上軍（TANK戦車・斥候・ARMY歩兵・トーチカ・司令部）の戦闘をそのまま見られます。
+          <b>現行TANKの約2倍の広さ（2.0km×2.0km）</b>で、<b>戦車（5vs5）＋中〜重砲（2vs2）＋5名編成AI観測歩兵</b>が連携して戦います。上部のボタンでいつでも <b>AI観戦 ／ 砲兵 ／ 戦車</b> を切り替えられます。
         </p>
         <table>
-          <thead><tr><th>要素</th><th>内容</th></tr></thead>
+          <thead><tr><th>要素</th><th>役割・操作</th></tr></thead>
           <tbody>
-            <tr><td>4種の砲弾</td><td><b>1:曳火散榴</b>（上空95m炸裂・歩兵特効）／<b>2:着発榴弾</b>（汎用）／<b>3:徹甲弾</b>（戦車・掩蔽・司令部、2.6km以内自動直射）／<b>4:発煙弾</b>（半径380mの煙幕24秒・視界/直射遮断）</td></tr>
-            <tr><td>火力3段階と露見</td><td><b>弱:観測</b>（約9秒・3発で露見）／<b>中:通常</b>（約16秒・2発で露見）／<b>強:重撃</b>（約26秒・1発で露見）。露見すると28秒間敵から視認されます。</td></tr>
-            <tr><td>膠着戦・支援要請</td><td>歩兵同士はほぼ死傷せず前線を釘付けにします。戦車や陣地も高耐久化。交戦中の前線には作戦地図上に<b>「支援要請」</b>マーカーが出ます。</td></tr>
-            <tr><td>牽引・展開 (T)</td><td><b>「牽引 (T)」</b>を押して3秒後に牽引状態になり、<b>WASD / 矢印キー</b>で自由に移動できます。発砲地点から450m以上離れると露見が解除されます。</td></tr>
-            <tr><td>再展開・補充</td><td>大砲は撃破されると <b>24秒後にHQから再展開</b>。歩兵（<b>14秒</b>）・斥候（<b>16秒</b>）は生存トーチカ（途中陣地）またはHQから、戦車（<b>20秒</b>）はHQから自動補充されます。</td></tr>
-            <tr><td>勝利条件</td><td>敵司令部（HQ×2）を全滅、または10分終了時のスコア優勢で勝利。</td></tr>
+            <tr><td>観測歩兵班（5名）</td><td><b>「大砲の目」専門</b>（対戦車兵器なし）。<b>地図(M)→「歩兵指示」</b>または<b>地図右クリック</b>で移動指示。戦車が近づくと自動で遮蔽物の裏に隠れて観測を継続。敵歩兵班同士が遭遇すると小銃戦・損耗します。全滅すると<b>14秒後に担当砲兵の現在地から補充リスポン</b>！</td></tr>
+            <tr><td>密集 / 散開 (F)</td><td><b>密集</b>：移動速い・小面積（砲撃に弱い・敵戦車に見つかりにくい）／ <b>散開</b>：視界広い・砲撃やHE被害を分散しやすい。</td></tr>
+            <tr><td>中〜重砲操作</td><td><b>① 指向</b>（マーカー/地図/ノッチ）→ <b>② 弾種選択＆装填 (R)</b>（4〜6秒・旋回と並行可）→ <b>③ 発射 (Space)</b>。<b>格納 (T)</b>後は <b>WASD / 矢印キー</b> で牽引移動できます。</td></tr>
+            <tr><td>戦車操作</td><td>本家 <b>TANK</b> と同じUI・HUD・操作系を搭載！<b>W/S/A/D</b> 操縦・<b>R/Q</b> クルーズギア・<b>X</b> 急ブレーキ・<b>F</b> 追従走行・<b>V</b> 3視点切替・<b>Z/右クリック</b> 光学/双眼鏡・<b>H</b> ハッチ開閉・<b>C/1/2</b> AP/HE・<b>E</b> 煙幕・<b>左/Space</b> 主砲・<b>Shift/G</b> 同軸機銃（敵観測班の掃討に有効！）</td></tr>
+            <tr><td>勝利条件</td><td>拠点 <b>A / B / C</b> の制圧（+2.5pt/秒）＋撃破ポイントで <b>2000pt 先取</b>、または10分終了時の優勢チーム勝利。</td></tr>
           </tbody>
         </table>
         <div style="display:flex;justify-content:flex-end;">
@@ -435,7 +618,7 @@
           <thead><tr><th>陣営</th><th>砲隊</th><th>スコア</th><th>撃破</th><th>発射 / 命中</th></tr></thead>
           <tbody id="arty-result-tbody"></tbody>
         </table>
-        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:6px;">
+        <div style="display:flex;gap:10px;justify-content:center;margin-top:6px;">
           <button type="button" class="btn btn-accent" id="btn-res-rematch">もう一戦</button>
           <a href="./index.html" class="btn" style="text-decoration:none;">ポータルへ戻る</a>
         </div>

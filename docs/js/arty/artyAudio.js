@@ -144,6 +144,37 @@ export class ArtyAudio {
     osc.stop(t + 0.04);
   }
 
+  playLoadStart() {
+    if (!this.unlocked) return;
+    const t = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(240, t);
+    osc.frequency.exponentialRampToValueAtTime(130, t + 0.09);
+    g.gain.setValueAtTime(0.11, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+    osc.connect(g);
+    g.connect(this.master);
+    osc.start(t);
+    osc.stop(t + 0.13);
+
+    const ns = this.ctx.createBufferSource();
+    ns.buffer = this._noiseBuf;
+    const filt = this.ctx.createBiquadFilter();
+    filt.type = 'bandpass';
+    filt.frequency.setValueAtTime(1400, t);
+    filt.Q.setValueAtTime(1.8, t);
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.09, t);
+    ng.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+    ns.connect(filt);
+    filt.connect(ng);
+    ng.connect(this.master);
+    ns.start(t);
+    ns.stop(t + 0.12);
+  }
+
   playBreechReady() {
     if (!this.unlocked) return;
     const t = this.ctx.currentTime;

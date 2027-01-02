@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>BATTLE STATION : SAVG — Outdoor Plywood CQB Airsoft</title>
+  <link rel="stylesheet" href="./css/style.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/build/three.module.js"
+      }
+    }
+  </script>
+  <style>
+    .savg-nav {
+      position: absolute;
+      top: 8px;
+      left: 10px;
+      z-index: 24;
+      display: flex;
+      gap: 4px;
+      flex-wrap: wrap;
+      align-items: center;
+      max-width: 38vw;
+    }
+    .savg-nav a, .savg-nav button {
+      background: rgba(10, 14, 18, 0.80);
+      border: 1px solid rgba(255, 224, 130, 0.30);
+      color: #f2f5f8;
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 0.67rem;
+      font-weight: 700;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    .savg-nav button.active {
+      background: rgba(235, 162, 54, 0.42);
+      border-color: rgba(255, 214, 118, 0.96);
+      color: #fff6da;
+    }
+    #savg-elim-dock {
+      position: absolute;
+      left: 50%;
+      bottom: max(18px, env(safe-area-inset-bottom));
+      transform: translateX(-50%);
+      z-index: 26;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: center;
+      background: rgba(10, 14, 18, 0.86);
+      border: 1px solid rgba(255, 132, 92, 0.55);
+      border-radius: 10px;
+      padding: 8px 12px;
+      color: #eef4fa;
+    }
+    #savg-elim-dock.hidden { display: none !important; }
+    #savg-round-banner {
+      position: absolute;
+      top: 28%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 32;
+      background: rgba(10, 16, 22, 0.88);
+      border: 2px solid #ffd166;
+      border-radius: 12px;
+      padding: 16px 28px;
+      text-align: center;
+      color: #fff7dc;
+      pointer-events: none;
+    }
+    #savg-round-banner.hidden { display: none !important; }
+    #savg-help-overlay, #savg-result-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+      background: rgba(5, 10, 14, 0.78);
+      backdrop-filter: blur(5px);
+      -webkit-backdrop-filter: blur(5px);
+    }
+    #savg-help-overlay.hidden, #savg-result-overlay.hidden { display: none !important; }
+    .savg-card {
+      width: min(94vw, 620px);
+      background: rgba(12, 18, 22, 0.96);
+      border: 1px solid rgba(255, 224, 130, 0.42);
+      border-radius: 12px;
+      padding: 16px 20px;
+      color: #eef5fc;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .savg-card table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
+    .savg-card th, .savg-card td { padding: 4px 8px; border-bottom: 1px solid rgba(255,255,255,0.12); text-align: left; }
+
+    #savg-touch {
+      position: absolute;
+      inset: 0;
+      z-index: 20;
+      pointer-events: none;
+      display: none;
+      touch-action: none;
+    }
+    #savg-touch.on { display: block; }
+    #savg-stick-zone {
+      position: absolute;
+      left: 16px;
+      bottom: max(18px, env(safe-area-inset-bottom));
+      width: 112px;
+      height: 112px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.10);
+      border: 2px solid rgba(255, 255, 255, 0.25);
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #savg-stick-knob {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: rgba(255, 224, 130, 0.72);
+    }
+    #savg-look-zone {
+      position: absolute;
+      right: 0;
+      top: 0;
+      width: 52%;
+      height: 100%;
+      pointer-events: auto;
+    }
+    .savg-t-btns {
+      position: absolute;
+      right: 14px;
+      bottom: max(68px, env(safe-area-inset-bottom));
+      display: grid;
+      grid-template-columns: repeat(2, 64px);
+      gap: 8px;
+      pointer-events: auto;
+    }
+    .savg-t-btn {
+      min-height: 52px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.34);
+      background: rgba(12, 18, 22, 0.72);
+      color: #fff;
+      font-weight: 900;
+      font-size: 0.76rem;
+    }
+    #t-btn-fire {
+      grid-column: 1 / 3;
+      min-height: 60px;
+      background: rgba(214, 58, 42, 0.85);
+      border-color: #ffc2b2;
+      font-size: 1.0rem;
+    }
+  </style>
+</head>
+<body class="game-body">
+  <div id="game-container">
+    <canvas id="gl-canvas"></canvas>
+    <canvas id="hud-canvas"></canvas>
+
+    <div class="savg-nav">
+      <a href="./index.html">← ポータル</a>
+      <button type="button" id="btn-aiwatch">AI観戦: OFF</button>
+      <button type="button" id="btn-view">視点: FPS (V)</button>
+      <button type="button" id="btn-autoaim" class="active">オートエイム: ON</button>
+      <button type="button" data-weapon="m4" class="active">1:M4</button>
+      <button type="button" data-weapon="mp5">2:MP5</button>
+      <button type="button" data-weapon="m870">3:M870</button>
+      <button type="button" data-weapon="vsr10">4:VSR</button>
+      <button type="button" id="btn-help">操作説明</button>
+      <button type="button" id="btn-restart">再戦</button>
+    </div>
+
+    <div id="savg-elim-dock" class="hidden">
+      <button type="button" class="btn btn-sm" id="btn-spec-next">味方を観戦 (Tab)</button>
+      <button type="button" class="btn btn-sm" id="btn-spec-speed">倍速観戦: 1x</button>
+      <span style="font-size:0.70rem;color:#b8cbd8;">次ラウンド装備: 1-4</span>
+    </div>
+
+    <div id="savg-round-banner" class="hidden">
+      <div id="savg-round-title" style="font-size:1.35rem;font-weight:900;">ROUND END</div>
+      <div id="savg-round-sub" style="font-size:0.9rem;margin-top:4px;color:#dbe7f0;"></div>
+    </div>
+
+    <div id="savg-touch">
+      <div id="savg-look-zone"></div>
+      <div id="savg-stick-zone"><div id="savg-stick-knob"></div></div>
+      <div class="savg-t-btns">
+        <button type="button" class="savg-t-btn" id="t-btn-ads">ADS</button>
+        <button type="button" class="savg-t-btn" id="t-btn-crouch">しゃがみ</button>
+        <button type="button" class="savg-t-btn" id="t-btn-reload">リロード</button>
+        <button type="button" class="savg-t-btn" id="t-btn-view">視点</button>
+        <button type="button" class="savg-t-btn" id="t-btn-fire">FIRE</button>
+      </div>
+    </div>
+
+    <button id="audio-banner">クリックしてエアガン発射音・着弾音を有効化</button>
+
+    <div id="savg-help-overlay" class="hidden">
+      <div class="savg-card">
+        <h2 style="margin:0;color:#ffe082;">BATTLE STATION : SAVG（屋外ベニヤCQB・6v6）</h2>
+        <p style="margin:0;font-size:0.78rem;color:#c9dde8;">
+          1発被弾で即「ヒット！」退場となるリアル志向の屋外ベニヤCQBサバゲ。白い6mm BB弾のホップアップ弾道を追い、赤 vs 黄マーカーで敵を識別して殲滅または相手フラッグ奪取を目指します（3ラウンド先取）。
+        </p>
+        <table>
+          <thead><tr><th>操作</th><th>PC</th></tr></thead>
+          <tbody>
+            <tr><td>移動 / ダッシュ</td><td>WASD / Shift</td></tr>
+            <tr><td>射撃 / ADS</td><td>左クリック(Space) / 右クリック(Zでトグル)</td></tr>
+            <tr><td>しゃがみ / リーン / リロード</td><td>C / Q・E / R</td></tr>
+            <tr><td>視点切替 / 装備変更</td><td>V (FPS↔TPS) / 1:M4 2:MP5 3:M870 4:VSR-10</td></tr>
+            <tr><td>被弾後</td><td>両手を挙げてセーフティへ自動退場 → Tabで味方観戦</td></tr>
+          </tbody>
+        </table>
+        <div style="display:flex;justify-content:flex-end;">
+          <button type="button" class="btn btn-sm btn-accent" id="btn-help-close">閉じる</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="savg-result-overlay" class="hidden">
+      <div class="savg-card" style="text-align:center;">
+        <div id="savg-result-title" style="font-size:1.45rem;font-weight:900;color:#ffe082;">MATCH FINISHED</div>
+        <div id="savg-result-sub" class="muted"></div>
+        <table>
+          <thead><tr><th>チーム</th><th>選手</th><th>装備</th><th>ヒット奪取</th><th>被弾</th></tr></thead>
+          <tbody id="savg-result-tbody"></tbody>
+        </table>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:6px;">
+          <button type="button" class="btn btn-accent" id="btn-res-rematch">もう一戦</button>
+          <a href="./index.html" class="btn" style="text-decoration:none;">ポータルへ戻る</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/savg/savgMain.js"></script>
+</body>
+</html>

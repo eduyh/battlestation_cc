@@ -1,238 +1,123 @@
-// Three.js renderer for BATTLE STATION : ARTY (10km x 10km 3vs3 Combined-Arms Artillery Battle)
-// Reuses real WW2 TANK (createTankMesh) and ARMY (createSoldierMesh) 3D models.
+// Three.js renderer for BATTLE STATION : ARTY (2.0km x 2.0km Combined-Arms Battlefield)
+// Reuses TANK (createTankMesh, createBattlefieldTextures) and ARMY (createSoldierMesh) at 1:1 scale.
 import * as THREE from 'three';
 import {
   ARTY_AMMO_TYPES,
-  ARTY_CELL_SIZE,
-  ARTY_COL_LABELS,
-  ARTY_GRID_COLS,
-  ARTY_GRID_ROWS,
+  ARTY_BUILDINGS,
+  ARTY_CAP_ZONES,
+  ARTY_FORMATION_SPECS,
   ARTY_MAP_HALF,
   ARTY_MAX_GUN_RANGE,
+  ARTY_TREES,
   getAmmoSpeed,
   getArtyTerrainHeight,
   getBatteryMuzzlePos,
+  isSpottedForArtillery,
   isVisibleToTeam,
   sampleBallisticArc,
 } from '../../games/arty/ArtyWorld.js';
 import { createSoldierMesh } from '../army/armyMesh.js';
 import { createTankMesh } from '../tank/tankMesh.js';
+import { createBattlefieldTextures } from '../tank/tankTextures.js';
+import { getTankSpec } from '../../games/tank/tankTypes.js';
+import { getGunDir, wrapAngle } from '../../games/tank/TankWorld.js';
 
-function makeLabelSprite(text, bg = 'rgba(14,22,30,0.84)', fg = '#ffe8a8') {
-  const c = document.createElement('canvas');
-  c.width = 96;
-  c.height = 64;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = bg;
-  ctx.fillRect(4, 4, 88, 56);
-  ctx.strokeStyle = 'rgba(255,232,168,0.6)';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(6, 6, 84, 52);
-  ctx.fillStyle = fg;
-  ctx.font = '900 36px monospace';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, 48, 34);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
-  const sp = new THREE.Sprite(mat);
-  sp.scale.set(240, 160, 1);
-  return sp;
-}
-
-function makeHowitzerMesh(team = 'blue', bodyColor = 0x4b7454) {
+function makeHowitzerMesh(team = 'blue', bodyColor = 0x4b6e4e) {
   const root = new THREE.Group();
   const bagMat = new THREE.MeshStandardMaterial({ color: 0xa2906b, roughness: 0.92 });
   const metalMat = new THREE.MeshStandardMaterial({ color: bodyColor, roughness: 0.56, metalness: 0.35 });
   const darkMat = new THREE.MeshStandardMaterial({ color: 0x2a2e30, roughness: 0.65, metalness: 0.45 });
   const crewMat = new THREE.MeshStandardMaterial({ color: team === 'blue' ? 0x4a5d3e : 0x4c5250, roughness: 0.85 });
-  const pennantColor = team === 'blue' ? 0x5eb0ff : 0xff6b5c;
 
-  // Sandbag parapet pit
-  const bagGeo = new THREE.BoxGeometry(10.5, 3.4, 4.8);
+  // Sandbag parapet pit (1:1 field artillery scale)
+  const bagGeo = new THREE.BoxGeometry(3.8, 1.3, 1.7);
   const parapet = new THREE.Group();
   for (let i = 0; i < 9; i++) {
     const a = -Math.PI * 0.72 + (i / 8) * Math.PI * 1.44;
     const bag = new THREE.Mesh(bagGeo, bagMat);
-    bag.position.set(Math.sin(a) * 16.5, 1.8, -Math.cos(a) * 16.5);
+    bag.position.set(Math.sin(a) * 6.0, 0.65, -Math.cos(a) * 6.0);
     bag.rotation.y = -a;
     parapet.add(bag);
   }
   const pad = new THREE.Mesh(
-    new THREE.CylinderGeometry(18.5, 21.0, 1.4, 14),
+    new THREE.CylinderGeometry(6.6, 7.6, 0.5, 14),
     new THREE.MeshStandardMaterial({ color: 0x6c5a44, roughness: 0.95 }),
   );
-  pad.position.y = 0.7;
+  pad.position.y = 0.25;
   parapet.add(pad);
   root.add(parapet);
 
-  // Team pennant flag so batteries pop clearly from 10km overview
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.7, 36, 6), darkMat);
-  pole.position.set(16, 18, 12);
-  const flag = new THREE.Mesh(new THREE.BoxGeometry(18, 9, 0.8), new THREE.MeshBasicMaterial({ color: pennantColor }));
-  flag.position.set(25, 31, 12);
+  // Small team marker flag
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 7.2, 6), darkMat);
+  pole.position.set(5.4, 3.6, 4.0);
+  const flag = new THREE.Mesh(
+    new THREE.BoxGeometry(2.6, 1.3, 0.14),
+    new THREE.MeshBasicMaterial({ color: team === 'blue' ? 0x5eb0ff : 0xff6b5c }),
+  );
+  flag.position.set(6.7, 6.4, 4.0);
   root.add(pole, flag);
 
   // Crew silhouettes
   const crew = new THREE.Group();
-  for (const cx of [-7.0, 7.0]) {
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.35, 4.6, 7), crewMat);
-    body.position.set(cx, 3.5, 6.2);
-    const helm = new THREE.Mesh(new THREE.SphereGeometry(1.1, 8, 6), darkMat);
-    helm.position.set(cx, 6.3, 6.2);
+  for (const cx of [-2.4, 2.4]) {
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.46, 1.5, 7), crewMat);
+    body.position.set(cx, 1.15, 2.1);
+    const helm = new THREE.Mesh(new THREE.SphereGeometry(0.36, 8, 6), darkMat);
+    helm.position.set(cx, 2.05, 2.1);
     crew.add(body, helm);
   }
   root.add(crew);
 
-  // Heavy field gun carriage
+  // Medium/heavy field gun carriage
   const carriage = new THREE.Group();
-  carriage.position.y = 4.2;
+  carriage.position.y = 1.5;
   root.add(carriage);
   for (const side of [-1, 1]) {
-    const trail = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.4, 16.5), metalMat);
-    trail.position.set(side * 4.0, -2.0, 7.8);
-    trail.rotation.y = side * 0.34;
+    const trail = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.48, 5.8), metalMat);
+    trail.position.set(side * 1.4, -0.7, 2.7);
+    trail.rotation.y = side * 0.32;
     trail.rotation.x = -0.18;
     carriage.add(trail);
 
-    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(3.8, 3.8, 1.2, 12), darkMat);
+    const wheel = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 0.45, 12), darkMat);
     wheel.rotation.z = Math.PI / 2;
-    wheel.position.set(side * 5.6, -0.5, 0);
+    wheel.position.set(side * 1.95, -0.2, 0);
     carriage.add(wheel);
   }
 
-  const shield = new THREE.Mesh(new THREE.BoxGeometry(10.0, 6.0, 0.7), metalMat);
-  shield.position.set(0, 2.2, -1.2);
+  const shield = new THREE.Mesh(new THREE.BoxGeometry(3.4, 2.1, 0.25), metalMat);
+  shield.position.set(0, 0.78, -0.45);
   shield.rotation.x = -0.14;
   carriage.add(shield);
 
   const elevPivot = new THREE.Group();
-  elevPivot.position.set(0, 2.5, 0);
+  elevPivot.position.set(0, 0.88, 0);
   carriage.add(elevPivot);
   const recoilGroup = new THREE.Group();
   elevPivot.add(recoilGroup);
 
-  const breech = new THREE.Mesh(new THREE.BoxGeometry(3.0, 2.8, 4.8), darkMat);
-  breech.position.z = 1.6;
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 1.15, 20.5, 10), metalMat);
+  const breech = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.98, 1.7), darkMat);
+  breech.position.z = 0.55;
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 7.6, 10), metalMat);
   barrel.rotation.x = Math.PI / 2;
-  barrel.position.set(0, 0.15, -10.2);
-  const muzzleBrake = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.8, 2.6), darkMat);
-  muzzleBrake.position.set(0, 0.15, -20.6);
+  barrel.position.set(0, 0.05, -3.7);
+  const muzzleBrake = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.64, 0.92), darkMat);
+  muzzleBrake.position.set(0, 0.05, -7.5);
   recoilGroup.add(breech, barrel, muzzleBrake);
 
-  // Tow truck (shown only while relocating!)
+  // Prime-mover tow truck (shown while stowed / WASD towing!)
   const towTruck = new THREE.Group();
-  const truckBody = new THREE.Mesh(new THREE.BoxGeometry(7.2, 5.2, 16.5), metalMat);
-  truckBody.position.set(0, 4.2, -26);
-  const truckCab = new THREE.Mesh(new THREE.BoxGeometry(6.8, 4.4, 6.0), darkMat);
-  truckCab.position.set(0, 7.6, -30);
-  const towBar = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 12), darkMat);
-  towBar.position.set(0, 2.2, -14);
+  const truckBody = new THREE.Mesh(new THREE.BoxGeometry(2.7, 2.0, 6.2), metalMat);
+  truckBody.position.set(0, 1.5, -9.2);
+  const truckCab = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.6, 2.2), darkMat);
+  truckCab.position.set(0, 2.8, -10.8);
+  const towBar = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.32, 4.4), darkMat);
+  towBar.position.set(0, 0.85, -5.0);
   towTruck.add(truckBody, truckCab, towBar);
   towTruck.visible = false;
   root.add(towTruck);
 
-  // Scale up so 3vs3 batteries read sharply on the 10km battlefield
-  root.scale.setScalar(2.4);
   return { root, carriage, elevPivot, recoilGroup, parapet, crew, towTruck, flag };
-}
-
-function makeWindsock() {
-  const g = new THREE.Group();
-  const pole = new THREE.Mesh(
-    new THREE.CylinderGeometry(1.1, 1.5, 58, 8),
-    new THREE.MeshStandardMaterial({ color: 0xccd2d8, roughness: 0.6 }),
-  );
-  pole.position.y = 29;
-  g.add(pole);
-
-  const flagPivot = new THREE.Group();
-  flagPivot.position.y = 56;
-  const sock = new THREE.Mesh(
-    new THREE.ConeGeometry(6.8, 30, 8, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0xff7043, side: THREE.DoubleSide }),
-  );
-  sock.rotation.x = Math.PI / 2;
-  sock.position.z = -15;
-  flagPivot.add(sock);
-  g.add(flagPivot);
-  return { root: g, flagPivot, sock };
-}
-
-function makeBunkerMesh(team = 'blue') {
-  const g = new THREE.Group();
-  const concrete = new THREE.MeshStandardMaterial({ color: 0xa6aba6, roughness: 0.92 });
-  const darkConcrete = new THREE.MeshStandardMaterial({ color: 0x555a58, roughness: 0.95 });
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(58, 68, 34, 8), concrete);
-  base.position.y = 15;
-  const roof = new THREE.Mesh(new THREE.CylinderGeometry(54, 62, 10, 8), darkConcrete);
-  roof.position.y = 35;
-  const slit = new THREE.Mesh(new THREE.BoxGeometry(46, 7.5, 9), new THREE.MeshBasicMaterial({ color: 0x101315 }));
-  slit.position.set(0, 23, team === 'blue' ? -56 : 56);
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.8, 66, 6), darkConcrete);
-  pole.position.set(0, 68, 0);
-  const flag = new THREE.Mesh(
-    new THREE.BoxGeometry(42, 20, 1.6),
-    new THREE.MeshBasicMaterial({ color: team === 'blue' ? 0x5eb0ff : 0xff6b5c }),
-  );
-  flag.position.set(21, 90, 0);
-  g.add(base, roof, slit, pole, flag);
-  return { root: g, flag };
-}
-
-function makeHqMesh(team = 'blue') {
-  const g = new THREE.Group();
-  const wallMat = new THREE.MeshStandardMaterial({ color: team === 'blue' ? 0x5f6b56 : 0x5a5852, roughness: 0.88 });
-  const roofMat = new THREE.MeshStandardMaterial({ color: team === 'blue' ? 0x3b4534 : 0x3a3734, roughness: 0.92 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x262a2d, roughness: 0.8 });
-
-  const mainBldg = new THREE.Mesh(new THREE.BoxGeometry(118, 42, 76), wallMat);
-  mainBldg.position.set(0, 21, 0);
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(126, 8, 84), roofMat);
-  roof.position.set(0, 44, 0);
-  const sideTent = new THREE.Mesh(new THREE.BoxGeometry(64, 28, 52), roofMat);
-  sideTent.position.set(-72, 14, 18);
-  const depot = new THREE.Mesh(new THREE.BoxGeometry(58, 24, 48), wallMat);
-  depot.position.set(74, 12, -16);
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 2.8, 125, 6), darkMat);
-  mast.position.set(0, 62, 0);
-  const flag = new THREE.Mesh(
-    new THREE.BoxGeometry(64, 30, 2.2),
-    new THREE.MeshBasicMaterial({ color: team === 'blue' ? 0x4ca3ff : 0xff5a4e }),
-  );
-  flag.position.set(32, 108, 0);
-  g.add(mainBldg, roof, sideTent, depot, mast, flag);
-  return { root: g, flag };
-}
-
-function makeInfantrySquadMesh(team = 'blue') {
-  const root = new THREE.Group();
-  const classes = ['officer', 'rifleman', 'gunner'];
-  const offsets = [[0, 0], [-36, 26], [36, 26]];
-  const soldiers = [];
-  for (let i = 0; i < classes.length; i++) {
-    const s = createSoldierMesh(team, classes[i], 'painted');
-    s.root.scale.setScalar(28);
-    s.root.position.set(offsets[i][0], 0, offsets[i][1]);
-    root.add(s.root);
-    soldiers.push(s);
-  }
-  // Subtle base marker disc so infantry squads stay easy to read at 10km overview scale
-  const disc = new THREE.Mesh(
-    new THREE.CircleGeometry(64, 16),
-    new THREE.MeshBasicMaterial({
-      color: team === 'blue' ? 0x5eb0ff : 0xff6b5c,
-      transparent: true,
-      opacity: 0.24,
-      depthWrite: false,
-    }),
-  );
-  disc.rotation.x = -Math.PI / 2;
-  disc.position.y = 1.6;
-  root.add(disc);
-  return { root, soldiers, disc };
 }
 
 export class ArtyRenderer {
@@ -241,568 +126,702 @@ export class ArtyRenderer {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x88b0d0);
-    this.scene.fog = new THREE.FogExp2(0xa5c4dc, 0.000068);
+    this.scene.background = new THREE.Color(0x88b1cc);
+    this.scene.fog = new THREE.FogExp2(0x9fb8c9, 0.00048);
 
-    this.camera = new THREE.PerspectiveCamera(52, window.innerWidth / Math.max(1, window.innerHeight), 2.0, 20000);
-    this._camPos = new THREE.Vector3(0, 8200, 3800);
-    this._camLook = new THREE.Vector3(0, 0, -200);
+    this.camera = new THREE.PerspectiveCamera(56, window.innerWidth / Math.max(1, window.innerHeight), 0.35, 4200);
+    this._camPos = new THREE.Vector3(0, 520, 740);
+    this._camLook = new THREE.Vector3(0, 0, -40);
 
-    const hemi = new THREE.HemisphereLight(0xdceeff, 0x455038, 0.96);
-    const sun = new THREE.DirectionalLight(0xfff1d2, 1.5);
-    sun.position.set(2800, 4200, 2100);
-    this.scene.add(hemi, sun);
+    const hemi = new THREE.HemisphereLight(0xdceeff, 0x4b5438, 0.98);
+    const sun = new THREE.DirectionalLight(0xfff1d6, 1.45);
+    sun.position.set(420, 620, 340);
+    const rim = new THREE.DirectionalLight(0xa8c8e8, 0.35);
+    rim.position.set(-320, 260, -280);
+    this.scene.add(hemi, sun, rim);
 
-    // 10km x 10km rolling terrain
-    const segs = 80;
-    const size = ARTY_MAP_HALF * 2.16;
-    const terGeo = new THREE.PlaneGeometry(size, size, segs, segs);
-    terGeo.rotateX(-Math.PI / 2);
-    const pos = terGeo.attributes.position;
+    this.tex = createBattlefieldTextures();
+    this.width = window.innerWidth;
+    this.height = window.innerHeight;
+
+    this.batMeshes = new Map();
+    this.tankMeshes = new Map();
+    this.squadMeshes = new Map();
+    this.buildingMeshes = new Map();
+    this.capMeshes = new Map();
+    this.shellMeshes = new Map();
+    this.tankShellMeshes = new Map();
+    this.blastMeshes = new Map();
+    this.smokeMeshes = new Map();
+    this.spotMeshes = new Map();
+    this.craterMeshes = [];
+    this.tracerGroup = new THREE.Group();
+    this.markerBeamGroup = new THREE.Group();
+    this.scene.add(this.tracerGroup, this.markerBeamGroup);
+
+    this._buildTerrain();
+    this._buildBuildings();
+    this._buildCapZones();
+    this._buildTrees();
+    this._buildAimOverlay();
+  }
+
+  _buildTerrain() {
+    const segs = 96;
+    const size = ARTY_MAP_HALF * 2 + 400;
+    const geo = new THREE.PlaneGeometry(size, size, segs, segs);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
     const colors = [];
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
       const z = pos.getZ(i);
       const y = getArtyTerrainHeight(x, z);
       pos.setY(i, y);
-
-      const roadNS = Math.abs(x) < 120 || Math.abs(x + 2500) < 105 || Math.abs(x - 2500) < 105;
-      const roadEW = Math.abs(z) < 110 || Math.abs(z - 2200) < 100 || Math.abs(z + 2200) < 100;
-      let r = 0.34; let g = 0.48; let b = 0.25;
-      if (y > 54) { r = 0.46; g = 0.49; b = 0.29; }
-      else if (roadNS || roadEW) { r = 0.50; g = 0.44; b = 0.33; }
+      const roadNS = Math.abs(x) < 9;
+      const roadEW = Math.abs(z) < 9;
+      let r = 0.36; let g = 0.48; let b = 0.25;
+      if (y > 19) { r = 0.46; g = 0.49; b = 0.28; }
+      else if (roadNS || roadEW) { r = 0.56; g = 0.48; b = 0.35; }
       if (Math.abs(x) > ARTY_MAP_HALF || Math.abs(z) > ARTY_MAP_HALF) {
-        r *= 0.62; g *= 0.62; b *= 0.62;
+        r *= 0.65; g *= 0.65; b *= 0.65;
       }
       colors.push(r, g, b);
     }
-    terGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-    terGeo.computeVertexNormals();
-    this.terrainMesh = new THREE.Mesh(
-      terGeo,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.94, metalness: 0.02 }),
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geo.computeVertexNormals();
+    if (this.tex.groundTex) {
+      this.tex.groundTex.repeat.set(36, 36);
+      this.tex.groundTex.wrapS = THREE.RepeatWrapping;
+      this.tex.groundTex.wrapT = THREE.RepeatWrapping;
+    }
+    if (this.tex.groundBump) {
+      this.tex.groundBump.repeat.set(36, 36);
+      this.tex.groundBump.wrapS = THREE.RepeatWrapping;
+      this.tex.groundBump.wrapT = THREE.RepeatWrapping;
+    }
+    const mat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      map: this.tex.groundTex || null,
+      bumpMap: this.tex.groundBump || null,
+      bumpScale: 0.22,
+      roughness: 0.94,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    this.terrainMesh = mesh;
+    this.scene.add(mesh);
+
+    // Subtle 200m tactical grid lines on terrain
+    const gridPts = [];
+    for (let v = -ARTY_MAP_HALF; v <= ARTY_MAP_HALF; v += 200) {
+      for (let t = -ARTY_MAP_HALF; t < ARTY_MAP_HALF; t += 100) {
+        gridPts.push(v, getArtyTerrainHeight(v, t) + 0.35, t, v, getArtyTerrainHeight(v, t + 100) + 0.35, t + 100);
+        gridPts.push(t, getArtyTerrainHeight(t, v) + 0.35, v, t + 100, getArtyTerrainHeight(t + 100, v) + 0.35, v);
+      }
+    }
+    const gGeo = new THREE.BufferGeometry();
+    gGeo.setAttribute('position', new THREE.Float32BufferAttribute(gridPts, 3));
+    this.gridLines = new THREE.LineSegments(
+      gGeo,
+      new THREE.LineBasicMaterial({ color: 0xffe4a0, transparent: true, opacity: 0.14 }),
     );
-    this.scene.add(this.terrainMesh);
+    this.scene.add(this.gridLines);
+  }
 
-    // 10x10 Grid Lines conforming to terrain height (1km cells)
-    const gridMat = new THREE.LineBasicMaterial({ color: 0xf4f0cf, transparent: true, opacity: 0.38 });
-    const gridGroup = new THREE.Group();
-    const samples = 56;
-    for (let i = 0; i <= ARTY_GRID_COLS; i++) {
-      const x = -ARTY_MAP_HALF + i * ARTY_CELL_SIZE;
-      const pts = [];
-      for (let s = 0; s <= samples; s++) {
-        const z = -ARTY_MAP_HALF + (s / samples) * (ARTY_MAP_HALF * 2);
-        pts.push(new THREE.Vector3(x, getArtyTerrainHeight(x, z) + 5.0, z));
-      }
-      gridGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), gridMat));
-    }
-    for (let r = 0; r <= ARTY_GRID_ROWS; r++) {
-      const z = -ARTY_MAP_HALF + r * ARTY_CELL_SIZE;
-      const pts = [];
-      for (let s = 0; s <= samples; s++) {
-        const x = -ARTY_MAP_HALF + (s / samples) * (ARTY_MAP_HALF * 2);
-        pts.push(new THREE.Vector3(x, getArtyTerrainHeight(x, z) + 5.0, z));
-      }
-      gridGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), gridMat));
-    }
-    this.scene.add(gridGroup);
+  _buildBuildings() {
+    for (const b of ARTY_BUILDINGS) {
+      const grp = new THREE.Group();
+      const gy = getArtyTerrainHeight(b.x, b.z);
+      grp.position.set(b.x, gy, b.z);
 
-    // Edge coordinate labels
-    for (let c = 0; c < ARTY_GRID_COLS; c++) {
-      const x = -ARTY_MAP_HALF + (c + 0.5) * ARTY_CELL_SIZE;
-      for (const z of [-ARTY_MAP_HALF - 220, ARTY_MAP_HALF + 220]) {
-        const sp = makeLabelSprite(ARTY_COL_LABELS[c]);
-        sp.position.set(x, getArtyTerrainHeight(x, z) + 95, z);
-        this.scene.add(sp);
-      }
-    }
-    for (let r = 0; r < ARTY_GRID_ROWS; r++) {
-      const z = -ARTY_MAP_HALF + (r + 0.5) * ARTY_CELL_SIZE;
-      for (const x of [-ARTY_MAP_HALF - 220, ARTY_MAP_HALF + 220]) {
-        const sp = makeLabelSprite(String(r + 1));
-        sp.position.set(x, getArtyTerrainHeight(x, z) + 95, z);
-        this.scene.add(sp);
-      }
-    }
+      const isWall = b.kind === 'wall' || b.kind === 'barricade';
+      const wallMat = new THREE.MeshStandardMaterial({
+        color: b.color || 0x8e5645,
+        map: isWall ? this.tex.stoneTex : this.tex.makeBrickTex(b.color || 0x8e5645),
+        bumpMap: isWall ? this.tex.stoneBump : this.tex.brickBump,
+        bumpScale: 0.18,
+        roughness: 0.88,
+      });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(b.w, b.h, b.d), wallMat);
+      body.position.y = b.h * 0.5;
+      grp.add(body);
 
-    // Animated windsock near Blue #1
-    this.windsock = makeWindsock();
-    this.scene.add(this.windsock.root);
+      let roof = null;
+      if (b.kind === 'house') {
+        const rMat = new THREE.MeshStandardMaterial({
+          color: b.roofColor || 0x7c3424,
+          map: this.tex.makeRoofTex(b.roofColor || 0x7c3424),
+          bumpMap: this.tex.roofBump,
+          bumpScale: 0.2,
+          roughness: 0.86,
+        });
+        const rGeo = new THREE.ConeGeometry(Math.hypot(b.w, b.d) * 0.52, 4.4, 4);
+        roof = new THREE.Mesh(rGeo, rMat);
+        roof.rotation.y = Math.PI / 4;
+        roof.position.y = b.h + 2.1;
+        grp.add(roof);
+      } else if (b.kind === 'church') {
+        const sGeo = new THREE.ConeGeometry(Math.max(b.w, b.d) * 0.45, 11.5, 4);
+        roof = new THREE.Mesh(sGeo, new THREE.MeshStandardMaterial({ color: b.roofColor || 0x464c52, roughness: 0.72 }));
+        roof.rotation.y = Math.PI / 4;
+        roof.position.y = b.h + 5.7;
+        grp.add(roof);
+      }
 
-    this.batteryMeshes = new Map();
-    this.unitMeshes = new Map();
-    this.fxGroup = new THREE.Group();
-    this.scene.add(this.fxGroup);
-    this._dynamic = [];
-    this._tmpVec = new THREE.Vector3();
-    this._raycaster = new THREE.Raycaster();
+      this.scene.add(grp);
+      this.buildingMeshes.set(b.id, { grp, body, roof, wallMat, origH: b.h, lastState: 0 });
+    }
+  }
+
+  _buildCapZones() {
+    for (const cz of ARTY_CAP_ZONES) {
+      const grp = new THREE.Group();
+      const gy = getArtyTerrainHeight(cz.x, cz.z);
+      grp.position.set(cz.x, gy, cz.z);
+
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0xe6e6e6, transparent: true, opacity: 0.42, side: THREE.DoubleSide, depthWrite: false });
+      const ring = new THREE.Mesh(new THREE.RingGeometry(cz.radius - 1.8, cz.radius, 36), ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.6;
+      grp.add(ring);
+
+      const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.28, 0.36, 18, 6),
+        new THREE.MeshStandardMaterial({ color: 0x383c40, roughness: 0.6 }),
+      );
+      pole.position.y = 9;
+      const flagMat = new THREE.MeshBasicMaterial({ color: 0xf4f4f4 });
+      const flag = new THREE.Mesh(new THREE.BoxGeometry(7.2, 3.8, 0.2), flagMat);
+      flag.position.set(3.6, 16.0, 0);
+      grp.add(pole, flag);
+
+      this.scene.add(grp);
+      this.capMeshes.set(cz.id, { grp, ringMat, flagMat });
+    }
+  }
+
+  _buildTrees() {
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x563d28, roughness: 0.96 });
+    const pineMat = new THREE.MeshStandardMaterial({ color: 0x2f5328, roughness: 0.92 });
+    const decMat = new THREE.MeshStandardMaterial({ color: 0x456b2e, roughness: 0.92 });
+    const trunkGeo = new THREE.CylinderGeometry(0.45, 0.72, 6.2, 6);
+    const pineGeo = new THREE.ConeGeometry(4.2, 13.5, 7);
+    const decGeo = new THREE.DodecahedronGeometry(4.8, 0);
+    for (const tr of ARTY_TREES) {
+      const grp = new THREE.Group();
+      const gy = getArtyTerrainHeight(tr.x, tr.z);
+      grp.position.set(tr.x, gy, tr.z);
+      const t = new THREE.Mesh(trunkGeo, trunkMat);
+      t.position.y = 3.1;
+      const fol = tr.kind === 'deciduous'
+        ? new THREE.Mesh(decGeo, decMat)
+        : new THREE.Mesh(pineGeo, pineMat);
+      fol.position.y = tr.kind === 'deciduous' ? 8.8 : 9.4;
+      grp.add(t, fol);
+      grp.scale.setScalar(tr.s || 1.0);
+      this.scene.add(grp);
+    }
+  }
+
+  _buildAimOverlay() {
+    this.arcLine = new THREE.Line(
+      new THREE.BufferGeometry(),
+      new THREE.LineBasicMaterial({ color: 0xffe07d, transparent: true, opacity: 0.8 }),
+    );
+    this.arcLine.visible = false;
+    this.scene.add(this.arcLine);
+
+    this.aimRing = new THREE.Mesh(
+      new THREE.RingGeometry(12, 15, 28),
+      new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthTest: false }),
+    );
+    this.aimRing.rotation.x = -Math.PI / 2;
+    this.aimRing.visible = false;
+    this.scene.add(this.aimRing);
+
+    this.rangeRing = new THREE.Mesh(
+      new THREE.RingGeometry(ARTY_MAX_GUN_RANGE - 6, ARTY_MAX_GUN_RANGE + 6, 72),
+      new THREE.MeshBasicMaterial({ color: 0x7dffb2, transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false }),
+    );
+    this.rangeRing.rotation.x = -Math.PI / 2;
+    this.rangeRing.visible = false;
+    this.scene.add(this.rangeRing);
   }
 
   resize(w, h) {
-    const nw = Math.max(1, Math.floor(w || window.innerWidth));
-    const nh = Math.max(1, Math.floor(h || window.innerHeight));
+    const nw = Math.max(1, Math.floor(w));
+    const nh = Math.max(1, Math.floor(h));
+    this.width = nw;
+    this.height = nh;
     this.camera.aspect = nw / nh;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(nw, nh, false);
   }
 
   raycastGround(ndcX, ndcY) {
-    this._raycaster.setFromCamera({ x: ndcX, y: ndcY }, this.camera);
-    const hits = this._raycaster.intersectObject(this.terrainMesh, false);
-    if (!hits.length) return null;
-    const p = hits[0].point;
-    return { x: p.x, y: p.y, z: p.z };
+    const raycaster = new THREE.Raycaster();
+    raycaster.setFromCamera({ x: ndcX, y: ndcY }, this.camera);
+    const hits = raycaster.intersectObject(this.terrainMesh, false);
+    if (hits.length > 0) return hits[0].point;
+    return null;
   }
 
-  _clearDynamic() {
-    for (const m of this._dynamic) {
-      this.fxGroup.remove(m);
-      if (m.geometry) m.geometry.dispose();
-      if (m.material) m.material.dispose();
-    }
-    this._dynamic = [];
-  }
-
-  _addDyn(mesh) {
-    this.fxGroup.add(mesh);
-    this._dynamic.push(mesh);
-    return mesh;
-  }
-
-  _project(wx, wy, wz) {
-    this._tmpVec.set(wx, wy, wz);
-    this._tmpVec.project(this.camera);
-    const inFront = this._tmpVec.z >= -1 && this._tmpVec.z <= 1;
+  _project(x, y, z) {
+    const v = new THREE.Vector3(x, y, z).project(this.camera);
     return {
-      inFront,
-      x: (this._tmpVec.x * 0.5 + 0.5) * this.canvas.clientWidth,
-      y: (-this._tmpVec.y * 0.5 + 0.5) * this.canvas.clientHeight,
+      x: (v.x * 0.5 + 0.5) * this.width,
+      y: (-v.y * 0.5 + 0.5) * this.height,
+      inFront: v.z > -1 && v.z < 1,
     };
   }
 
-  _canSee(snap, fogPerspective, team, x, z) {
-    if (fogPerspective === 'all') return true;
-    if (team === fogPerspective) return true;
-    return isVisibleToTeam(snap, fogPerspective, x, z);
+  _syncBatteries(snap, fogPerspective) {
+    for (const bat of snap.batteries) {
+      let obj = this.batMeshes.get(bat.id);
+      if (!obj) {
+        const col = bat.team === 'blue' ? 0x4b7454 : 0x625a52;
+        obj = makeHowitzerMesh(bat.team, col);
+        this.scene.add(obj.root);
+        this.batMeshes.set(bat.id, obj);
+      }
+      const visible = bat.alive && (fogPerspective === 'all' || bat.team === fogPerspective || isVisibleToTeam(snap, fogPerspective, bat.x, bat.z) || bat.revealTimer > 0);
+      obj.root.visible = visible;
+      if (!visible) continue;
+      obj.root.position.set(bat.x, bat.y, bat.z);
+      obj.root.rotation.y = bat.stowed ? bat.driveYaw : 0;
+      obj.carriage.rotation.y = bat.stowed ? 0 : (-(bat.azimuthDeg * Math.PI) / 180);
+      obj.elevPivot.rotation.x = bat.stowed ? 0.08 : ((bat.elevationDeg * Math.PI) / 180);
+      obj.recoilGroup.position.z = (bat.recoil || 0) * 1.4;
+      obj.parapet.visible = !bat.stowed;
+      obj.crew.visible = !bat.stowed;
+      obj.towTruck.visible = Boolean(bat.stowed);
+    }
   }
 
-  render(snap, opts = {}, dt = 1 / 60) {
-    const viewMode = opts.viewMode || 'overview'; // 'overview' | 'gunner' | 'shell'
-    const zoomOn = Boolean(opts.zoomOn && viewMode === 'gunner');
-    const guideOn = Boolean(opts.guideOn);
-    const fogPerspective = opts.fogPerspective || 'all'; // 'all' | 'blue' | 'red'
-    const followShellId = opts.followShellId || null;
-    const lastImpactHold = opts.lastImpactHold || null;
-    const selectedUnitId = opts.selectedUnitId || null;
-    const aimPin = opts.aimPin || null;
-    const t = snap.elapsed || 0;
-
-    // 1. Update 6 Batteries (3v3)
-    const playerBat = snap.batteries.find((b) => b.id === 'blue_1') || snap.batteries[0];
-    for (const bat of snap.batteries) {
-      let rig = this.batteryMeshes.get(bat.id);
-      if (!rig) {
-        const bodyCol = bat.team === 'blue' ? 0x4b7454 : 0x5c514d;
-        rig = makeHowitzerMesh(bat.team, bodyCol);
-        this.batteryMeshes.set(bat.id, rig);
-        this.scene.add(rig.root);
-      }
-      const vis = this._canSee(snap, fogPerspective, bat.team, bat.x, bat.z);
-      rig.root.visible = vis;
-      if (!vis) continue;
-
-      rig.root.position.set(bat.x, bat.y, bat.z);
-      if (!bat.alive) {
-        rig.root.scale.set(2.4, 0.75, 2.4);
-        rig.parapet.visible = true;
-        rig.crew.visible = false;
-        rig.towTruck.visible = false;
-        rig.flag.visible = false;
-        rig.recoilGroup.position.z = 0;
-        continue;
-      }
-      rig.root.scale.setScalar(2.4);
-      const moving = bat.moveTimer > 0 && bat.moveTo && bat.moveFrom;
-      const stowed = Boolean(bat.stowed) || moving;
-      rig.parapet.visible = !stowed;
-      rig.crew.visible = !stowed;
-      rig.towTruck.visible = stowed;
-      if (moving) {
-        const moveYaw = Math.atan2(-(bat.moveTo.x - bat.moveFrom.x), -(bat.moveTo.z - bat.moveFrom.z));
-        rig.carriage.rotation.y = moveYaw;
-        rig.towTruck.rotation.y = moveYaw;
-        rig.elevPivot.rotation.x = 0.08;
-      } else if (bat.stowed) {
-        const dyaw = Number.isFinite(bat.driveYaw) ? bat.driveYaw : (-(bat.azimuthDeg * Math.PI) / 180);
-        rig.carriage.rotation.y = dyaw;
-        rig.towTruck.rotation.y = dyaw;
-        rig.elevPivot.rotation.x = 0.08;
-      } else {
-        rig.carriage.rotation.y = -(bat.azimuthDeg * Math.PI) / 180;
-        rig.elevPivot.rotation.x = (bat.elevationDeg * Math.PI) / 180;
-      }
-      rig.recoilGroup.position.z = bat.recoil * 5.0;
-      rig.flag.visible = true;
-    }
-
-    // Windsock next to Blue #1
-    if (playerBat && snap.wind) {
-      const wx = playerBat.x + 88;
-      const wz = playerBat.z - 35;
-      this.windsock.root.position.set(wx, getArtyTerrainHeight(wx, wz), wz);
-      const windYaw = Math.atan2(-snap.wind.vx, -snap.wind.vz);
-      this.windsock.flagPivot.rotation.y = windYaw + Math.sin(t * 5.2) * 0.14;
-      const wSpd = Math.hypot(snap.wind.vx, snap.wind.vz);
-      this.windsock.sock.scale.set(1, Math.max(0.65, Math.min(1.45, wSpd / 5)), 1);
-    }
-
-    // 2. Update Ground Units (TANK meshes, ARMY 3-soldier squads, Bunkers, HQs)
-    const activeIds = new Set();
-    const visibleUnitsForHud = [];
-    for (const u of snap.units || []) {
-      activeIds.add(u.id);
-      let obj = this.unitMeshes.get(u.id);
+  _syncTanks(snap, fogPerspective) {
+    for (const t of snap.tanks) {
+      let obj = this.tankMeshes.get(t.id);
       if (!obj) {
-        if (u.kind === 'tank' || u.kind === 'scout') {
-          const tank = createTankMesh(u.tankType || (u.kind === 'scout' ? 'pz2l' : 'sherman'), u.team);
-          tank.root.scale.setScalar(u.kind === 'scout' ? 15.5 : 18.5);
-          obj = { root: tank.root, tank, kind: u.kind, deadStyled: false };
-        } else if (u.kind === 'infantry') {
-          obj = { ...makeInfantrySquadMesh(u.team), kind: 'infantry', deadStyled: false };
-        } else if (u.kind === 'bunker') {
-          obj = { ...makeBunkerMesh(u.team), kind: 'bunker', deadStyled: false };
-        } else {
-          obj = { ...makeHqMesh(u.team), kind: 'hq', deadStyled: false };
-        }
-        this.unitMeshes.set(u.id, obj);
+        obj = createTankMesh(t.tankType);
         this.scene.add(obj.root);
+        this.tankMeshes.set(t.id, obj);
       }
+      const canSee = fogPerspective === 'all' || t.team === fogPerspective || isVisibleToTeam(snap, fogPerspective, t.pos.x, t.pos.z);
+      obj.root.visible = canSee;
+      if (!canSee) continue;
 
-      const vis = this._canSee(snap, fogPerspective, u.team, u.x, u.z);
-      obj.root.visible = vis;
+      obj.root.position.set(t.pos.x, t.pos.y, t.pos.z);
+      obj.hullGroup.rotation.y = t.hullYaw;
+      obj.turretGroup.rotation.y = t.turretYaw - t.hullYaw;
+      obj.gunPivot.rotation.x = t.gunPitch;
+      obj.barrelGroup.position.z = (t.recoil || 0) * 0.45;
+      if (obj.hatchLidPivot) obj.hatchLidPivot.rotation.x = t.hatchOpen ? -1.45 : 0;
+      if (obj.commanderGroup) obj.commanderGroup.visible = Boolean(t.hatchOpen && !t.commanderInjured);
+      obj.fireGlow.visible = !t.alive;
+      if (obj.muzzleFlash) obj.muzzleFlash.visible = (t.fireFlashTimer || 0) > 0;
+    }
+  }
+
+  _syncSquads(snap, fogPerspective) {
+    for (const sq of snap.squads) {
+      let obj = this.squadMeshes.get(sq.id);
+      if (!obj) {
+        const root = new THREE.Group();
+        const roles = ['officer', 'rifleman', 'rifleman', 'rifleman', 'gunner'];
+        const soldiers = roles.map((r) => {
+          const s = createSoldierMesh(sq.team, r, 'painted');
+          s.root.scale.setScalar(1.35);
+          root.add(s.root);
+          return s;
+        });
+        const sightMat = new THREE.MeshBasicMaterial({
+          color: sq.team === 'blue' ? 0x5eb0ff : 0xff6b5c,
+          transparent: true,
+          opacity: 0.14,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        });
+        const sightRing = new THREE.Mesh(new THREE.RingGeometry(1, 1.03, 40), sightMat);
+        sightRing.rotation.x = -Math.PI / 2;
+        this.scene.add(root, sightRing);
+        obj = { root, soldiers, sightRing, sightMat };
+        this.squadMeshes.set(sq.id, obj);
+      }
+      const canSeeSquad = sq.aliveCount > 0 && (fogPerspective === 'all' || sq.team === fogPerspective || isVisibleToTeam(snap, fogPerspective, sq.x, sq.z));
+      obj.root.visible = canSeeSquad;
+      const showRing = sq.aliveCount > 0 && (fogPerspective === 'all' || sq.team === fogPerspective);
+      obj.sightRing.visible = showRing;
+      if (showRing) {
+        const formSpec = ARTY_FORMATION_SPECS[sq.formation] || ARTY_FORMATION_SPECS.compact;
+        obj.sightRing.scale.setScalar(formSpec.sight);
+        obj.sightRing.position.set(sq.x, getArtyTerrainHeight(sq.x, sq.z) + 0.55, sq.z);
+      }
+      if (!canSeeSquad) continue;
+      for (let i = 0; i < sq.members.length; i++) {
+        const m = sq.members[i];
+        const s = obj.soldiers[i];
+        if (!s) continue;
+        s.root.visible = m.alive;
+        if (!m.alive) continue;
+        s.root.position.set(m.x, m.y, m.z);
+        s.root.rotation.y = m.yaw;
+        s.root.scale.set(1.35, m.crouched ? 0.96 : 1.35, 1.35);
+      }
+    }
+  }
+
+  _syncBuildingsAndCaps(snap) {
+    for (const [id, vis] of this.buildingMeshes) {
+      const st = snap.buildingStates?.[id]?.state ?? 0;
+      if (st === vis.lastState) continue;
+      vis.lastState = st;
+      if (st === 1) {
+        vis.body.scale.y = 0.68;
+        vis.body.position.y = vis.origH * 0.34;
+        if (vis.roof) vis.roof.visible = false;
+        vis.wallMat.color.multiplyScalar(0.75);
+      } else if (st >= 2) {
+        vis.body.scale.y = 0.16;
+        vis.body.position.y = vis.origH * 0.08;
+        if (vis.roof) vis.roof.visible = false;
+        vis.wallMat.color.setHex(0x4b4640);
+      }
+    }
+    for (const cz of snap.capZones || []) {
+      const vis = this.capMeshes.get(cz.id);
       if (!vis) continue;
+      const col = cz.owner === 'blue' ? 0x4ca3ff : (cz.owner === 'red' ? 0xff5a4e : 0xe8e8e8);
+      vis.ringMat.color.setHex(col);
+      vis.flagMat.color.setHex(col);
+    }
+  }
 
-      obj.root.position.set(u.x, u.y, u.z);
-      if (u.kind === 'tank' || u.kind === 'scout') {
-        obj.root.rotation.y = u.yaw;
-        if (obj.tank?.turretGroup) {
-          obj.tank.turretGroup.rotation.y = (u.turretYaw ?? u.yaw) - u.yaw;
-        }
-        if (!u.alive && !obj.deadStyled) {
-          obj.deadStyled = true;
-          if (obj.tank?.hullMat) obj.tank.hullMat.color.setHex(0x282422);
-          if (obj.tank?.turretMat) obj.tank.turretMat.color.setHex(0x282422);
-        }
-      } else if (u.kind === 'infantry') {
-        obj.root.rotation.y = u.yaw;
-        if (!u.alive && !obj.deadStyled) {
-          obj.deadStyled = true;
-          obj.root.scale.set(1, 0.25, 1);
-          if (obj.disc) obj.disc.visible = false;
-        }
-      } else if (!u.alive && !obj.deadStyled) {
-        obj.deadStyled = true;
-        obj.root.scale.set(1, 0.35, 1);
-        if (obj.flag) obj.flag.visible = false;
+  _syncProjectilesAndFx(snap) {
+    // Artillery shells
+    const liveS = new Set();
+    for (const sh of snap.shells) {
+      liveS.add(sh.id);
+      let obj = this.shellMeshes.get(sh.id);
+      if (!obj) {
+        const col = ARTY_AMMO_TYPES[sh.ammoId]?.color || '#ffe07d';
+        const mesh = new THREE.Mesh(new THREE.SphereGeometry(1.1, 8, 6), new THREE.MeshBasicMaterial({ color: col }));
+        const line = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.72 }));
+        this.scene.add(mesh, line);
+        obj = { mesh, line };
+        this.shellMeshes.set(sh.id, obj);
       }
-
-      if (u.alive) visibleUnitsForHud.push(u);
-    }
-
-    for (const [id, obj] of this.unitMeshes.entries()) {
-      if (!activeIds.has(id)) {
-        this.scene.remove(obj.root);
-        this.unitMeshes.delete(id);
-      }
-    }
-
-    // 3. Dynamic FX
-    this._clearDynamic();
-
-    // Persistent craters
-    for (const cr of snap.craters || []) {
-      const geo = new THREE.CircleGeometry(cr.r, 12);
-      geo.rotateX(-Math.PI / 2);
-      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x261e17, transparent: true, opacity: 0.65, depthWrite: false }));
-      m.position.set(cr.x, cr.y + 3.0, cr.z);
-      this._addDyn(m);
-    }
-
-    // Ground combat fire tracers
-    for (const tr of snap.fireTracers || []) {
-      const alpha = Math.max(0.15, tr.timer / Math.max(0.01, tr.maxTimer));
-      const pts = [new THREE.Vector3(tr.x1, tr.y1, tr.z1), new THREE.Vector3(tr.x2, tr.y2, tr.z2)];
-      this._addDyn(new THREE.Line(
-        new THREE.BufferGeometry().setFromPoints(pts),
-        new THREE.LineBasicMaterial({ color: tr.team === 'blue' ? 0x99dcff : 0xffaa66, transparent: true, opacity: alpha }),
-      ));
-    }
-
-    // Billowing 380m tactical smoke clouds
-    for (const sc of snap.smokeClouds || []) {
-      const fade = Math.min(1, sc.timer / 4.5);
-      const baseAlpha = 0.56 * fade;
-      const puffs = 5;
-      for (let i = 0; i < puffs; i++) {
-        const ang = (i / puffs) * Math.PI * 2 + t * 0.08;
-        const dist = i === 0 ? 0 : sc.radius * 0.42;
-        const rad = i === 0 ? sc.radius * 0.65 : sc.radius * 0.48;
-        const driftX = (snap.wind?.vx || 0) * i * 6.0;
-        const driftZ = (snap.wind?.vz || 0) * i * 6.0;
-        const m = new THREE.Mesh(
-          new THREE.SphereGeometry(rad, 10, 8),
-          new THREE.MeshBasicMaterial({ color: 0xe4ebf2, transparent: true, opacity: baseAlpha * (i === 0 ? 1 : 0.8), depthWrite: false }),
-        );
-        m.scale.set(1.0, 0.42, 1.0);
-        m.position.set(sc.x + Math.cos(ang) * dist + driftX, sc.y + rad * 0.28, sc.z + Math.sin(ang) * dist + driftZ);
-        this._addDyn(m);
-      }
-    }
-
-    // Tall lingering spotting-smoke pillars
-    for (const sm of snap.spotSmokes || []) {
-      const alpha = Math.max(0.12, (sm.timer / sm.maxTimer) * 0.62);
-      for (let i = 0; i < 4; i++) {
-        const h = 48 + i * 75;
-        const driftX = (snap.wind?.vx || 0) * i * 7.5;
-        const driftZ = (snap.wind?.vz || 0) * i * 7.5;
-        const puff = new THREE.Mesh(
-          new THREE.SphereGeometry(32 + i * 20, 8, 6),
-          new THREE.MeshBasicMaterial({ color: i === 0 ? 0xffe4b5 : 0xf4f7fa, transparent: true, opacity: alpha * (1 - i * 0.14), depthWrite: false }),
-        );
-        puff.position.set(sm.x + driftX, sm.y + h, sm.z + driftZ);
-        this._addDyn(puff);
-      }
-    }
-
-    // 5km max gun range ring around player battery in overview
-    if (viewMode === 'overview' && playerBat) {
-      const rGeo = new THREE.RingGeometry(ARTY_MAX_GUN_RANGE - 28, ARTY_MAX_GUN_RANGE + 28, 72);
-      rGeo.rotateX(-Math.PI / 2);
-      const rMesh = new THREE.Mesh(
-        rGeo,
-        new THREE.MeshBasicMaterial({ color: 0x7dffb2, transparent: true, opacity: 0.34, side: THREE.DoubleSide, depthWrite: false }),
-      );
-      rMesh.position.set(playerBat.x, getArtyTerrainHeight(playerBat.x, playerBat.z) + 18, playerBat.z);
-      this._addDyn(rMesh);
-    }
-
-    // Pulsing amber artillery support request rings
-    if (viewMode === 'overview') {
-      const pulse = 1 + Math.sin(t * 5.0) * 0.16;
-      for (const sr of snap.supportRequests || []) {
-        if (fogPerspective !== 'all' && sr.team !== fogPerspective) continue;
-        const srGeo = new THREE.RingGeometry(155, 205, 28);
-        srGeo.rotateX(-Math.PI / 2);
-        const srRing = new THREE.Mesh(
-          srGeo,
-          new THREE.MeshBasicMaterial({
-            color: sr.team === 'blue' ? 0xffc857 : 0xff7057,
-            transparent: true,
-            opacity: 0.58,
-            side: THREE.DoubleSide,
-            depthWrite: false,
-          }),
-        );
-        srRing.scale.set(pulse, 1, pulse);
-        srRing.position.set(sr.x, getArtyTerrainHeight(sr.x, sr.z) + 22, sr.z);
-        this._addDyn(srRing);
-      }
-    }
-
-    // Selected unit ground highlight ring
-    const selU = snap.units?.find((x) => x.id === selectedUnitId && x.alive);
-    if (selU && this._canSee(snap, fogPerspective, selU.team, selU.x, selU.z)) {
-      const rGeo = new THREE.RingGeometry(selU.hitRadius + 16, selU.hitRadius + 38, 28);
-      rGeo.rotateX(-Math.PI / 2);
-      const ring = new THREE.Mesh(rGeo, new THREE.MeshBasicMaterial({ color: 0xffe875, side: THREE.DoubleSide, transparent: true, opacity: 0.85, depthWrite: false }));
-      ring.position.set(selU.x, selU.y + 8.0, selU.z);
-      this._addDyn(ring);
-    }
-
-    // Aim pin
-    if (aimPin) {
-      const pGeo = new THREE.RingGeometry(40, 62, 24);
-      pGeo.rotateX(-Math.PI / 2);
-      const pRing = new THREE.Mesh(pGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }));
-      pRing.position.set(aimPin.x, aimPin.y + 8.0, aimPin.z);
-      this._addDyn(pRing);
-      const pole = new THREE.Mesh(
-        new THREE.CylinderGeometry(4.0, 4.0, 220, 6),
-        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false }),
-      );
-      pole.position.set(aimPin.x, aimPin.y + 110, aimPin.z);
-      this._addDyn(pole);
-    }
-
-    // Optional practice guide arc for Blue #1
-    let previewImpact = null;
-    if (playerBat) {
-      const ammo = ARTY_AMMO_TYPES[playerBat.ammoId] || ARTY_AMMO_TYPES.he;
-      const speed = getAmmoSpeed(playerBat.ammoId, playerBat.charge);
-      const muzzle = getBatteryMuzzlePos(playerBat);
-      const arc = sampleBallisticArc(muzzle, playerBat.azimuthDeg, playerBat.elevationDeg, speed, snap.wind, 24, 0.16, ammo.burstHeight || 0);
-      previewImpact = arc.impact;
-
-      if (guideOn) {
-        const pts = arc.points.map((p) => new THREE.Vector3(p.x, p.y, p.z));
-        this._addDyn(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: ammo.color, transparent: true, opacity: 0.72 })));
-        const imp = arc.impact;
-        const rOuter = ammo.blastRadius;
-        const rInner = Math.max(20, rOuter - 20);
-        const lGeo = new THREE.RingGeometry(rInner, rOuter, 40);
-        lGeo.rotateX(-Math.PI / 2);
-        const lRing = new THREE.Mesh(lGeo, new THREE.MeshBasicMaterial({ color: ammo.color, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false }));
-        lRing.position.set(imp.x, getArtyTerrainHeight(imp.x, imp.z) + 10, imp.z);
-        this._addDyn(lRing);
-      }
-    }
-
-    // Shells & glowing trails (all 6 batteries!)
-    let followedShell = null;
-    for (const sh of snap.shells || []) {
-      if (sh.id === followShellId) followedShell = sh;
-      const ammo = ARTY_AMMO_TYPES[sh.ammoId] || ARTY_AMMO_TYPES.he;
-      const orbColor = sh.team === 'blue' ? (sh.isPlayer ? 0xfff5b0 : 0x8cd0ff) : 0xff7b66;
-      const orb = new THREE.Mesh(
-        new THREE.SphereGeometry(sh.isPlayer ? 20 : 15, 8, 6),
-        new THREE.MeshBasicMaterial({ color: orbColor }),
-      );
-      orb.position.set(sh.x, sh.y, sh.z);
-      this._addDyn(orb);
-
+      obj.mesh.position.set(sh.x, sh.y, sh.z);
       if (sh.trail.length >= 2) {
-        const tPts = sh.trail.map((p) => new THREE.Vector3(p.x, p.y, p.z));
-        this._addDyn(new THREE.Line(
-          new THREE.BufferGeometry().setFromPoints(tPts),
-          new THREE.LineBasicMaterial({ color: sh.ammoId === 'smoke' ? 0xe6f0f8 : (sh.team === 'blue' ? ammo.color : 0xff6b5c), transparent: true, opacity: 0.78 }),
-        ));
+        const pts = sh.trail.map((p) => new THREE.Vector3(p.x, p.y, p.z));
+        obj.line.geometry.setFromPoints(pts);
       }
     }
+    for (const [id, obj] of this.shellMeshes) {
+      if (!liveS.has(id)) { this.scene.remove(obj.mesh, obj.line); obj.line.geometry.dispose(); this.shellMeshes.delete(id); }
+    }
 
-    // Explosions (including mid-air airburst puffs + downward shrapnel cone!)
-    for (const b of snap.blasts || []) {
-      const frac = 1 - b.timer / b.maxTimer;
-      const alpha = Math.max(0, 1 - frac * 0.88);
-      if (b.airburst) {
-        // High-altitude shrapnel burst cloud
-        const puff = new THREE.Mesh(
-          new THREE.SphereGeometry(Math.max(24, b.radius * (0.28 + frac * 0.45)), 10, 8),
-          new THREE.MeshBasicMaterial({ color: 0xffe49c, transparent: true, opacity: alpha * 0.85, depthWrite: false }),
+    // Tank shells
+    const liveTS = new Set();
+    for (const ts of snap.tankShells || []) {
+      liveTS.add(ts.id);
+      let mesh = this.tankShellMeshes.get(ts.id);
+      if (!mesh) {
+        mesh = new THREE.Mesh(
+          new THREE.SphereGeometry(0.45, 6, 4),
+          new THREE.MeshBasicMaterial({ color: ts.ammoType === 'he' ? 0xff9b44 : 0xfff0a0 }),
         );
-        puff.position.set(b.x, b.y, b.z);
-        this._addDyn(puff);
+        this.scene.add(mesh);
+        this.tankShellMeshes.set(ts.id, mesh);
+      }
+      mesh.position.set(ts.x, ts.y, ts.z);
+    }
+    for (const [id, mesh] of this.tankShellMeshes) {
+      if (!liveTS.has(id)) { this.scene.remove(mesh); this.tankShellMeshes.delete(id); }
+    }
 
-        // Downward shrapnel spark cone toward ground
-        const coneH = Math.max(20, b.y - b.groundY);
-        const cone = new THREE.Mesh(
-          new THREE.ConeGeometry(b.radius * (0.55 + frac * 0.45), coneH, 14, 1, true),
-          new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: alpha * 0.35, side: THREE.DoubleSide, depthWrite: false }),
+    // Blasts
+    const liveB = new Set();
+    for (const bl of snap.blasts) {
+      liveB.add(bl.id);
+      let mesh = this.blastMeshes.get(bl.id);
+      if (!mesh) {
+        const col = bl.ammoId === 'smoke' ? 0xe6f0f8 : (bl.airburst ? 0xffd166 : 0xff7b36);
+        mesh = new THREE.Mesh(
+          new THREE.SphereGeometry(1, 12, 8),
+          new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.72, depthWrite: false }),
         );
-        cone.position.set(b.x, b.groundY + coneH * 0.5, b.z);
-        this._addDyn(cone);
-      } else if (b.ammoId === 'smoke') {
-        const puff = new THREE.Mesh(
-          new THREE.SphereGeometry(Math.max(20, b.radius * (0.3 + frac * 0.6)), 10, 8),
-          new THREE.MeshBasicMaterial({ color: 0xebf2f7, transparent: true, opacity: alpha * 0.75, depthWrite: false }),
+        this.scene.add(mesh);
+        this.blastMeshes.set(bl.id, mesh);
+      }
+      const frac = 1 - bl.timer / Math.max(0.1, bl.maxTimer);
+      mesh.position.set(bl.x, bl.y, bl.z);
+      mesh.scale.setScalar(Math.max(1.5, bl.radius * (0.28 + frac * 0.72)));
+      mesh.material.opacity = Math.max(0, 0.72 * (1 - frac));
+    }
+    for (const [id, mesh] of this.blastMeshes) {
+      if (!liveB.has(id)) { this.scene.remove(mesh); this.blastMeshes.delete(id); }
+    }
+
+    // Smoke clouds
+    const liveSm = new Set();
+    for (const sc of snap.smokeClouds || []) {
+      liveSm.add(sc.id);
+      let mesh = this.smokeMeshes.get(sc.id);
+      if (!mesh) {
+        mesh = new THREE.Mesh(
+          new THREE.SphereGeometry(1, 12, 8),
+          new THREE.MeshBasicMaterial({ color: 0xe6eef4, transparent: true, opacity: 0.56, depthWrite: false }),
         );
-        puff.scale.set(1, 0.45, 1);
-        puff.position.set(b.x, b.groundY + 32, b.z);
-        this._addDyn(puff);
+        this.scene.add(mesh);
+        this.smokeMeshes.set(sc.id, mesh);
+      }
+      mesh.position.set(sc.x, sc.y + sc.radius * 0.25, sc.z);
+      mesh.scale.set(sc.radius, sc.radius * 0.52, sc.radius);
+      mesh.material.opacity = Math.min(0.58, (sc.timer / Math.max(1, sc.maxTimer)) * 0.75);
+    }
+    for (const [id, mesh] of this.smokeMeshes) {
+      if (!liveSm.has(id)) { this.scene.remove(mesh); this.smokeMeshes.delete(id); }
+    }
+
+    // Tracers (MG + infantry rifles)
+    while (this.tracerGroup.children.length > 0) {
+      const c = this.tracerGroup.children.pop();
+      c.geometry.dispose();
+    }
+    for (const tr of snap.fireTracers || []) {
+      const g = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(tr.x1, tr.y1, tr.z1),
+        new THREE.Vector3(tr.x2, tr.y2, tr.z2),
+      ]);
+      const col = tr.team === 'blue' ? 0x99d6ff : 0xffaa77;
+      this.tracerGroup.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.85 })));
+    }
+  }
+
+  _updateCamera(snap, opts, dt) {
+    const viewMode = opts.viewMode || 'overview';
+    const zoomOn = Boolean(opts.zoomOn);
+    const bat = snap.batteries.find((b) => b.id === 'blue_1') || snap.batteries[0];
+    const pTank = snap.tanks?.find((t) => t.id === 'blue_t1') || snap.tanks?.[0];
+    const desiredPos = new THREE.Vector3();
+    const desiredLook = new THREE.Vector3();
+    let desiredFov = 56;
+
+    if (viewMode === 'tank' && pTank) {
+      const spec = getTankSpec(pTank.tankType);
+      const tView = opts.tankViewMode || 'external';
+      if (tView === 'gunner') {
+        const mag = Math.max(1, opts.scopeMag || 2.5);
+        desiredFov = 52 / mag;
+        const gdir = getGunDir(pTank.turretYaw, pTank.gunPitch);
+        const gy = pTank.pos.y + spec.size.h + spec.size.turretH * 0.52;
+        desiredPos.set(pTank.pos.x + gdir.x * 1.4, gy + gdir.y * 0.4, pTank.pos.z + gdir.z * 1.4);
+        desiredLook.set(pTank.pos.x + gdir.x * 160, gy + gdir.y * 160, pTank.pos.z + gdir.z * 160);
+      } else if (tView === 'commander') {
+        const open = Boolean(pTank.hatchOpen && !pTank.commanderInjured);
+        desiredFov = open && zoomOn ? 18 : 56;
+        const cy = pTank.pos.y + spec.size.h + spec.size.turretH + (open ? 1.05 : 0.48);
+        const lookYaw = typeof opts.commanderLookYaw === 'number' ? opts.commanderLookYaw : pTank.turretYaw;
+        const lookPitch = typeof opts.commanderLookPitch === 'number' ? opts.commanderLookPitch : 0;
+        const cdir = getGunDir(lookYaw, lookPitch);
+        desiredPos.set(pTank.pos.x - cdir.x * (open ? 0.2 : 0.0), cy, pTank.pos.z - cdir.z * (open ? 0.2 : 0.0));
+        desiredLook.set(pTank.pos.x + cdir.x * 140, cy + cdir.y * 140, pTank.pos.z + cdir.z * 140);
       } else {
-        const isHe = b.ammoId === 'he';
-        const plumeH = (isHe ? 290 : 210) * Math.sin(Math.min(1, frac * 1.5) * Math.PI * 0.65);
-        const plumeR = (isHe ? b.radius * 0.48 : b.radius * 0.72) * (0.5 + frac * 0.85);
-        const smoke = new THREE.Mesh(
-          new THREE.CylinderGeometry(plumeR * 0.32, plumeR * 0.82, Math.max(12, plumeH), 10),
-          new THREE.MeshBasicMaterial({ color: b.isSpotting ? 0xeef3f7 : (isHe ? 0x5c5347 : 0x767a80), transparent: true, opacity: alpha * 0.85, depthWrite: false }),
+        desiredFov = 58;
+        const backYaw = typeof opts.desiredAimYaw === 'number' ? opts.desiredAimYaw : pTank.turretYaw;
+        const lookPitch = typeof opts.desiredAimPitch === 'number' ? opts.desiredAimPitch : 0;
+        const dist = 12.5;
+        desiredPos.set(
+          pTank.pos.x + Math.sin(backYaw) * dist,
+          pTank.pos.y + 4.8 + Math.max(-1.2, -lookPitch * 4.0),
+          pTank.pos.z + Math.cos(backYaw) * dist,
         );
-        smoke.position.set(b.x, b.groundY + plumeH * 0.5, b.z);
-        this._addDyn(smoke);
-
-        if (frac < 0.45) {
-          const fire = new THREE.Mesh(
-            new THREE.SphereGeometry(Math.max(22, b.radius * (0.52 - frac * 0.65)), 10, 8),
-            new THREE.MeshBasicMaterial({ color: b.ammoId === 'ap' ? 0x8be2ff : 0xffaa44, transparent: true, opacity: (1 - frac / 0.45) * 0.92, depthWrite: false }),
-          );
-          fire.position.set(b.x, b.groundY + 24, b.z);
-          this._addDyn(fire);
-        }
+        desiredLook.set(
+          pTank.pos.x - Math.sin(backYaw) * 32,
+          pTank.pos.y + 2.2 + Math.sin(lookPitch) * 28,
+          pTank.pos.z - Math.cos(backYaw) * 32,
+        );
       }
-
-      const swR = b.radius * (0.4 + frac * 1.0);
-      const swGeo = new THREE.RingGeometry(Math.max(8, swR - 22), swR, 28);
-      swGeo.rotateX(-Math.PI / 2);
-      const sw = new THREE.Mesh(swGeo, new THREE.MeshBasicMaterial({ color: ARTY_AMMO_TYPES[b.ammoId]?.color || 0xffbb66, transparent: true, opacity: alpha * 0.62, side: THREE.DoubleSide, depthWrite: false }));
-      sw.position.set(b.x, b.groundY + 8.0, b.z);
-      this._addDyn(sw);
-    }
-
-    // 4. Camera positioning
-    const goalPos = new THREE.Vector3();
-    const goalLook = new THREE.Vector3();
-    let targetFov = 52;
-
-    if (viewMode === 'shell' && followedShell) {
-      const spd = Math.hypot(followedShell.vx, followedShell.vz) || 1;
-      const bx = -followedShell.vx / spd;
-      const bz = -followedShell.vz / spd;
-      goalPos.set(
-        followedShell.x + bx * 260,
-        Math.max(getArtyTerrainHeight(followedShell.x, followedShell.z) + 120, followedShell.y + 130),
-        followedShell.z + bz * 260,
-      );
-      goalLook.set(followedShell.x, Math.max(0, followedShell.y - 25), followedShell.z);
-      targetFov = 50;
-    } else if (viewMode === 'shell' && lastImpactHold) {
-      goalPos.set(lastImpactHold.x + 340, lastImpactHold.y + 280, lastImpactHold.z + 520);
-      goalLook.set(lastImpactHold.x, lastImpactHold.y + 60, lastImpactHold.z);
-      targetFov = 46;
-    } else if (viewMode === 'overview') {
-      goalPos.set(0, 8600, 4100);
-      goalLook.set(0, 0, -200);
-      targetFov = 48;
-    } else {
-      const azRad = ((playerBat?.azimuthDeg || 0) * Math.PI) / 180;
-      const fx = Math.sin(azRad);
-      const fz = -Math.cos(azRad);
-      const px = playerBat?.x || -2500;
-      const py = playerBat?.y || 60;
-      const pz = playerBat?.z || 3500;
+    } else if (viewMode === 'gunner' && bat) {
+      const azRad = bat.stowed ? (-bat.driveYaw) : ((bat.azimuthDeg * Math.PI) / 180);
       if (zoomOn) {
-        goalPos.set(px + fx * 55, py + 72, pz + fz * 55);
-        goalLook.set(px + fx * 3600, py - 24, pz + fz * 3600);
-        targetFov = 18;
+        desiredFov = 20;
+        desiredPos.set(bat.x, bat.y + 4.8, bat.z);
+        desiredLook.set(bat.x + Math.sin(azRad) * 240, bat.y + 6, bat.z - Math.cos(azRad) * 240);
       } else {
-        goalPos.set(px - fx * 220, py + 150, pz - fz * 220);
-        goalLook.set(px + fx * 2600, py - 15, pz + fz * 2600);
-        targetFov = 56;
+        desiredPos.set(bat.x - Math.sin(azRad) * 28, bat.y + 13.5, bat.z + Math.cos(azRad) * 28);
+        desiredLook.set(bat.x + Math.sin(azRad) * 95, bat.y + 3.0, bat.z - Math.cos(azRad) * 95);
       }
+    } else if (viewMode === 'shell' && (opts.followShellId || opts.lastImpactHold)) {
+      const sh = snap.shells.find((s) => s.id === opts.followShellId);
+      if (sh) {
+        desiredPos.set(sh.x - sh.vx * 0.25, sh.y + 18, sh.z - sh.vz * 0.25);
+        desiredLook.set(sh.x, sh.y, sh.z);
+      } else if (opts.lastImpactHold) {
+        const h = opts.lastImpactHold;
+        desiredPos.set(h.x, h.y + 48, h.z + 62);
+        desiredLook.set(h.x, h.y, h.z);
+      }
+    } else {
+      // Sweeping 2km combined-arms tactical overview
+      desiredFov = 48;
+      desiredPos.set(0, 560, 790);
+      desiredLook.set(0, 0, -40);
     }
 
-    const damp = (viewMode === 'shell' || zoomOn) ? Math.min(1, dt * 8.5) : (1 - Math.exp(-5.5 * dt));
-    this._camPos.lerp(goalPos, damp);
-    this._camLook.lerp(goalLook, damp);
+    const alpha = (viewMode === 'tank' && (opts.tankViewMode === 'gunner' || opts.tankViewMode === 'commander'))
+      ? 1.0
+      : Math.min(1, dt * 8.0);
+    this._camPos.lerp(desiredPos, alpha);
+    this._camLook.lerp(desiredLook, alpha);
     this.camera.position.copy(this._camPos);
     this.camera.lookAt(this._camLook);
-    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 10);
-    this.camera.updateProjectionMatrix();
+    if (Math.abs(this.camera.fov - desiredFov) > 0.1) {
+      this.camera.fov += (desiredFov - this.camera.fov) * Math.min(1, dt * 10);
+      this.camera.updateProjectionMatrix();
+    }
+  }
 
+  render(snap, opts = {}, dt = 0.016) {
+    const fogPerspective = opts.fogPerspective || 'all';
+    this._syncBatteries(snap, fogPerspective);
+    this._syncTanks(snap, fogPerspective);
+    this._syncSquads(snap, fogPerspective);
+    this._syncBuildingsAndCaps(snap);
+    this._syncProjectilesAndFx(snap);
+
+    const bat = snap.batteries.find((b) => b.id === 'blue_1') || snap.batteries[0];
+    if (opts.aimPin && bat) {
+      this.aimRing.visible = true;
+      this.aimRing.position.set(opts.aimPin.x, getArtyTerrainHeight(opts.aimPin.x, opts.aimPin.z) + 0.8, opts.aimPin.z);
+      const spec = ARTY_AMMO_TYPES[bat.ammoId] || ARTY_AMMO_TYPES.he;
+      this.aimRing.scale.setScalar(spec.blastRadius / 14);
+    } else {
+      this.aimRing.visible = false;
+    }
+
+    if (opts.guideOn && bat && bat.alive && !bat.stowed) {
+      const spd = getAmmoSpeed(bat.ammoId, bat.charge, 900);
+      const arc = sampleBallisticArc(getBatteryMuzzlePos(bat), bat.azimuthDeg, bat.elevationDeg, spd, snap.wind, 14, 0.2, ARTY_AMMO_TYPES[bat.ammoId]?.burstHeight || 0);
+      this.arcLine.geometry.setFromPoints(arc.points.map((p) => new THREE.Vector3(p.x, p.y, p.z)));
+      this.arcLine.visible = true;
+      this.rangeRing.visible = true;
+      this.rangeRing.position.set(bat.x, bat.y + 1.2, bat.z);
+    } else {
+      this.arcLine.visible = false;
+      this.rangeRing.visible = false;
+    }
+
+    this._updateCamera(snap, opts, dt);
     this.renderer.render(this.scene, this.camera);
 
-    const projectedUnits = visibleUnitsForHud.map((u) => ({
-      ...u,
-      screen: this._project(u.x, u.y + (u.kind === 'hq' ? 115 : 70), u.z),
+    // Project spotted enemy targets for clickable 3D field markers
+    const projectedRequests = [];
+    if (opts.showFieldMarkers !== false) {
+      for (const r of snap.supportRequests || []) {
+        if (r.team !== 'blue') continue;
+        const py = getArtyTerrainHeight(r.x, r.z) + 7.5;
+        projectedRequests.push({ ...r, screen: this._project(r.x, py, r.z) });
+      }
+    }
+
+    // 3D flare beacons for active blue support requests
+    while (this.markerBeamGroup.children.length > 0) {
+      const c = this.markerBeamGroup.children.pop();
+      c.geometry.dispose();
+    }
+    if (opts.showFieldMarkers) {
+      for (const r of snap.supportRequests || []) {
+        if (r.team !== 'blue') continue;
+        const gy = getArtyTerrainHeight(r.x, r.z);
+        const col = r.targetKind === 'tank' ? 0xffaa44 : (r.targetKind === 'battery' ? 0xff5a5a : 0x7dffb2);
+        const beam = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.6, 1.4, 38, 6),
+          new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.36, depthWrite: false }),
+        );
+        beam.position.set(r.x, gy + 19, r.z);
+        this.markerBeamGroup.add(beam);
+      }
+    }
+
+    const projectedTanks = (snap.tanks || []).filter((t) => t.alive && (fogPerspective === 'all' || t.team === fogPerspective || isSpottedForArtillery(snap, fogPerspective, t.pos.x, t.pos.z) || isVisibleToTeam(snap, fogPerspective, t.pos.x, t.pos.z))).map((t) => ({
+      id: t.id, team: t.team, name: t.name, hp: t.hp, maxHp: t.maxHp,
+      screen: this._project(t.pos.x, t.pos.y + 5.2, t.pos.z),
     }));
 
+    const projectedSquads = (snap.squads || []).filter((s) => s.aliveCount > 0 && (fogPerspective === 'all' || s.team === fogPerspective || isVisibleToTeam(snap, fogPerspective, s.x, s.z))).map((s) => ({
+      id: s.id, team: s.team, name: s.name, aliveCount: s.aliveCount, formation: s.formation, state: s.state,
+      screen: this._project(s.x, getArtyTerrainHeight(s.x, s.z) + 4.5, s.z),
+    }));
+
+    const lastImpactScreen = opts.lastPlayerImpact
+      ? this._project(opts.lastPlayerImpact.x, getArtyTerrainHeight(opts.lastPlayerImpact.x, opts.lastPlayerImpact.z) + 4, opts.lastPlayerImpact.z)
+      : null;
+
+    // Authentic TankHud projections for the player tank (blue_t1)
+    const pTank = (snap.tanks || []).find((t) => t.id === 'blue_t1') || null;
+    let aimScreen = null;
+    let targetScreen = null;
+    let yawLag = 0;
+    const projectedEnemies = [];
+    const projectedById = new Map();
+    const projectedCaps = [];
+    if (pTank) {
+      const pSpec = getTankSpec(pTank.tankType);
+      const gunY = pTank.pos.y + pSpec.size.h + pSpec.size.turretH * 0.48;
+      const gdir = getGunDir(pTank.turretYaw, pTank.gunPitch);
+      aimScreen = this._project(pTank.pos.x + gdir.x * 220, gunY + gdir.y * 220, pTank.pos.z + gdir.z * 220);
+
+      const dYaw = typeof opts.desiredAimYaw === 'number' ? opts.desiredAimYaw : pTank.turretYaw;
+      const dPitch = typeof opts.desiredAimPitch === 'number' ? opts.desiredAimPitch : pTank.gunPitch;
+      const tdir = getGunDir(dYaw, dPitch);
+      targetScreen = this._project(pTank.pos.x + tdir.x * 220, gunY + tdir.y * 220, pTank.pos.z + tdir.z * 220);
+      yawLag = wrapAngle(dYaw - pTank.turretYaw);
+
+      for (const t of snap.tanks || []) {
+        if (!t.alive || t.id === pTank.id) continue;
+        const sc = this._project(t.pos.x, t.pos.y + 2.8, t.pos.z);
+        projectedById.set(t.id, sc);
+        if (!sc.inFront) continue;
+        const dist = Math.round(Math.hypot(t.pos.x - pTank.pos.x, t.pos.z - pTank.pos.z));
+        projectedEnemies.push({
+          tank: { ...t, pos: [t.pos.x, t.pos.y, t.pos.z] },
+          screen: sc,
+          isAlly: t.team === pTank.team,
+          dist,
+        });
+      }
+      for (const cz of snap.capZones || []) {
+        const cy = getArtyTerrainHeight(cz.x, cz.z) + 12;
+        const sc = this._project(cz.x, cy, cz.z);
+        if (!sc.inFront) continue;
+        const dist = Math.round(Math.hypot(cz.x - pTank.pos.x, cz.z - pTank.pos.z));
+        projectedCaps.push({
+          id: cz.id,
+          owner: cz.owner,
+          progress: Math.round((cz.progress || 0) * 100),
+          contested: false,
+          dist,
+          screen: sc,
+        });
+      }
+    }
+
     return {
-      projectedUnits,
-      previewImpact,
-      previewImpactScreen: previewImpact ? this._project(previewImpact.x, previewImpact.y + 12, previewImpact.z) : null,
-      project: (x, y, z) => this._project(x, y, z),
+      projectedRequests,
+      projectedTanks,
+      projectedSquads,
+      lastImpactScreen,
+      aimScreen,
+      targetScreen,
+      yawLag,
+      projectedEnemies,
+      projectedById,
+      projectedCaps,
     };
   }
 }

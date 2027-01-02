@@ -4,27 +4,28 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  ARTY_BATTERY_RESPAWN_SEC,
+  ARTY_BUILDINGS,
   ARTY_CELL_SIZE,
-  ARTY_CHARGES,
+  ARTY_CLICKS_PER_GRID,
   ARTY_DEPLOY_TRANSITION_SEC,
-  ARTY_DIRECT_MAX_RANGE,
   ARTY_MAX_GUN_RANGE,
-  ARTY_MOVE_DURATION,
-  ARTY_POWER_LEVELS,
-  ARTY_REVEAL_DURATION,
+  ARTY_MOVE_CLEAR_DIST,
+  ARTY_NOTCH_METERS,
   ARTY_SIM_DT,
-  ARTY_UNIT_RESPAWN_SEC,
+  ARTY_SQUAD_RESPAWN_SEC,
+  ARTY_SQUAD_SIZE,
+  ARTY_TOW_SPEED,
   ARTY_WIND_DRIFT_COEFF,
   ArtyWorld,
   computeArtyAiInput,
+  computeGunRelativeAim,
   computeSpotterCorrection,
-  generateRandomWind,
+  computeTankUnitAiInput,
   getArtyTerrainHeight,
   getBatteryMuzzlePos,
   gridToWorld,
-  isLineBlockedBySmoke,
-  isVisibleToTeam,
+  isSpottedForArtillery,
+  parseGridLabel,
   sampleBallisticArc,
   solveBallisticAngle,
   solveWindlessAimPoint,
@@ -32,385 +33,186 @@ import {
 } from '../games/arty/ArtyWorld.js';
 import { createGameServer } from '../server/index.js';
 
-test('ARTY 10km grid round-trips cleanly across A1..J10 (1000m cells)', () => {
-  assert.equal(ARTY_CELL_SIZE, 1000);
+test('ARTY 2.0km 10x10 grid round-trips cleanly (200m/cell, 50m/click) and wind drift matches Verlet', () => {
+  assert.equal(ARTY_CELL_SIZE, 200);
+  assert.equal(ARTY_CLICKS_PER_GRID, 4);
+  assert.equal(ARTY_NOTCH_METERS, 50);
+
   const a1 = gridToWorld(0, 0);
-  assert.equal(a1.label, 'A1');
-  assert.equal(a1.x, -4500);
-  assert.equal(a1.z, -4500);
-  assert.equal(worldToGrid(a1.x, a1.z).label, 'A1');
+  assert.equal(a1.label, 'A-1');
+  assert.equal(worldToGrid(a1.x, a1.z).label, 'A-1');
+  assert.equal(parseGridLabel('E-5')?.label, 'E-5');
+  assert.equal(parseGridLabel('Z-99'), null);
 
-  const j10 = gridToWorld(9, 9);
-  assert.equal(j10.label, 'J10');
-  assert.equal(j10.x, 4500);
-  assert.equal(j10.z, 4500);
-  assert.equal(worldToGrid(j10.x, j10.z).label, 'J10');
-
-  const c9 = gridToWorld(2, 8);
-  assert.equal(c9.label, 'C9');
-  assert.equal(worldToGrid(c9.x + 250, c9.z - 250).label, 'C9');
-});
-
-test('ARTY enforces 5km max gun range and spawns 3vs3 batteries with random wind', () => {
-  const rndWind = generateRandomWind();
-  assert.ok(Number.isFinite(rndWind.vx) && Number.isFinite(rndWind.vz));
-  assert.ok(rndWind.speed >= 3.0 && rndWind.speed <= 8.5);
-
-  const world = new ArtyWorld();
-  assert.equal(world.batteries.length, 6);
-  assert.equal(world.batteries.filter((b) => b.team === 'blue').length, 3);
-  assert.equal(world.batteries.filter((b) => b.team === 'red').length, 3);
-
-  const b1 = world.getBattery('blue_1');
-  const enemyHq = world.units.find((u) => u.team === 'red' && u.kind === 'hq');
-  const farAim = solveWindlessAimPoint(b1, enemyHq.x, enemyHq.z, 'he');
-  assert.equal(farAim.valid, false);
-  assert.equal(farAim.outOfRange, true, 'enemy HQ (~8km away) must be out of 5km starting range');
-
-  const nearPt = { x: b1.x, z: b1.z - (ARTY_MAX_GUN_RANGE - 600) };
-  const okAim = solveWindlessAimPoint(b1, nearPt.x, nearPt.z, 'he');
-  assert.equal(okAim.valid, true);
-  assert.equal(okAim.outOfRange, false);
-
-  const directPt = { x: b1.x, z: b1.z - (ARTY_DIRECT_MAX_RANGE - 800) };
-  const apDirect = solveWindlessAimPoint(b1, directPt.x, directPt.z, 'ap');
-  assert.equal(apDirect.valid, true);
-  assert.equal(apDirect.directMode, true, 'AP < 2.6km must switch to flat direct speed');
-});
-
-test('ARTY wind drift matches analytical parabola within 3.5m across 10km scale', () => {
   const world = new ArtyWorld({ windIdx: 0 });
   const bat = world.getBattery('blue_1');
   const muzzle = getBatteryMuzzlePos(bat);
-  const target = { x: bat.x, z: bat.z - 4000, y: getArtyTerrainHeight(bat.x, bat.z - 4000) };
-  const speed = ARTY_CHARGES[2];
-  const sol = solveBallisticAngle(muzzle, target, speed, false);
-  assert.equal(sol.valid, true);
+  const target = { x: bat.x, z: bat.z - 1400, y: getArtyTerrainHeight(bat.x, bat.z - 1400) };
+  const aim = solveWindlessAimPoint(bat, target.x, target.z, 'he');
+  assert.equal(aim.valid, true);
+  assert.ok(aim.dist < ARTY_MAX_GUN_RANGE);
 
-  const arcNoWind = sampleBallisticArc(muzzle, sol.azimuthDeg, sol.elevationDeg, speed, null);
-  const arcWind = sampleBallisticArc(muzzle, sol.azimuthDeg, sol.elevationDeg, speed, world.wind);
-  const driftX = arcWind.impact.x - arcNoWind.impact.x;
-  const est = 0.5 * world.wind.vx * ARTY_WIND_DRIFT_COEFF * sol.flightTime * sol.flightTime;
-  assert.ok(driftX > 80 && Math.abs(driftX - est) < 35, `expected strong wind drift (${driftX.toFixed(1)}m vs est ${est.toFixed(1)}m)`);
+  const arcWind = sampleBallisticArc(muzzle, aim.azimuthDeg, aim.elevationDeg, aim.speed, world.wind);
+  const arcNoWind = sampleBallisticArc(muzzle, aim.azimuthDeg, aim.elevationDeg, aim.speed, null);
+  assert.ok(arcWind.impact.x - arcNoWind.impact.x > 5, 'steady wind must drift shell east');
 
-  bat.azimuthDeg = sol.azimuthDeg;
-  bat.elevationDeg = sol.elevationDeg;
-  bat.charge = 3;
-  bat.ammoId = 'he';
+  bat.azimuthDeg = aim.azimuthDeg; bat.elevationDeg = aim.elevationDeg; bat.charge = aim.charge; bat.ammoId = 'he';
   world.fireBattery('blue_1', 2);
-  for (let i = 0; i < 1600 && !bat.lastImpact; i++) world.step({}, ARTY_SIM_DT);
+  for (let i = 0; i < 1000 && !bat.lastImpact; i++) world.step({}, ARTY_SIM_DT);
   assert.ok(bat.lastImpact);
   const err = Math.hypot(bat.lastImpact.x - arcWind.impact.x, bat.lastImpact.z - arcWind.impact.z);
-  assert.ok(err < 3.5, `Verlet wind shell must match analytical arc (err=${err.toFixed(2)}m)`);
+  assert.ok(err < 2.5, `Verlet wind shell must match analytical arc (err=${err.toFixed(2)}m)`);
 
-  const corr = computeSpotterCorrection(bat, bat.lastImpact, target, 1.0, 'he', 3);
+  const corr = computeSpotterCorrection(bat, bat.lastImpact, target, ARTY_NOTCH_METERS, 'he', aim.charge);
   assert.ok(corr && corr.summaryText.length > 0);
+  const gAim = computeGunRelativeAim(bat, gridToWorld(3, 4), 4, 0, 'he');
+  assert.equal(Math.round(Math.hypot(gAim.x - computeGunRelativeAim(bat, gridToWorld(3, 4), 0, 0, 'he').x, gAim.z - computeGunRelativeAim(bat, gridToWorld(3, 4), 0, 0, 'he').z)), 200);
+  assert.ok(ARTY_WIND_DRIFT_COEFF > 0);
 });
 
-test('ARTY 4 shell types: airburst mid-air vs infantry, ap vs bunker, smoke blocks LOS', () => {
-  const shootZeroWind = (kind, ammoId) => {
-    const world = new ArtyWorld({ windIdx: 0 });
-    world.wind = { id: 'calm', label: '無風', vx: 0, vz: 0 };
-    const bat = world.getBattery('blue_1');
-    const tgt = world.units.find((u) => u.team === 'red' && u.kind === kind);
-    tgt.speed = 0; tgt.range = 0;
-    tgt.x = bat.x;
-    tgt.z = bat.z - 2200;
-    tgt.y = getArtyTerrainHeight(tgt.x, tgt.z);
-    // Keep other enemy units far away so they don't interfere
-    for (const u of world.units) {
-      if (u.id !== tgt.id && u.team === 'red') { u.x = 4500; u.z = -4500; }
-      if (u.team === 'blue') { u.x = -4500; u.z = 4500; }
-    }
-    const aim = solveWindlessAimPoint(bat, tgt.x, tgt.z, ammoId);
-    assert.equal(aim.valid, true, `expected valid shot for ${ammoId} vs ${kind}`);
-    bat.ammoId = ammoId;
-    bat.charge = aim.charge;
-    bat.directMode = Boolean(aim.directMode);
-    bat.azimuthDeg = aim.azimuthDeg;
-    bat.elevationDeg = aim.elevationDeg;
-    const startHp = tgt.hp;
-    let impactEvent = null;
-    world.fireBattery('blue_1', 2, aim.directMode ? aim.speed : null);
-    for (let i = 0; i < 1200 && !bat.lastImpact; i++) {
-      world.step({}, ARTY_SIM_DT);
-      const ev = world.consumeEvents().find((e) => e.type === 'impact');
-      if (ev) impactEvent = ev;
-    }
-    return { dmg: startHp - tgt.hp, impactEvent, world };
-  };
+test('ARTY 5-man spotter infantry: formation (compact vs dispersed), order movement, anti-tank cover, and infantry combat', () => {
+  const world = new ArtyWorld({ wind: { id: 'calm', label: '無風', vx: 0, vz: 0, speed: 0 } });
+  const sq = world.getSquad('blue_1');
+  assert.equal(sq.members.length, ARTY_SQUAD_SIZE);
+  assert.equal(sq.aliveCount, 5);
 
-  const abInf = shootZeroWind('infantry', 'airburst');
-  const apInf = shootZeroWind('infantry', 'ap');
-  assert.equal(abInf.impactEvent?.airburst, true, 'airburst must detonate mid-air');
-  assert.ok(abInf.dmg > apInf.dmg * 2, `airburst (${abInf.dmg}) must outperform ap (${apInf.dmg}) vs infantry`);
-
-  const apBunk = shootZeroWind('bunker', 'ap');
-  const heBunk = shootZeroWind('bunker', 'he');
-  assert.ok(apBunk.dmg > heBunk.dmg * 1.5, `AP (${apBunk.dmg}) must outperform HE (${heBunk.dmg}) vs bunker`);
-
-  const smk = shootZeroWind('bunker', 'smoke');
-  assert.equal(smk.dmg, 0, 'smoke must deal zero damage');
-  assert.equal(smk.world.smokeClouds.length, 1, 'smoke must spawn a smoke cloud');
-  const sc = smk.world.smokeClouds[0];
-  assert.equal(isLineBlockedBySmoke(smk.world.smokeClouds, sc.x - 500, sc.z, sc.x + 500, sc.z), true);
-  assert.equal(isLineBlockedBySmoke(smk.world.smokeClouds, sc.x - 500, sc.z + 900, sc.x + 500, sc.z + 900), false);
-});
-
-test('ARTY 3 firepower levels scale damage, reload, spotting smoke, and exposure', () => {
-  const world = new ArtyWorld({ windIdx: 0 });
-  const bat = world.getBattery('blue_1');
-  bat.ammoId = 'he';
-
-  world.fireBattery('blue_1', 1);
-  assert.equal(bat.exposure, ARTY_POWER_LEVELS[1].exposure);
-  const r1 = bat.reloadMax;
-  for (let i = 0; i < 1200 && !bat.lastImpact; i++) world.step({}, ARTY_SIM_DT);
-  assert.ok(world.spotSmokes.length >= 1, 'power 1 must drop spotting smoke');
-
-  bat.reloadTimer = 0;
-  bat.exposure = 0;
-  world.fireBattery('blue_1', 3);
-  assert.equal(bat.exposure, ARTY_POWER_LEVELS[3].exposure);
-  assert.ok(bat.reloadMax > r1 * 2.0, 'power 3 must have substantially longer reload than power 1');
-});
-
-test('ARTY orderScout and Fog of War visibility respond cleanly', () => {
-  const world = new ArtyWorld({ windIdx: 0 });
-  const scout = world.units.find((u) => u.team === 'blue' && u.kind === 'scout');
-  const redHq = world.units.find((u) => u.team === 'red' && u.kind === 'hq');
-  assert.equal(isVisibleToTeam(world, 'blue', redHq.x, redHq.z), false, 'enemy HQ should start hidden in fog');
-
-  const ordered = world.orderScout('blue', redHq.x, redHq.z);
-  assert.ok(ordered && ordered.orderTarget);
-  const startDist = Math.hypot(scout.x - redHq.x, scout.z - redHq.z);
-  for (let i = 0; i < 1200; i++) world.step({}, ARTY_SIM_DT);
-  const afterDist = Math.hypot(ordered.x - redHq.x, ordered.z - redHq.z);
-  assert.ok(afterDist < startDist - 500, `ordered scout must advance toward destination (delta=${(startDist - afterDist).toFixed(1)}m)`);
-});
-
-test('ARTY 60s 3vs3 AI skirmish runs stably with both sides firing and advancing', () => {
-  const world = new ArtyWorld();
-  let sawTracer = false;
-  for (let i = 0; i < 3600 && !world.ended; i++) {
-    const inputs = {};
-    for (const b of world.batteries) inputs[b.id] = computeArtyAiInput(b.id, world, ARTY_SIM_DT);
-    world.step(inputs, ARTY_SIM_DT);
-    if (world.fireTracers.length > 0) sawTracer = true;
+  // Move other units out of the way for clean tests
+  for (const t of world.tanks) { t.pos.x = 880; t.pos.z = t.team === 'blue' ? 880 : -880; }
+  for (const s of world.squads) {
+    if (s.id !== sq.id) { s.x = -880; s.z = s.team === 'blue' ? 880 : -880; s.orderTarget = null; }
   }
-  const blueShots = world.batteries.filter((b) => b.team === 'blue').reduce((a, b) => a + b.shots, 0);
-  const redShots = world.batteries.filter((b) => b.team === 'red').reduce((a, b) => a + b.shots, 0);
-  const blueMoved = world.batteries.some((b) => b.team === 'blue' && (b.row < 8 || b.moveTimer > 0));
-  const redMoved = world.batteries.some((b) => b.team === 'red' && (b.row > 1 || b.moveTimer > 0));
-  assert.ok(blueShots >= 2 && redShots >= 2, `both sides must fire (blue=${blueShots}, red=${redShots})`);
-  assert.ok(blueMoved || redMoved, 'at least one battery should advance/reposition during 60s skirmish');
-  assert.ok(sawTracer, 'ground units should engage and emit tracers');
-  for (const u of world.units) assert.ok(Number.isFinite(u.x) && Number.isFinite(u.y) && Number.isFinite(u.z));
-  for (const b of world.batteries) assert.ok(Number.isFinite(b.x) && Number.isFinite(b.y) && Number.isFinite(b.z));
 
-  // Verify move duration constant is sane
-  assert.ok(ARTY_MOVE_DURATION >= 4 && ARTY_MOVE_DURATION <= 12);
-});
+  // Test orderSquad movement
+  sq.x = 0; sq.z = 500;
+  world.orderSquad('blue_1', 0, 380);
+  for (let i = 0; i < 600; i++) world.step({}, ARTY_SIM_DT);
+  assert.ok(sq.z < 420, `ordered squad must advance toward orderTarget (z=${sq.z.toFixed(1)})`);
 
-test('ARTY infantry vs infantry forms pinning stalemate and emits supportRequests', () => {
-  const world = new ArtyWorld({ windIdx: 0 });
-  const blueInf = world.units.find((u) => u.team === 'blue' && u.kind === 'infantry');
-  const redInf = world.units.find((u) => u.team === 'red' && u.kind === 'infantry');
-  // Isolate the two infantry squads facing each other at 400m
-  for (const u of world.units) {
-    if (u.id !== blueInf.id && u.id !== redInf.id) {
-      u.x = 4500; u.z = u.team === 'blue' ? 4500 : -4500; u.speed = 0; u.range = 0;
-    }
-  }
-  blueInf.x = 0; blueInf.z = 200; blueInf.speed = 0; blueInf.fireTimer = 0;
-  redInf.x = 0; redInf.z = -200; redInf.speed = 0; redInf.fireTimer = 0;
-  const startBlueHp = blueInf.hp;
-  const startRedHp = redInf.hp;
-
-  for (let i = 0; i < 1800; i++) world.step({}, ARTY_SIM_DT); // 30s firefight
-  assert.equal(blueInf.alive, true, 'blue infantry must survive 30s vs infantry');
-  assert.equal(redInf.alive, true, 'red infantry must survive 30s vs infantry');
-  assert.ok(startBlueHp - blueInf.hp < 8, `infantry vs infantry damage must be minimal (lost ${startBlueHp - blueInf.hp})`);
-  assert.ok(startRedHp - redInf.hp < 8, `infantry vs infantry damage must be minimal (lost ${startRedHp - redInf.hp})`);
-  assert.ok(world.supportRequests.some((r) => r.team === 'blue'), 'engaged blue infantry must generate support request');
-  assert.ok(world.supportRequests.some((r) => r.team === 'red'), 'engaged red infantry must generate support request');
-});
-
-test('ARTY exposure reveal triggers on 1 strong / 2 medium / 3 weak shots and clears after 450m tow', () => {
-  const testRule = (powerLevel, expectedShotToReveal) => {
-    const world = new ArtyWorld({ windIdx: 0 });
-    const b1 = world.getBattery('blue_1');
-    for (let shot = 1; shot <= expectedShotToReveal; shot++) {
-      b1.reloadTimer = 0;
-      world.fireBattery('blue_1', powerLevel);
-      if (shot < expectedShotToReveal) {
-        assert.equal(b1.revealTimer, 0, `power ${powerLevel} shot ${shot} must not reveal yet (exp=${b1.exposure})`);
-      } else {
-        assert.ok(b1.revealTimer >= ARTY_REVEAL_DURATION - 0.1, `power ${powerLevel} shot ${shot} must reveal battery`);
-      }
-    }
-    return { world, b1 };
+  // Test formation spread: compact vs dispersed (stationary with members synced)
+  sq.x = 0; sq.z = 480; sq.orderTarget = null;
+  for (const m of sq.members) { m.x = sq.x; m.z = sq.z; m.y = getArtyTerrainHeight(m.x, m.z); }
+  const measureSpread = (form) => {
+    world.setSquadFormation('blue_1', form);
+    for (let i = 0; i < 400; i++) world.step({}, ARTY_SIM_DT);
+    const maxD = Math.max(...sq.members.map((m) => Math.hypot(m.x - sq.x, m.z - sq.z)));
+    return maxD;
   };
+  const compactR = measureSpread('compact');
+  const dispR = measureSpread('dispersed');
+  assert.ok(dispR > compactR * 2.5, `dispersed radius (${dispR.toFixed(1)}) must be > 2.5x compact (${compactR.toFixed(1)})`);
 
-  testRule(3, 1); // Strong = 1 shot
-  testRule(2, 2); // Medium = 2 shots
-  const { world, b1 } = testRule(1, 3); // Weak = 3 shots
+  // Test anti-tank cover behavior: NO AT weapon, hides behind building, keeps spotting tank!
+  const bldg = ARTY_BUILDINGS.find((b) => b.id === 'op_s2'); // wall at (0, 310)
+  sq.x = bldg.x; sq.z = bldg.z + 20; sq.orderTarget = null;
+  for (const m of sq.members) { m.x = sq.x; m.z = sq.z; m.y = getArtyTerrainHeight(m.x, m.z); m.alive = true; m.hp = m.maxHp; }
+  const enemyTank = world.tanks.find((t) => t.team === 'red');
+  enemyTank.pos.x = bldg.x; enemyTank.pos.z = bldg.z - 80; enemyTank.pos.y = getArtyTerrainHeight(enemyTank.pos.x, enemyTank.pos.z);
+  const tankHpBefore = enemyTank.hp;
+  for (let i = 0; i < 120; i++) world.step({}, ARTY_SIM_DT);
+  assert.equal(sq.state, 'taking_cover', `squad near hostile tank must take cover (got ${sq.state})`);
+  assert.ok(sq.members.every((m) => m.crouched), 'sheltered squad must crouch');
+  assert.equal(enemyTank.hp, tankHpBefore, 'spotter infantry must deal 0 damage to tank');
+  assert.equal(isSpottedForArtillery(world, 'blue', enemyTank.pos.x, enemyTank.pos.z), true, 'covered spotter must still spot tank for artillery');
 
-  // Verify towing >= 450m clears revealTimer & exposure
-  world.toggleBatteryDeploy('blue_1');
+  // Test squad-vs-squad infantry combat attrition
+  const redSq = world.getSquad('red_1');
+  enemyTank.pos.x = 880; enemyTank.pos.z = -880;
+  sq.x = 0; sq.z = 180; sq.orderTarget = null;
+  redSq.x = 0; redSq.z = 120; redSq.orderTarget = null;
+  for (const m of sq.members) { m.x = sq.x; m.z = sq.z; m.y = getArtyTerrainHeight(m.x, m.z); m.alive = true; m.hp = m.maxHp; }
+  for (const m of redSq.members) { m.x = redSq.x; m.z = redSq.z; m.y = getArtyTerrainHeight(m.x, m.z); m.alive = true; m.hp = m.maxHp; }
+  for (let i = 0; i < 600; i++) world.step({}, ARTY_SIM_DT);
+  assert.ok(sq.aliveCount < 5 || redSq.aliveCount < 5, `opposing squads must suffer attrition (blue=${sq.aliveCount}, red=${redSq.aliveCount})`);
+});
+
+test('ARTY infantry is sole artillery spotter: wiping squad blinds artillery, respawns at moved battery position', () => {
+  const world = new ArtyWorld({ wind: { id: 'calm', label: '無風', vx: 0, vz: 0, speed: 0 } });
+  const b1 = world.getBattery('blue_1');
+  const sq1 = world.getSquad('blue_1');
+  const sq2 = world.getSquad('blue_2');
+  const enemyTank = world.tanks.find((t) => t.team === 'red');
+
+  // Keep blue_2 squad far away, put blue_t1 tank right next to enemyTank (to prove tanks DO NOT spot for artillery!)
+  sq2.x = -880; sq2.z = 880;
+  for (const m of sq2.members) { m.x = -880; m.z = 880; m.y = getArtyTerrainHeight(-880, 880); }
+  const blueTank = world.getTank('blue_t1');
+  blueTank.pos.x = 0; blueTank.pos.z = 210;
+  enemyTank.pos.x = 0; enemyTank.pos.z = 250; enemyTank.pos.y = getArtyTerrainHeight(0, 250);
+
+  // Move sq1 close -> spots enemyTank
+  sq1.x = 0; sq1.z = 300;
+  for (const m of sq1.members) { m.x = 0; m.z = 300; m.y = getArtyTerrainHeight(0, 300); }
+  assert.equal(isSpottedForArtillery(world, 'blue', enemyTank.pos.x, enemyTank.pos.z), true);
+
+  // Wipe out sq1 with enemy tank coax/HE -> immediately blinds blue artillery despite friendly tank right beside it!
+  for (const m of sq1.members) {
+    world._damageInfantryMember(sq1, m, 999, '赤戦車', 'red', '同軸機銃', null, enemyTank);
+  }
+  assert.equal(sq1.aliveCount, 0);
+  assert.equal(isSpottedForArtillery(world, 'blue', enemyTank.pos.x, enemyTank.pos.z), false, 'wiping spotter squad must blind artillery even when friendly tank is nearby');
+
+  // Move blue_1 battery while squad is dead -> squad must respawn at battery's NEW location!
+  b1.x = -120; b1.z = 520; b1.y = getArtyTerrainHeight(-120, 520);
+  for (let i = 0; i < Math.ceil((ARTY_SQUAD_RESPAWN_SEC + 0.5) / ARTY_SIM_DT); i++) world.step({}, ARTY_SIM_DT);
+  assert.equal(sq1.aliveCount, 5, 'squad must respawn with 5 soldiers after cooldown');
+  assert.ok(Math.hypot(sq1.x - b1.x, sq1.z - b1.z) < 5, `squad must respawn directly at parent battery location (sq=${sq1.x},${sq1.z} vs bat=${b1.x},${b1.z})`);
+});
+
+test('ARTY stowed WASD towing, manual breech workflow, building collapse, and 40s combined-arms skirmish', () => {
+  const world = new ArtyWorld({ wind: { id: 'calm', label: '無風', vx: 0, vz: 0, speed: 0 } });
+  const b1 = world.getBattery('blue_1');
+  world.setBatteryManualBreech('blue_1', true);
+  assert.equal(b1.breechState, 'empty');
+  assert.equal(world.fireBattery('blue_1'), null);
+  assert.equal(world.loadBattery('blue_1', 'he', 2), true);
+  for (let i = 0; i < 600 && b1.breechState !== 'loaded'; i++) world.step({}, ARTY_SIM_DT);
+  assert.equal(b1.breechState, 'loaded');
+
+  // Fire HE directly at central house b_h3 -> damages/collapses building!
+  const house = ARTY_BUILDINGS.find((b) => b.id === 'b_h3');
+  const sol = solveWindlessAimPoint(b1, house.x, house.z, 'he');
+  b1.azimuthDeg = sol.azimuthDeg; b1.elevationDeg = sol.elevationDeg; b1.charge = sol.charge;
+  world.fireBattery('blue_1');
+  assert.equal(b1.breechState, 'empty');
+  for (let i = 0; i < 600 && !b1.lastImpact; i++) world.step({}, ARTY_SIM_DT);
+  assert.ok(world.buildingStates[house.id].hp < world.buildingStates[house.id].maxHp, 'artillery HE must damage buildings');
+
+  // Stow & drive continuously via WASD (driveX/driveZ)
+  assert.equal(world.toggleBatteryDeploy('blue_1'), true);
   for (let i = 0; i < Math.ceil((ARTY_DEPLOY_TRANSITION_SEC + 0.2) / ARTY_SIM_DT); i++) world.step({}, ARTY_SIM_DT);
-  for (let i = 0; i < Math.ceil(5.0 / ARTY_SIM_DT); i++) {
-    world.step({ blue_1: { driveX: 1, driveZ: 0 } }, ARTY_SIM_DT); // 115m/s * 5s = 575m
-  }
-  assert.equal(b1.exposure, 0, 'moving >= 450m must clear exposure');
-  assert.equal(b1.revealTimer, 0, 'moving >= 450m must clear revealTimer');
-});
-
-test('ARTY Tow/Deploy toggle and WASD continuous driving enforce team row bounds', () => {
-  const world = new ArtyWorld({ windIdx: 0 });
-  const b1 = world.getBattery('blue_1');
-  assert.equal(b1.stowed, false);
-  assert.equal(world.toggleBatteryDeploy('blue_1'), true);
-  assert.equal(b1.stowed, true);
-  assert.equal(world.fireBattery('blue_1', 2), null, 'cannot fire while stowed');
-
-  // Wait for 3s hitch transition
-  for (let i = 0; i < Math.ceil((ARTY_DEPLOY_TRANSITION_SEC + 0.1) / ARTY_SIM_DT); i++) world.step({}, ARTY_SIM_DT);
   const startZ = b1.z;
-  for (let i = 0; i < 600; i++) {
-    world.step({ blue_1: { driveX: 0, driveZ: -1 } }, ARTY_SIM_DT); // 10s north = 1150m
-  }
-  assert.ok(b1.z < startZ - 900, `stowed battery must drive smoothly north (${startZ.toFixed(0)} -> ${b1.z.toFixed(0)})`);
+  b1.lastFirePos = { x: b1.x, z: b1.z };
+  b1.exposure = 100; b1.revealTimer = 15;
+  const moveSteps = Math.ceil(((ARTY_MOVE_CLEAR_DIST + 20) / ARTY_TOW_SPEED) / ARTY_SIM_DT);
+  for (let i = 0; i < moveSteps; i++) world.step({ blue_1: { driveX: 0, driveZ: -1 } }, ARTY_SIM_DT);
+  assert.ok(b1.z < startZ - ARTY_MOVE_CLEAR_DIST, 'stowed battery must drive north smoothly via WASD');
+  assert.equal(b1.revealTimer, 0, 'towing >= 120m must clear revealTimer');
 
-  // Push hard north to verify blue row boundary clamp (row >= 2 -> z >= -2880)
-  for (let i = 0; i < 4000; i++) {
-    world.step({ blue_1: { driveX: 0, driveZ: -1 } }, ARTY_SIM_DT);
-  }
-  assert.ok(b1.row >= 2 && b1.z >= -3000, `blue battery must not cross allowed frontline row 3 (row=${b1.row}, z=${b1.z.toFixed(0)})`);
+  // Verify TANK drivetrain/hatch/ammo actions inside ArtyWorld
+  const pt = world.getTank('blue_t1');
+  assert.equal(pt.hatchOpen, false);
+  world.step({}, ARTY_SIM_DT, { blue_t1: { toggleHatch: true, toggleAmmo: true, gearStepUp: true } });
+  assert.equal(pt.hatchOpen, true, 'toggleHatch must open commander hatch');
+  assert.equal(pt.ammoType, 'he', 'toggleAmmo must switch AP -> HE');
+  assert.equal(pt.gearNotch, 1, 'gearStepUp must increment cruise gear notch');
+  world.step({}, ARTY_SIM_DT, { blue_t1: { gearNeutral: true } });
+  assert.equal(pt.gearNotch, 0, 'gearNeutral must return gear notch to 0');
 
-  // Deploy again and wait transition
-  assert.equal(world.toggleBatteryDeploy('blue_1'), true);
-  assert.equal(b1.stowed, false);
-  assert.equal(world.fireBattery('blue_1', 2), null, 'cannot fire during deploy transition');
-  for (let i = 0; i < Math.ceil((ARTY_DEPLOY_TRANSITION_SEC + 0.1) / ARTY_SIM_DT); i++) world.step({}, ARTY_SIM_DT);
-  assert.ok(world.fireBattery('blue_1', 2), 'must fire cleanly after deploy finishes');
+  // 40s full combined-arms AI skirmish stability check (4 howitzers + 4x5 squads + 10 WW2 tanks)
+  const w2 = new ArtyWorld();
+  for (let i = 0; i < 2400 && !w2.ended; i++) {
+    const inputs = {};
+    for (const b of w2.batteries) inputs[b.id] = computeArtyAiInput(b.id, w2, ARTY_SIM_DT);
+    const tInputs = {};
+    for (const t of w2.tanks) tInputs[t.id] = computeTankUnitAiInput(t.id, w2);
+    w2.step(inputs, ARTY_SIM_DT, tInputs);
+  }
+  for (const t of w2.tanks) assert.ok(Number.isFinite(t.pos.x) && Number.isFinite(t.pos.y) && Number.isFinite(t.pos.z));
+  for (const s of w2.squads) assert.ok(Number.isFinite(s.x) && Number.isFinite(s.z));
+  for (const b of w2.batteries) assert.ok(Number.isFinite(b.x) && Number.isFinite(b.y) && Number.isFinite(b.z));
 });
 
-test('ARTY destroyed battery respawns from alive friendly HQ after ARTY_BATTERY_RESPAWN_SEC', () => {
-  const world = new ArtyWorld({ windIdx: 0 });
-  world.wind = { id: 'calm', label: '無風', vx: 0, vz: 0 };
-  const b1 = world.getBattery('blue_1');
-  const r1 = world.getBattery('red_1');
-
-  // Move blue_1 forward to row 5 (col 2, row 4) and leave it at 1 HP
-  const fwdPos = gridToWorld(2, 4);
-  b1.col = 2; b1.row = 4; b1.targetCol = 2; b1.targetRow = 4;
-  b1.x = fwdPos.x; b1.z = fwdPos.z; b1.y = fwdPos.y; b1.grid = fwdPos.label;
-  b1.hp = 1;
-
-  // Aim red_1 directly at b1 (~3km south)
-  const aim = solveWindlessAimPoint(r1, b1.x, b1.z, 'he');
-  assert.equal(aim.valid, true);
-  r1.ammoId = 'he';
-  r1.charge = aim.charge;
-  r1.azimuthDeg = aim.azimuthDeg;
-  r1.elevationDeg = aim.elevationDeg;
-  world.fireBattery('red_1', 3);
-
-  let destroyedEv = null;
-  for (let i = 0; i < 1200 && b1.alive; i++) {
-    world.step({}, ARTY_SIM_DT);
-    const ev = world.consumeEvents().find((e) => e.type === 'batteryDestroyed' && e.victimId === 'blue_1');
-    if (ev) destroyedEv = ev;
-  }
-  assert.equal(b1.alive, false, 'blue_1 must be destroyed when HP drops to 0');
-  assert.ok(destroyedEv, 'batteryDestroyed event must be emitted');
-  assert.equal(world.fireBattery('blue_1', 2), null, 'destroyed battery cannot fire');
-  assert.equal(world.moveBattery('blue_1', 0, -1), false, 'destroyed battery cannot move');
-
-  // Advance past respawn delay
-  let respawnEv = null;
-  for (let i = 0; i < Math.ceil((ARTY_BATTERY_RESPAWN_SEC + 0.6) / ARTY_SIM_DT); i++) {
-    world.step({}, ARTY_SIM_DT);
-    const ev = world.consumeEvents().find((e) => e.type === 'batteryRespawned' && e.batteryId === 'blue_1');
-    if (ev) respawnEv = ev;
-  }
-  assert.equal(b1.alive, true, 'blue_1 must respawn after respawn delay');
-  assert.equal(b1.hp, b1.maxHp, 'respawned battery must have full HP');
-  assert.ok(b1.row >= 8, `respawned battery must spawn beside blue HQ in row 9/10 (got row ${b1.row})`);
-  assert.ok(respawnEv, 'batteryRespawned event must be emitted');
-});
-
-test('ARTY destroyed ground units reinforce in 10-20s from forward bunker (途中陣地) or HQ', () => {
-  const world = new ArtyWorld({ windIdx: 0 });
-  world.wind = { id: 'calm', label: '無風', vx: 0, vz: 0 };
-  const b1 = world.getBattery('blue_1');
-  const r1 = world.getBattery('red_1');
-
-  // Keep other units inactive for clean test
-  for (const u of world.units) {
-    u.speed = 0; u.range = 0;
-  }
-  const blueInf = world.units.find((u) => u.team === 'blue' && u.kind === 'infantry');
-  const blueScout = world.units.find((u) => u.team === 'blue' && u.kind === 'scout');
-  const blueTank = world.units.find((u) => u.team === 'blue' && u.kind === 'tank');
-  const blueBunkers = world.units.filter((u) => u.team === 'blue' && u.kind === 'bunker');
-  const blueHqs = world.units.filter((u) => u.team === 'blue' && u.kind === 'hq');
-
-  // Place blueInf and blueScout near red_1 range and kill them via shell blast
-  const killByShell = (tgt, ammoId = 'he') => {
-    tgt.hp = 1;
-    tgt.x = r1.x;
-    tgt.z = r1.z + 2000;
-    tgt.y = getArtyTerrainHeight(tgt.x, tgt.z);
-    const aim = solveWindlessAimPoint(r1, tgt.x, tgt.z, ammoId);
-    assert.equal(aim.valid, true);
-    r1.ammoId = ammoId; r1.charge = aim.charge; r1.directMode = Boolean(aim.directMode);
-    r1.azimuthDeg = aim.azimuthDeg; r1.elevationDeg = aim.elevationDeg; r1.reloadTimer = 0;
-    world.fireBattery('red_1', 3, aim.directMode ? aim.speed : null);
-    for (let i = 0; i < 1200 && tgt.alive; i++) world.step({}, ARTY_SIM_DT);
-    assert.equal(tgt.alive, false, `${tgt.kind} should die from shell`);
-  };
-
-  // Kill infantry & scout while bunkers are alive -> must reinforce from bunker
-  killByShell(blueInf, 'he');
-  killByShell(blueScout, 'he');
-
-  let infEv = null;
-  let scoutEv = null;
-  for (let i = 0; i < Math.ceil((ARTY_UNIT_RESPAWN_SEC.scout + 1.0) / ARTY_SIM_DT); i++) {
-    world.step({}, ARTY_SIM_DT);
-    for (const ev of world.consumeEvents()) {
-      if (ev.type === 'unitReinforced' && ev.team === 'blue' && ev.kind === 'infantry') infEv = ev;
-      if (ev.type === 'unitReinforced' && ev.team === 'blue' && ev.kind === 'scout') scoutEv = ev;
-    }
-  }
-  assert.ok(infEv && infEv.fromKind === 'bunker', `infantry must reinforce from forward bunker (got ${infEv?.fromKind})`);
-  assert.ok(scoutEv && scoutEv.fromKind === 'bunker', `scout must reinforce from forward bunker (got ${scoutEv?.fromKind})`);
-  assert.ok(blueBunkers.every((b) => b.alive));
-
-  // Now destroy both blue bunkers, then kill a tank (18s) and an infantry (12s) -> both must reinforce from HQ
-  for (const bk of blueBunkers) bk.alive = false;
-  const freshInf = world.units.find((u) => u.alive && u.team === 'blue' && u.kind === 'infantry');
-  killByShell(freshInf, 'he');
-  killByShell(blueTank, 'ap');
-
-  let infHqEv = null;
-  let tankHqEv = null;
-  for (let i = 0; i < Math.ceil((ARTY_UNIT_RESPAWN_SEC.tank + 1.0) / ARTY_SIM_DT); i++) {
-    world.step({}, ARTY_SIM_DT);
-    for (const ev of world.consumeEvents()) {
-      if (ev.type === 'unitReinforced' && ev.team === 'blue' && ev.kind === 'infantry') infHqEv = ev;
-      if (ev.type === 'unitReinforced' && ev.team === 'blue' && ev.kind === 'tank') tankHqEv = ev;
-    }
-  }
-  assert.ok(infHqEv && infHqEv.fromKind === 'hq', `infantry must fall back to HQ when bunkers are gone (got ${infHqEv?.fromKind})`);
-  assert.ok(tankHqEv && tankHqEv.fromKind === 'hq', `tank must reinforce from HQ (got ${tankHqEv?.fromKind})`);
-  assert.ok(blueHqs.every((h) => h.alive));
-  assert.ok(b1.alive);
-});
-
-test('ARTY frontend imports, exports, AI-watch UI, and server HTTP 200', async () => {
+test('ARTY frontend imports, exports, role UI, and server HTTP 200', async () => {
   const rootDir = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
   for (const rel of [
     'public/js/arty/artyRenderer.js',
@@ -422,15 +224,20 @@ test('ARTY frontend imports, exports, AI-watch UI, and server HTTP 200', async (
     assert.ok(src.includes('../../games/arty/ArtyWorld.js'), `${rel} must import ../../games/arty/ArtyWorld.js`);
     assert.ok(!src.includes('../../../games/'), `${rel} must never use ../../../games/`);
   }
-  const rendSrc = fs.readFileSync(path.join(rootDir, 'public/js/arty/artyRenderer.js'), 'utf8');
-  assert.ok(rendSrc.includes('export class ArtyRenderer'));
-  assert.ok(rendSrc.includes('../tank/tankMesh.js'), 'artyRenderer must reuse TANK mesh');
-  assert.ok(rendSrc.includes('../army/armyMesh.js'), 'artyRenderer must reuse ARMY mesh');
-
   const artyHtml = fs.readFileSync(path.join(rootDir, 'public/arty.html'), 'utf8');
-  for (const id of ['btn-aiwatch', 'btn-speed', 'btn-fog', 'btn-arty-fire', 'btn-map-mode-scout', 'btn-deploy']) {
+  for (const id of [
+    'btn-role-watch', 'btn-role-arty', 'btn-role-tank',
+    'btn-squad-order', 'btn-squad-form', 'arty-squad-status',
+    'btn-arty-load', 'btn-arty-fire', 'btn-deploy',
+    'arty-tank-bar', 'tank-touch-layer', 'tt-fire', 'tt-scope', 'tt-ammo', 'tt-mg',
+    'btn-map-mode-aim', 'btn-map-mode-squad', 'btn-map-squad-form',
+  ]) {
     assert.ok(artyHtml.includes(`id="${id}"`), `arty.html must include #${id}`);
   }
+  const mainSrc = fs.readFileSync(path.join(rootDir, 'public/js/arty/artyMain.js'), 'utf8');
+  assert.ok(mainSrc.includes("import { TankHud } from '../tank/tankHud.js';"), 'artyMain must reuse authentic TankHud');
+  assert.ok(mainSrc.includes("import { TankAudio } from '../tank/tankAudio.js';"), 'artyMain must reuse authentic TankAudio');
+  assert.ok(mainSrc.includes("from '../../games/tank/tankDriveControl.js'"), 'artyMain must reuse tankDriveControl');
 
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bs-arty-'));
   const gs = await createGameServer({
@@ -439,7 +246,7 @@ test('ARTY frontend imports, exports, AI-watch UI, and server HTTP 200', async (
   });
   try {
     const base = `http://127.0.0.1:${gs.port}`;
-    for (const p of ['/arty.html', '/games/arty/ArtyWorld.js', '/js/tank/tankMesh.js', '/js/army/armyMesh.js']) {
+    for (const p of ['/arty.html', '/games/arty/ArtyWorld.js', '/games/arty/artyMap.js', '/js/tank/tankMesh.js', '/js/army/armyMesh.js']) {
       const res = await fetch(`${base}${p}`);
       assert.equal(res.status, 200, `expected HTTP 200 for ${p}`);
     }
